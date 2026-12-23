@@ -13,12 +13,16 @@
 #include "RANDSaveGame.h"
 #include "RANDCrashSim.h"
 #include "RANDVehicle.h"
+#include "RANDAudio.h"
+#include "RANDTraffic.h"
+#include "RANDProperty.h"
 #include "Camera/CameraActor.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshActor.h"
 #include "EconomyComponent.h"
+#include "BusinessManager.h"
 #include "HealthComponent.h"
 #include "WantedComponent.h"
 #include "EngineUtils.h"
@@ -108,7 +112,11 @@ void URANDPlaytest::Tick(float DeltaTime)
 		break;
 	case 1:
 		if (StepTime < 0.5f) break;
-		if (!IsMode(TEXT("resume"))) UGameplayStatics::DeleteGameInSlot(URANDSaveGame::GetSlotName(), 0);
+		if (!IsMode(TEXT("resume")))
+		{
+			UGameplayStatics::DeleteGameInSlot(URANDSaveGame::GetSlotName(), 0);
+			UGameplayStatics::DeleteGameInSlot(URANDSaveGame::GetSlotName(true), 0);
+		}
 		{
 			const FKeyEvent Enter(EKeys::Enter, FModifierKeysState(), 0, false, 0, 0);
 			FSlateApplication::Get().ProcessKeyDownEvent(Enter);
@@ -122,6 +130,13 @@ void URANDPlaytest::Tick(float DeltaTime)
 		else Check(true, TEXT("Enter starts the game"));
 		Next();
 		if (IsMode(TEXT("resume"))) Step = 20;
+		if (IsMode(TEXT("traffic"))) Step = 31;
+		if (IsMode(TEXT("look"))) Step = 32;
+		if (IsMode(TEXT("sound")))
+		{
+			Check(URANDAudio::WriteDemo(FPaths::ProjectSavedDir() / TEXT("Playtest/sound.wav")), TEXT("sound demo written"));
+			Step = 11;
+		}
 		if (IsMode(TEXT("drive")) || IsMode(TEXT("walls")) || IsMode(TEXT("hits"))) Step = 30;
 		break;
 	case 2: // walk
@@ -140,6 +155,10 @@ void URANDPlaytest::Tick(float DeltaTime)
 		if (Moving == 0 && StepTime < 8.0f) break;
 		Check(People >= 10, FString::Printf(TEXT("%d people on the street"), People));
 		Check(Moving > 0, FString::Printf(TEXT("%d of them walking (navigation works)"), Moving));
+		for (TActorIterator<ARANDTraffic> It(GetWorld()); It; ++It)
+		{
+			Check(It->CountMoving() >= 3 && It->TotalDistance > 5000.0, FString::Printf(TEXT("traffic drives: %d cars moving, %.0f m so far"), It->CountMoving(), It->TotalDistance / 100.0));
+		}
 		Next();
 		break;
 	}
@@ -215,6 +234,23 @@ void URANDPlaytest::Tick(float DeltaTime)
 		if (!bHurt && StepTime < 25.0f) break;
 		Check(bHurt, FString::Printf(TEXT("police reach and hit a stationary suspect (%.0f s)"), StepTime));
 		Snap(TEXT("arrest"));
+		Andre->GetWantedComponent()->SetHeat(EAgency::SAPS, 40.0f);
+		Andre->GetCombatComponent()->SetArmed(true);
+		Mark = Andre->GetActorLocation();
+		Step = 15; StepTime = 0.0f; bEntered = false;
+		break;
+	}
+	case 15: // and at Wanted, with the officers right there, they arrest him instead
+	{
+		const bool bTaken = Andre->GetWantedComponent()->GetRawHeat(EAgency::SAPS) <= 0.0f;
+		if (!bTaken && StepTime < 25.0f)
+		{
+			Andre->GetWantedComponent()->SetHeat(EAgency::SAPS, 40.0f);
+			break;
+		}
+		Check(bTaken && !Andre->GetCombatComponent()->IsArmed() && !Andre->GetHealthComponent()->IsDead(), FString::Printf(TEXT("arrested after %.0f s: fined, disarmed, released"), StepTime));
+		Snap(TEXT("arrested"));
+		Step = 12;
 		Andre->GetWantedComponent()->ClearAllHeat();
 		UGameplayStatics::ApplyDamage(Andre, 1000.0f, nullptr, nullptr, nullptr);
 		Next();
@@ -236,13 +272,35 @@ void URANDPlaytest::Tick(float DeltaTime)
 		break;
 	case 20: // Continue from the title
 		if (StepTime < 4.0f) break;
-		Check(URANDMissionManager::Get(this)->GetActiveMissionID() == TEXT("M4_Braai"), FString::Printf(TEXT("Continue resumes the saved mission (%s, %s)"),
+		{
+			// The newest save wins, manual or automatic, so ask the file itself what to expect.
+			const URANDSaveGame* Saved = Cast<URANDSaveGame>(UGameplayStatics::LoadGameFromSlot(URANDSaveGame::GetNewestSlot(), 0));
+			SavedMission = Saved ? Saved->ActiveMission : NAME_None;
+		}
+		Check(!SavedMission.IsNone() && URANDMissionManager::Get(this)->GetActiveMissionID() == SavedMission, FString::Printf(TEXT("Continue resumes the saved mission (saved %s, now %s, %s)"), *SavedMission.ToString(),
 			*URANDMissionManager::Get(this)->GetActiveMissionID().ToString(), *ARANDHUD::Rand(Andre->GetEconomyComponent()->GetBalance())));
 		Check(URANDMissionManager::Get(this)->GetObjectiveTarget() != nullptr, TEXT("and its objective is marked"));
 		Step = 11; StepTime = 0.0f;
 		break;
 	case 30:
+		if (bFirst)
+		{
+			// An empty street for the crash lab.
+			for (TActorIterator<ARANDTraffic> It(GetWorld()); It; ++It) It->Destroy();
+			for (TActorIterator<ARANDTrafficCar> It(GetWorld()); It; ++It) It->Destroy();
+			for (TActorIterator<ARANDTaxi> It(GetWorld()); It; ++It) if (!It->ActorHasTag(TEXT("Parked"))) It->Destroy();
+		}
 		CrashLab();
+		break;
+	case 31:
+		TrafficLab();
+		break;
+	case 32:
+		if (bFirst) for (TActorIterator<ARANDVehicle> It(GetWorld()); It; ++It) if (It->bOwned) Car = *It;
+		if (StepTime > 4.0f && Shot == 1) Snap(TEXT("look_street"));
+		if (StepTime > 5.0f && Shot == 2 && Car.IsValid() && !Andre->GetVehicle()) IInteractable::Execute_OnInteract(Car.Get(), Andre);
+		if (StepTime > 7.0f && Shot == 2) Snap(TEXT("look_car"));
+		if (StepTime > 8.0f) Step = 11;
 		break;
 	case 9:
 		PlayCampaign();
@@ -318,6 +376,8 @@ void URANDPlaytest::CrashLab()
 		for (TActorIterator<ARANDVehicle> It(World); It; ++It) if (It->bOwned) Car = *It;
 		if (!Car.IsValid()) { Check(false, TEXT("lab car")); Finish(); return; }
 		LabStart = FTransform(FRotator(0.0f, Car->GetActorRotation().Yaw, 0.0f), Car->GetActorLocation());
+		LabStart.SetLocation(LabStart.TransformPosition(FVector(0.0f, 360.0f, 0.0f))); // off the kerb, clear of the lamp posts
+		Car->SetActorTransform(LabStart, false, nullptr, ETeleportType::TeleportPhysics);
 		IInteractable::Execute_OnInteract(Car.Get(), Andre);
 		Car->GetCrashComponent()->OnCrash.AddWeakLambda(this, [this](float DeltaV, float G) { if (DeltaV > LabDelta) { LabDelta = DeltaV; LabPeak = G; } });
 		{
@@ -434,6 +494,13 @@ void URANDPlaytest::CrashLab()
 		if (T < 2.5f) break;
 		Snap(TEXT("crash_offset64"));
 		Check(FMath::Abs(Car->GetActorRotation().Yaw - LabStart.Rotator().Yaw) > 5.0f, Report(TEXT("64 km/h offset wall")));
+		Phase(62);
+		break;
+	case 62: // it may still be rolling back, and only a stopped car can be repaired
+		Key(EKeys::SpaceBar, true);
+		if ((Car->GetSpeedKmh() > 2.0f || Car->GetCrashComponent()->IsSimulating()) && T < 6.0f) break;
+		if (T < 0.5f) break;
+		Key(EKeys::SpaceBar, false);
 		Tap(EKeys::BackSpace); // nose still against the wall: it must come back whole, clear of it, and stay put
 		Phase(61);
 		break;
@@ -537,6 +604,63 @@ void URANDPlaytest::CrashLab()
 	}
 }
 
+void URANDPlaytest::TrafficLab()
+{
+	ARANDCharacter* Andre = ARANDCharacter::Get(this);
+	ARANDTraffic* Traffic = nullptr;
+	for (TActorIterator<ARANDTraffic> It(GetWorld()); It; ++It) Traffic = *It;
+	LabTime += FApp::GetDeltaTime();
+	if (!Traffic) { Check(false, TEXT("there is traffic")); Step = 11; return; }
+	const bool bTaxi = Lab == 2 || Lab == 3;
+
+	if (Lab == 0 || Lab == 2) // wait for one in the middle of a block, then meet it head on
+	{
+		if (LabTime < 3.0f) return;
+		AActor* Victim = Traffic->FindDriving(bTaxi ? TSubclassOf<AActor>(ARANDTaxi::StaticClass()) : TSubclassOf<AActor>(ARANDTrafficCar::StaticClass()));
+		if (!Victim)
+		{
+			if (LabTime > 60.0f) { Check(false, TEXT("found something to hit")); Step = 11; }
+			return;
+		}
+		if (!Car.IsValid()) for (TActorIterator<ARANDVehicle> It(GetWorld()); It; ++It) if (It->bOwned) Car = *It;
+		Andre->GetHealthComponent()->Revive();
+		if (!Car->IsOccupied()) IInteractable::Execute_OnInteract(Car.Get(), Andre);
+		Car->Repair();
+		LabProp = Victim;
+		MarkValue = 0.0f;
+		for (TActorIterator<ARANDVehicle> It(GetWorld()); It; ++It) ++MarkValue;
+		const FVector Ahead = Victim->GetActorForwardVector();
+		const FVector At = Victim->GetActorLocation() + Ahead * 1800.0f;
+		Car->SetActorTransform(FTransform((-Ahead).Rotation(), FVector(At.X, At.Y, 30.0f)), false, nullptr, ETeleportType::TeleportPhysics);
+		Car->GetMesh()->SetPhysicsLinearVelocity(Ahead * -45.0f / 0.036f);
+		++Lab;
+		LabTime = 0.0f;
+		return;
+	}
+	if (LabTime < 2.0f) return;
+	const float Crush = Car->GetCrashComponent()->GetMaxCrush();
+	if (bTaxi)
+	{
+		const ARANDTaxi* Taxi = Cast<ARANDTaxi>(LabProp.Get());
+		Check(Crush > 10.0f && Taxi && Taxi->IsKnockedAway(), FString::Printf(TEXT("head on into a moving minibus: %.0f cm crush, and it is shoved off its line"), Crush));
+		Snap(TEXT("traffic_taxi"));
+		Step = 11;
+		StepTime = 0.0f;
+		return;
+	}
+	int32 Now = 0;
+	float Other = 0.0f;
+	for (TActorIterator<ARANDVehicle> It(GetWorld()); It; ++It)
+	{
+		++Now;
+		if (*It != Car.Get() && FVector::Dist(It->GetActorLocation(), Car->GetActorLocation()) < 3000.0f) Other = FMath::Max(Other, It->GetCrashComponent()->GetMaxCrush());
+	}
+	Check(Now == static_cast<int32>(MarkValue) + 1 && Crush > 10.0f && Other > 10.0f, FString::Printf(TEXT("head on into a driven coupe: it turns into a real car (%d to %d) and both crumple, %.0f and %.0f cm"), static_cast<int32>(MarkValue), Now, Crush, Other));
+	Snap(TEXT("traffic_coupe"));
+	Lab = 2;
+	LabTime = 0.0f;
+}
+
 void URANDPlaytest::PlayCampaign()
 {
 	ARANDCharacter* Andre = ARANDCharacter::Get(this);
@@ -548,10 +672,12 @@ void URANDPlaytest::PlayCampaign()
 	{
 		Check(true, FString::Printf(TEXT("campaign reaches an ending: %s with %s"),
 			*UEnum::GetDisplayValueAsText(Andre->GetCareerComponent()->GetEnding()).ToString(), *ARANDHUD::Rand(Andre->GetEconomyComponent()->GetBalance())));
+		UE_LOG(LogRANDPlaytest, Display, TEXT("PLAYTEST ....  side job legs %d, dirt %d, Hawks %.0f, rivals %.0f, income %s an hour"), SideJobs, Andre->GetCareerComponent()->GetDirt(),
+			Andre->GetWantedComponent()->GetRawHeat(EAgency::Hawks), Andre->GetWantedComponent()->GetRawHeat(EAgency::Rivals), *ARANDHUD::Rand(Andre->GetBusinessManager()->GetTotalPassiveIncomePerHour()));
 		Next();
 		return;
 	}
-	if (StepTime > 150.0f)
+	if (StepTime > 330.0f)
 	{
 		Check(false, FString::Printf(TEXT("campaign stuck on %s"), *Missions->GetActiveMissionID().ToString()));
 		Next();
@@ -587,8 +713,9 @@ void URANDPlaytest::PlayCampaign()
 		if (Shot < 14) Snap(TEXT("dialogue"));
 		Tap(EKeys::E);
 	}
-	else if (AActor* Target = Missions->GetObjectiveTarget())
+	else if (AActor* Target = Missions->GetSideTarget() ? Missions->GetSideTarget() : Missions->GetObjectiveTarget())
 	{
+		if (Missions->GetSideTarget() && LastSide != Target) { LastSide = Target; ++SideJobs; }
 		if (Phone->IsOpen()) { Tap(EKeys::Tab); return; }
 		if (FVector::Dist2D(Target->GetActorLocation(), Andre->GetActorLocation()) > 190.0f)
 		{
@@ -601,7 +728,13 @@ void URANDPlaytest::PlayCampaign()
 	{
 		if (!Phone->IsOpen()) { Tap(EKeys::Tab); return; }
 		if (Shot < 18) Snap(TEXT("phone"));
-		Tap(IsMode(TEXT("clean")) ? EKeys::Two : EKeys::One);
+		// Yes to everything or no to everything; if the answer did not take (no money), try the next one.
+		const FString Question = Phone->GetPendingText();
+		if (Question != LastQuestion) { LastQuestion = Question; Pick = -1; AskedAt = Total; }
+		if (Total < AskedAt + 1.2f) return; // the phone ignores answers this early
+		++Pick;
+		const FKey Keys[] = { EKeys::One, EKeys::Two, EKeys::Three };
+		Tap(Keys[(Pick + (IsMode(TEXT("clean")) ? 1 : 0)) % 3]);
 	}
 }
 

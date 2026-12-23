@@ -70,6 +70,11 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Vehicle")
 	float GetSpeedKmh() const;
 
+	/** For the ears: engine speed, how hard it is pulling, and how much the tyres are sliding (0 to 1). */
+	float GetEngineRpm() const;
+	float GetEngineLoad() const;
+	float GetTyreSlip() const;
+
 	UFUNCTION(BlueprintPure, Category = "Radio")
 	URANDRadioComponent* GetRadioComponent() const { return RadioComponent; }
 
@@ -128,6 +133,10 @@ protected:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Camera")
 	TObjectPtr<UCameraComponent> ChaseCamera;
+
+	/** One lamp for both sides: half the cost, and nobody can tell. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Vehicle")
+	TObjectPtr<class USpotLightComponent> Headlights;
 
 private:
 	UPROPERTY() TObjectPtr<ARANDCharacter> DriverCharacter;

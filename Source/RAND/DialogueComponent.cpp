@@ -34,8 +34,9 @@ void URANDDialogueComponent::StartDialogue()
 
 void URANDDialogueComponent::AdvanceDialogue(int32 ChoiceIndex)
 {
-	if (!IsDialogueActive())
+	if (!DialogueLines.IsValidIndex(CurrentLineIndex))
 	{
+		Cancel();
 		return;
 	}
 
@@ -76,6 +77,13 @@ void URANDDialogueComponent::EndDialogue()
 	CurrentLineIndex = INDEX_NONE;
 	SetGameTimePaused(false);
 	OnDialogueEnded.Broadcast();
+}
+
+void URANDDialogueComponent::Cancel()
+{
+	if (!IsDialogueActive()) return;
+	CurrentLineIndex = INDEX_NONE;
+	SetGameTimePaused(false);
 }
 
 bool URANDDialogueComponent::GetCurrentLine(FRANDDialogueLine& OutLine) const

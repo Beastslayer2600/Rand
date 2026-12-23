@@ -7,6 +7,8 @@
 #include "WantedComponent.h"
 #include "TimeComponent.h"
 #include "RANDPhoneWidget.h"
+#include "RANDHUD.h"
+#include "RANDUIStyle.h"
 #include "Kismet/GameplayStatics.h"
 
 URANDSARSComponent::URANDSARSComponent()
@@ -41,6 +43,12 @@ void URANDSARSComponent::BeginPlay()
 	}
 }
 
+float URANDSARSComponent::GetBill() const
+{
+	const ARANDCharacter* Player = ARANDCharacter::Get(this);
+	return Player ? FMath::Max(1000.0f, Player->GetEconomyComponent()->GetBalance() * FilingRate) : 0.0f;
+}
+
 bool URANDSARSComponent::FileReturn()
 {
 	ARANDCharacter* Player = ARANDCharacter::Get(this);
@@ -54,9 +62,15 @@ bool URANDSARSComponent::FileReturn()
 		return false;
 	}
 
-	const float Bill = FMath::Max(1000.0f, Econ->GetBalance() * FilingRate);
-	if (!Econ->DeductFunds(Bill, TEXT("SARS - provisional return")))
+	if (bFiledThisWeek)
 	{
+		ARANDHUD::Notify(this, TEXT("Already filed for this week."), RANDUI::Paper);
+		return false;
+	}
+	const float Bill = GetBill();
+	if (!Econ->DeductFunds(Bill, TEXT("SARS, provisional return")))
+	{
+		ARANDHUD::Notify(this, FString::Printf(TEXT("You can't cover the %s assessment."), *ARANDHUD::Rand(Bill)), RANDUI::Bad);
 		return false;
 	}
 
@@ -70,7 +84,7 @@ bool URANDSARSComponent::FileReturn()
 	if (URANDPhoneWidget* Phone = URANDPhoneWidget::GetPhone(this))
 	{
 		Phone->ReceiveMessage(TEXT("SARS eFiling"),
-			FText::FromString(FString::Printf(TEXT("Return received. Assessment: R%.0f"), Bill)));
+			FText::FromString(FString::Printf(TEXT("Return received. Assessment: %s"), *ARANDHUD::Rand(Bill))));
 	}
 	return true;
 }
@@ -120,8 +134,10 @@ void URANDSARSComponent::HandleDayPassed(int32 Day)
 	}
 }
 
-void URANDSARSComponent::LoadState(float InMultiplier, bool bInvestigating)
+void URANDSARSComponent::LoadState(float InMultiplier, bool bInvestigating, bool bInFiled, int32 InFiledDay)
 {
+	bFiledThisWeek = bInFiled;
+	LastFiledDay = InFiledDay;
 	InflationMultiplier = FMath::Max(1.0f, InMultiplier);
 	bInvestigationActive = bInvestigating;
 }

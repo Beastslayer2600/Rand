@@ -11,6 +11,8 @@
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "UObject/ConstructorHelpers.h"
+#include "RANDHUD.h"
+#include "RANDUIStyle.h"
 #include "Kismet/GameplayStatics.h"
 
 namespace { constexpr float GameHoursPerMonth = 30.0f * 24.0f; }
@@ -30,9 +32,11 @@ ARANDProperty::ARANDProperty()
 
 FText ARANDProperty::GetInteractionPrompt_Implementation() const
 {
-	if (bIsOwned) return NSLOCTEXT("RANDProperty", "Rest", "Rest — heal, cool heat, save");
-	return FText::FromString(FString::Printf(TEXT("Buy Property R%.0f"), PurchasePrice));
+	if (bIsOwned) return NSLOCTEXT("RANDProperty", "Rest", "[E]  Rest here: heal, cool off, save");
+	return FText::FromString(FString::Printf(TEXT("[E]  Buy %s for %s   (rent %s an hour)"), *PropertyName, *ARANDHUD::Rand(PurchasePrice), *ARANDHUD::Rand(GetRentPerHour())));
 }
+
+float ARANDProperty::GetRentPerHour() const { return RentPerHour > 0.0f ? RentPerHour : MonthlyRentalIncome / GameHoursPerMonth; }
 
 bool ARANDProperty::CanInteract_Implementation(const AActor*) const { return true; }
 
@@ -48,16 +52,22 @@ void ARANDProperty::OnInteract_Implementation(AActor* Interactor)
 		{
 			Wanted->SetHeat(EAgency::SAPS, FMath::Max(0.f, Wanted->GetRawHeat(EAgency::SAPS) - 20.f));
 		}
+		ARANDHUD::Notify(this, TEXT("Rested. The street has forgotten a little."), RANDUI::Good);
 		if (ARANDGameMode* GM = Cast<ARANDGameMode>(UGameplayStatics::GetGameMode(this)))
 		{
-			if (URANDSaveGameManager* Save = GM->GetSaveManager()) Save->SaveGame();
+			if (URANDSaveGameManager* Save = GM->GetSaveManager()) Save->SaveGame(true);
 		}
 		return;
 	}
 
 	URANDEconomyComponent* Economy = Buyer->GetEconomyComponent();
 	if (!Economy) return;
-	if (!Economy->DeductFunds(PurchasePrice, FString::Printf(TEXT("Property: %s"), *PropertyName))) return;
+	if (!Economy->DeductFunds(PurchasePrice, FString::Printf(TEXT("Property: %s"), *PropertyName)))
+	{
+		ARANDHUD::Notify(this, FString::Printf(TEXT("You are %s short."), *ARANDHUD::Rand(PurchasePrice - Economy->GetBalance())), RANDUI::Bad);
+		return;
+	}
+	ARANDHUD::Banner(this, PropertyName, TEXT("It's yours. You can rest here."), RANDUI::Gold);
 
 	bIsOwned = true;
 	OwnerName = Buyer->GetName();
@@ -66,7 +76,7 @@ void ARANDProperty::OnInteract_Implementation(AActor* Interactor)
 		FRANDBusiness Business;
 		Business.BusinessName = PropertyName;
 		Business.BusinessType = ERANDBusinessType::Legitimate;
-		Business.PassiveIncomePerHour = MonthlyRentalIncome / GameHoursPerMonth;
+		Business.PassiveIncomePerHour = GetRentPerHour();
 		Business.HeatGenerationRate = 0.0f;
 		Business.bIsActive = true;
 		Businesses->AddBusiness(Business);

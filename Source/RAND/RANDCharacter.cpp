@@ -20,6 +20,11 @@
 #include "TimerManager.h"
 
 #include "InteractionComponent.h"
+#include "RANDAudio.h"
+#include "RANDHUD.h"
+#include "RANDOptions.h"
+#include "RANDUIStyle.h"
+#include "Animation/AnimInstance.h"
 #include "HealthComponent.h"
 #include "WantedComponent.h"
 #include "EconomyComponent.h"
@@ -84,6 +89,16 @@ ARANDCharacter::ARANDCharacter()
 	SidearmMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	SidearmMesh->SetVisibility(false);
 
+	Tracer = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Tracer"));
+	Tracer->SetupAttachment(GetMesh());
+	Tracer->SetUsingAbsoluteLocation(true);
+	Tracer->SetUsingAbsoluteRotation(true);
+	Tracer->SetUsingAbsoluteScale(true);
+	if (GunMesh.Succeeded()) Tracer->SetStaticMesh(GunMesh.Object);
+	Tracer->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Tracer->SetCastShadow(false);
+	Tracer->SetVisibility(false);
+
 	CameraBoom = CreateDefaultSubobject<USpringArmComponent>(TEXT("CameraBoom"));
 	CameraBoom->SetupAttachment(RootComponent);
 	CameraBoom->TargetArmLength = 350.0f;
@@ -112,12 +127,6 @@ ARANDCharacter::ARANDCharacter()
 
 	InteractAction = CreateDefaultSubobject<UInputAction>(TEXT("IA_Interact"));
 	InteractAction->ValueType = EInputActionValueType::Boolean;
-
-	GoDarkAction = CreateDefaultSubobject<UInputAction>(TEXT("IA_GoDark"));
-	GoDarkAction->ValueType = EInputActionValueType::Boolean;
-
-	FileTaxesAction = CreateDefaultSubobject<UInputAction>(TEXT("IA_FileTaxes"));
-	FileTaxesAction->ValueType = EInputActionValueType::Boolean;
 
 	InteractionComponent = CreateDefaultSubobject<UInteractionComponent>(TEXT("InteractionComponent"));
 	HealthComponent      = CreateDefaultSubobject<UHealthComponent>(TEXT("HealthComponent"));
@@ -153,8 +162,6 @@ void ARANDCharacter::ConfigureInputMappings()
 	DefaultMappingContext->MapKey(SprintAction, EKeys::LeftShift);
 	DefaultMappingContext->MapKey(FireAction, EKeys::LeftMouseButton);
 	DefaultMappingContext->MapKey(InteractAction, EKeys::E);
-	DefaultMappingContext->MapKey(GoDarkAction, EKeys::F6);
-	DefaultMappingContext->MapKey(FileTaxesAction, EKeys::F7);
 }
 
 void ARANDCharacter::BeginPlay()
@@ -172,6 +179,14 @@ void ARANDCharacter::BeginPlay()
 			Suit->SetScalarParameterValue(TEXT("MetalPaintMetallic"), 0.0f);
 			Suit->SetScalarParameterValue(TEXT("MetalPaintRoughness"), 0.75f);
 			Suit->SetScalarParameterValue(TEXT("EmissivePower"), 0.0f);
+		}
+	}
+	if (UMaterialInterface* Flat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/RAND/Materials/M_Flat.M_Flat")))
+	{
+		if (UMaterialInstanceDynamic* Hot = Tracer->CreateDynamicMaterialInstance(0, Flat))
+		{
+			Hot->SetVectorParameterValue(TEXT("Color"), FLinearColor(1.0f, 0.55f, 0.15f));
+			Hot->SetScalarParameterValue(TEXT("Glow"), 30.0f);
 		}
 	}
 	ConfigureInputMappings();
@@ -257,10 +272,54 @@ void ARANDCharacter::Respawn()
 {
 	if (DrivenVehicle) DrivenVehicle->ExitVehicle();
 	TeleportTo(RespawnLocation, GetActorRotation(), false, true);
+	StandUp();
+}
+
+void ARANDCharacter::StandUp()
+{
+	GetWorldTimerManager().ClearTimer(ReviveTimer);
 	GetCharacterMovement()->StopMovementImmediately();
 	GetCharacterMovement()->SetMovementMode(MOVE_Falling);
-	GetMesh()->SetAnimationMode(EAnimationMode::AnimationBlueprint);
+	if (GetMesh()->GetAnimationMode() != EAnimationMode::AnimationBlueprint) GetMesh()->SetAnimationMode(EAnimationMode::AnimationBlueprint);
 	if (HealthComponent) HealthComponent->Revive();
+}
+
+void ARANDCharacter::Arrest()
+{
+	const float Fine = FMath::Min(10000.0f, EconomyComponent->GetBalance());
+	EconomyComponent->DeductFunds(Fine, TEXT("Bail, Johannesburg Central"));
+	const bool bHadGun = CombatComponent->IsArmed();
+	CombatComponent->LoadState(false, 0, 0);
+	InventoryComponent->RemoveItem(ERANDItem::Sidearm);
+	WantedComponent->ClearHeat(EAgency::SAPS);
+	ARANDHUD::Banner(this, TEXT("Arrested"), bHadGun ? TEXT("Bail paid. They kept the gun.") : TEXT("Bail paid. They kept your belt."), RANDUI::Bad);
+	Respawn();
+}
+
+void ARANDCharacter::PlayAction(const TCHAR* AnimPath)
+{
+	UAnimInstance* Anim = GetMesh()->GetAnimInstance();
+	UAnimSequence* Move = LoadObject<UAnimSequence>(nullptr, AnimPath);
+	if (Anim && Move) Anim->PlaySlotAnimationAsDynamicMontage(Move, TEXT("DefaultSlot"), 0.05f, 0.2f);
+}
+
+void ARANDCharacter::ShowShot(const FVector& End)
+{
+	PlayAction(TEXT("/Game/Characters/Mannequins/Anims/Pistol/MM_Pistol_Fire.MM_Pistol_Fire"));
+	URANDAudio::Play(this, ERANDSound::Gun);
+	const FVector From = SidearmMesh->GetComponentLocation();
+	const FVector Path = End - From;
+	Tracer->SetWorldLocationAndRotation(From + Path * 0.5f, Path.Rotation());
+	Tracer->SetWorldScale3D(FVector(Path.Size() / 100.0f, 0.015f, 0.015f));
+	Tracer->SetVisibility(true);
+	GetWorldTimerManager().SetTimer(TracerTimer, FTimerDelegate::CreateWeakLambda(this, [this]() { Tracer->SetVisibility(false); }), 0.05f, false);
+	AddControllerPitchInput(-0.35f);
+}
+
+void ARANDCharacter::HandleJump(const FInputActionValue&)
+{
+	const ARANDHUD* HUD = ARANDHUD::Get(this);
+	if (!HUD || !HUD->BlocksActions()) Jump();
 }
 
 void ARANDCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputComponent)
@@ -270,14 +329,12 @@ void ARANDCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputCompo
 	{
 		EnhancedInput->BindAction(MoveAction, ETriggerEvent::Triggered, this, &ARANDCharacter::Move);
 		EnhancedInput->BindAction(LookAction, ETriggerEvent::Triggered, this, &ARANDCharacter::Look);
-		EnhancedInput->BindAction(JumpAction, ETriggerEvent::Started, this, &ACharacter::Jump);
+		EnhancedInput->BindAction(JumpAction, ETriggerEvent::Started, this, &ARANDCharacter::HandleJump);
 		EnhancedInput->BindAction(JumpAction, ETriggerEvent::Completed, this, &ACharacter::StopJumping);
 		EnhancedInput->BindAction(SprintAction, ETriggerEvent::Started, this, &ARANDCharacter::StartSprint);
 		EnhancedInput->BindAction(SprintAction, ETriggerEvent::Completed, this, &ARANDCharacter::StopSprint);
 		EnhancedInput->BindAction(InteractAction, ETriggerEvent::Started, this, &ARANDCharacter::HandleInteract);
 		EnhancedInput->BindAction(FireAction, ETriggerEvent::Started, this, &ARANDCharacter::HandleFire);
-		EnhancedInput->BindAction(GoDarkAction, ETriggerEvent::Started, this, &ARANDCharacter::HandleGoDark);
-		EnhancedInput->BindAction(FileTaxesAction, ETriggerEvent::Started, this, &ARANDCharacter::HandleFileTaxes);
 	}
 }
 
@@ -294,8 +351,9 @@ void ARANDCharacter::Look(const FInputActionValue& Value)
 {
 	const FVector2D Axis = Value.Get<FVector2D>();
 	if (!Controller) return;
-	AddControllerYawInput(Axis.X);
-	AddControllerPitchInput(Axis.Y);
+	const FRANDOptions& Options = FRANDOptions::Get();
+	AddControllerYawInput(Axis.X * Options.Sensitivity);
+	AddControllerPitchInput(Axis.Y * Options.Sensitivity * (Options.bInvertY ? -1.0f : 1.0f));
 }
 
 void ARANDCharacter::StartSprint(const FInputActionValue&) { GetCharacterMovement()->MaxWalkSpeed = SprintSpeed; }
@@ -307,9 +365,9 @@ void ARANDCharacter::HandleInteract(const FInputActionValue&)
 
 void ARANDCharacter::HandleFire(const FInputActionValue&)
 {
+	const ARANDHUD* HUD = ARANDHUD::Get(this);
+	if (HUD && HUD->BlocksActions()) return;
 	if (!CombatComponent || !CombatComponent->IsArmed() || (HealthComponent && HealthComponent->IsDead())) return;
 	if (Controller) SetActorRotation(FRotator(0.0f, Controller->GetControlRotation().Yaw, 0.0f));
 	CombatComponent->Fire();
 }
-void ARANDCharacter::HandleGoDark(const FInputActionValue&) { if (CareerComponent) CareerComponent->GoDark(); }
-void ARANDCharacter::HandleFileTaxes(const FInputActionValue&) { if (URANDSARSComponent* SARS = URANDSARSComponent::Get(this)) SARS->FileReturn(); }

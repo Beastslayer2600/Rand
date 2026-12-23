@@ -26,6 +26,8 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Combat")
 	void SetArmed(bool bInArmed) { bArmed = bInArmed; }
 
+	void LoadState(bool bInArmed, int32 Mag, int32 Reserve) { bArmed = bInArmed; CurrentMag = Mag; ReserveAmmo = Reserve; }
+
 	UFUNCTION(BlueprintPure, Category = "Combat")
 	bool IsArmed() const { return bArmed; }
 

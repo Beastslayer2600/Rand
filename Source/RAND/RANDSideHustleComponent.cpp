@@ -1,17 +1,54 @@
 // Copyright Fortitudo Studio. All Rights Reserved.
 
 #include "RANDSideHustleComponent.h"
-#include "RANDGameMode.h"
-#include "RANDCharacter.h"
 #include "EconomyComponent.h"
-#include "WantedComponent.h"
-#include "TimeComponent.h"
+#include "RANDCareerComponent.h"
+#include "RANDCharacter.h"
+#include "RANDGameMode.h"
+#include "RANDHUD.h"
+#include "RANDMissionManager.h"
 #include "RANDPhoneWidget.h"
 #include "RANDSARSComponent.h"
-#include "Kismet/GameplayStatics.h"
-#include "Engine/Engine.h"
+#include "RANDUIStyle.h"
+#include "RANDWaypoint.h"
+#include "TimeComponent.h"
+#include "WantedComponent.h"
 #include "Engine/World.h"
 #include "TimerManager.h"
+
+namespace
+{
+	struct FSideJob
+	{
+		const TCHAR* Sender;
+		const TCHAR* Offer;
+		const TCHAR* Accept;
+		FName From;
+		const TCHAR* Prompt;
+		const TCHAR* Collect;
+		FName To;
+		const TCHAR* Deliver;
+		float Pay;
+		float Heat;
+		EAgency Agency;
+		const TCHAR* Ledger;
+	};
+
+	const FSideJob SideJobs[] = {
+		{ TEXT("Unknown number"), TEXT("An envelope at the rank kiosk. Take it to the east side. R12k. No questions."), TEXT("Take the envelope"),
+			TEXT("Place_Kiosk"), TEXT("Take the envelope"), TEXT("Side job: collect the envelope at the rank kiosk"),
+			TEXT("Place_Drop2"), TEXT("Side job: take the envelope to the east side"), 12000.0f, 6.0f, EAgency::Hawks, TEXT("Envelope job") },
+		{ TEXT("Sipho Dlamini"), TEXT("A contractor needs a facilitation letter fetched from chambers and handed in on the west side. R8k. Clean."), TEXT("Take the letter over"),
+			TEXT("Place_Court"), TEXT("Collect the letter"), TEXT("Side job: collect the letter at chambers"),
+			TEXT("Place_Drop1"), TEXT("Side job: hand the letter in on the west side"), 8000.0f, 0.0f, EAgency::SAPS, TEXT("Facilitation letter") },
+		{ TEXT("Bra Mike"), TEXT("Package at City Deep for the Pretoria run. Bring it to the rank. R18k. Don't look inside."), TEXT("Move the package"),
+			TEXT("Place_CityDeep"), TEXT("Take the package"), TEXT("Side job: collect the package in City Deep"),
+			TEXT("Place_ParkStation"), TEXT("Side job: bring the package to the rank"), 18000.0f, 8.0f, EAgency::Rivals, TEXT("Pretoria package") },
+		{ TEXT("Unknown number"), TEXT("Somebody on the committee talks too much. Fetch his file on the west side and leave it under Ponte. R25k."), TEXT("Handle it"),
+			TEXT("Place_Drop1"), TEXT("Take the file"), TEXT("Side job: take the file on the west side"),
+			TEXT("Place_Ponte"), TEXT("Side job: leave the file under Ponte"), 25000.0f, 30.0f, EAgency::SAPS, TEXT("Committee silence") },
+	};
+}
 
 URANDSideHustleComponent::URANDSideHustleComponent()
 {
@@ -20,22 +57,15 @@ URANDSideHustleComponent::URANDSideHustleComponent()
 
 URANDSideHustleComponent* URANDSideHustleComponent::Get(const UObject* WorldContext)
 {
-	UWorld* World = WorldContext ? WorldContext->GetWorld() : nullptr;
-	if (!World) return nullptr;
-	if (ARANDGameMode* GM = World->GetAuthGameMode<ARANDGameMode>())
-	{
-		return GM->GetSideHustle();
-	}
-	return nullptr;
+	const UWorld* World = WorldContext ? WorldContext->GetWorld() : nullptr;
+	const ARANDGameMode* GM = World ? World->GetAuthGameMode<ARANDGameMode>() : nullptr;
+	return GM ? GM->GetSideHustle() : nullptr;
 }
 
 void URANDSideHustleComponent::BeginPlay()
 {
 	Super::BeginPlay();
-	if (URANDTimeComponent* Clock = URANDTimeComponent::Get(this))
-	{
-		Clock->OnHourPassed.AddDynamic(this, &URANDSideHustleComponent::HandleHourPassed);
-	}
+	if (URANDTimeComponent* Clock = URANDTimeComponent::Get(this)) Clock->OnHourPassed.AddDynamic(this, &URANDSideHustleComponent::HandleHourPassed);
 	BindPhone();
 }
 
@@ -43,70 +73,84 @@ void URANDSideHustleComponent::BindPhone()
 {
 	if (URANDPhoneWidget* Phone = URANDPhoneWidget::GetPhone(this))
 	{
-		Phone->OnMessageOptionSelected.AddDynamic(this, &URANDSideHustleComponent::HandlePhoneOption);
+		Phone->OnMessageOptionSelected.AddUniqueDynamic(this, &URANDSideHustleComponent::HandlePhoneOption);
 	}
-	else if (UWorld* World = GetWorld())
-	{
-		World->GetTimerManager().SetTimer(BindTimer, this, &URANDSideHustleComponent::BindPhone, 0.5f, false);
-	}
+	else GetWorld()->GetTimerManager().SetTimer(BindTimer, this, &URANDSideHustleComponent::BindPhone, 0.5f, false);
+}
+
+void URANDSideHustleComponent::ResetOffer()
+{
+	Offered = Running = INDEX_NONE;
+	bCarrying = false;
+	HoursSinceOffer = 1;
+	if (IsValid(Point)) Point->Destroy();
+	Point = nullptr;
+	if (URANDMissionManager* Missions = URANDMissionManager::Get(this)) Missions->SetSideTarget(nullptr);
 }
 
 void URANDSideHustleComponent::HandleHourPassed(int32, int32)
 {
-	if (bOfferOpen) return;
-	++HoursSinceOffer;
-	if (HoursSinceOffer >= 4) OfferJob();
+	if (Offered != INDEX_NONE || Running != INDEX_NONE) return;
+	if (++HoursSinceOffer >= 3) OfferJob();
 }
 
 void URANDSideHustleComponent::OfferJob()
 {
 	URANDPhoneWidget* Phone = URANDPhoneWidget::GetPhone(this);
-	if (!Phone) return;
-
+	if (!Phone || Phone->HasPendingChoice()) return; // the story is talking
 	HoursSinceOffer = 0;
-	bOfferOpen = true;
+	Offered = FMath::RandRange(0, static_cast<int32>(UE_ARRAY_COUNT(SideJobs)) - 1);
 
-	struct FJob { const TCHAR* Sender; const TCHAR* Body; const TCHAR* Accept; FName Id; };
-	static const FJob Jobs[] =
-	{
-		{ TEXT("Unknown number"), TEXT("Envelope at Park Station. R12k. No questions."), TEXT("Take the envelope"), TEXT("Hustle_Envelope") },
-		{ TEXT("Sipho Dlamini"), TEXT("A contractor needs a facilitation letter. R8k. Clean."), TEXT("Write the letter"), TEXT("Hustle_Letter") },
-		{ TEXT("Bra Mike"), TEXT("Package on the Pretoria run. R18k. Don't look inside."), TEXT("Move the package"), TEXT("Hustle_Package") },
-		{ TEXT("Unknown number"), TEXT("Someone at the committee is talking. Make them quiet. R25k."), TEXT("Handle it"), TEXT("Hustle_Witness") },
-	};
-
-	const FJob& Job = Jobs[FMath::RandRange(0, 3)];
-	PendingAccept = Job.Id;
-
-	TArray<FRANDMessageOption> Options;
-	FRANDMessageOption A; A.Label = FText::FromString(Job.Accept); A.ActionId = Job.Id; Options.Add(A);
-	FRANDMessageOption B; B.Label = FText::FromString(TEXT("Ignore")); B.ActionId = TEXT("Hustle_Ignore"); Options.Add(B);
-	Phone->ReceiveMessageWithOptions(Job.Sender, FText::FromString(Job.Body), Options);
+	FRANDMessageOption Yes, No;
+	Yes.Label = FText::FromString(SideJobs[Offered].Accept);
+	Yes.ActionId = TEXT("Hustle_Yes");
+	No.Label = FText::FromString(TEXT("Not today"));
+	No.ActionId = TEXT("Hustle_No");
+	Phone->ReceiveMessageWithOptions(SideJobs[Offered].Sender, FText::FromString(SideJobs[Offered].Offer), { Yes, No });
 }
 
 void URANDSideHustleComponent::HandlePhoneOption(FName ActionId)
 {
-	if (ActionId.ToString().StartsWith(TEXT("Hustle_"))) Resolve(ActionId);
+	if (Offered == INDEX_NONE) return;
+	if (ActionId == TEXT("Hustle_Yes"))
+	{
+		Running = Offered;
+		Offered = INDEX_NONE;
+		bCarrying = false;
+		NextLeg();
+	}
+	else if (ActionId == TEXT("Hustle_No")) Offered = INDEX_NONE;
 }
 
-void URANDSideHustleComponent::Resolve(FName ActionId)
+void URANDSideHustleComponent::NextLeg()
 {
-	bOfferOpen = false;
+	const FSideJob& Job = SideJobs[Running];
+	Point = ARANDWaypoint::Place(this, bCarrying ? Job.To : Job.From, bCarrying ? FString() : FString(Job.Prompt), RANDUI::Good);
+	if (!Point) { ResetOffer(); return; }
+	Point->OnReached.AddUObject(this, &URANDSideHustleComponent::Reached);
+	if (URANDMissionManager* Missions = URANDMissionManager::Get(this)) Missions->SetSideTarget(Point);
+	ARANDHUD::Notify(this, bCarrying ? Job.Deliver : Job.Collect, RANDUI::Good);
+}
+
+void URANDSideHustleComponent::Reached()
+{
+	if (Running == INDEX_NONE) return;
+	const FSideJob& Job = SideJobs[Running];
+	Point = nullptr;
 	ARANDCharacter* Player = ARANDCharacter::Get(this);
-	if (!Player) return;
-
-	float Payout = 0.f;
-	float Heat = 0.f;
-	EAgency Agency = EAgency::SAPS;
-	FString Source;
-
-	if (ActionId == TEXT("Hustle_Envelope")) { Payout = 12000.f; Heat = 6.f; Agency = EAgency::Hawks; Source = TEXT("Envelope job"); }
-	else if (ActionId == TEXT("Hustle_Letter")) { Payout = 8000.f; Source = TEXT("Facilitation letter"); }
-	else if (ActionId == TEXT("Hustle_Package")) { Payout = 18000.f; Heat = 8.f; Agency = EAgency::Rivals; Source = TEXT("Pretoria package"); }
-	else if (ActionId == TEXT("Hustle_Witness")) { Payout = 25000.f; Heat = 16.f; Agency = EAgency::SAPS; Source = TEXT("Committee silence"); }
-	else return;
-
-	if (URANDSARSComponent* SARS = URANDSARSComponent::Get(this)) Payout = SARS->Adjust(Payout);
-	if (URANDEconomyComponent* Econ = Player->GetEconomyComponent()) Econ->AddFunds(Payout, Source);
-	if (Heat > 0.f && Player->GetWantedComponent()) Player->GetWantedComponent()->AddHeat(Agency, Heat);
+	if (!bCarrying)
+	{
+		// The street sees him pick it up; the other files only learn of it once it is done.
+		if (Player && Job.Agency == EAgency::SAPS && Job.Heat > 0.0f) Player->GetWantedComponent()->AddHeat(EAgency::SAPS, Job.Heat);
+		bCarrying = true;
+		NextLeg();
+		return;
+	}
+	if (Player)
+	{
+		const URANDSARSComponent* SARS = URANDSARSComponent::Get(this);
+		Player->GetEconomyComponent()->AddFunds(SARS ? SARS->Adjust(Job.Pay) : Job.Pay, Job.Ledger);
+		if (Job.Heat > 0.0f && Job.Agency != EAgency::SAPS) Player->GetWantedComponent()->AddHeat(Job.Agency, Job.Heat);
+	}
+	ResetOffer();
 }

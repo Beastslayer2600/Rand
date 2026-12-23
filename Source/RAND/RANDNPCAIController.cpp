@@ -3,6 +3,9 @@
 #include "RANDNPCAIController.h"
 #include "RANDCharacter_NPC.h"
 #include "RANDCharacter.h"
+#include "RANDAudio.h"
+#include "RANDHUD.h"
+#include "HealthComponent.h"
 #include "WantedComponent.h"
 #include "BehaviorTree/BehaviorTree.h"
 #include "BehaviorTree/BlackboardComponent.h"
@@ -17,7 +20,6 @@
 #include "GameFramework/DamageType.h"
 #include "Engine/World.h"
 #include "TimerManager.h"
-#include "DrawDebugHelpers.h"
 
 const FName ARANDNPCAIController::Key_HomeLocation     = FName(TEXT("HomeLocation"));
 const FName ARANDNPCAIController::Key_PatrolRadius     = FName(TEXT("PatrolRadius"));
@@ -160,35 +162,59 @@ void ARANDNPCAIController::SetRunning(bool bRunning)
 	if (ARANDCharacter_NPC* NPC = Cast<ARANDCharacter_NPC>(GetPawn())) NPC->SetRunning(bRunning);
 }
 
+bool ARANDNPCAIController::CanSeePlayer(const APawn& Self, const AActor& Player) const
+{
+	const FVector Eyes = Self.GetPawnViewLocation();
+	const FVector Him = Player.GetActorLocation() + FVector(0.0f, 0.0f, 50.0f);
+	if (FVector::DistSquared(Eyes, Him) > FMath::Square(3500.0f)) return false;
+	return !GetWorld()->LineTraceTestByObjectType(Eyes, Him, FCollisionObjectQueryParams(ECC_WorldStatic));
+}
+
 void ARANDNPCAIController::UpdateWantedPursuit()
 {
 	ARANDCharacter_NPC* NPC = Cast<ARANDCharacter_NPC>(GetPawn());
 	ARANDCharacter* Player = ARANDCharacter::Get(this);
-	if (!NPC || !Player || NPC->NPCType != ENPCType::Police || !Player->GetWantedComponent()) return;
+	if (!NPC || !Player || !Player->GetWantedComponent()) return;
+	const bool bPolice = NPC->NPCType == ENPCType::Police;
+	if (!bPolice && !NPC->bHunter) return;
+
 	// Uniformed police answer to street heat; Hawks files are not a foot chase.
-	const EHeatLevel Peak = Player->GetWantedComponent()->GetHeatLevel(EAgency::SAPS);
-	if (Peak < EHeatLevel::Wanted)
+	const EHeatLevel Street = Player->GetWantedComponent()->GetHeatLevel(EAgency::SAPS);
+	const bool bAfterHim = !Player->GetHealthComponent()->IsDead() && (NPC->bHunter || Street >= EHeatLevel::Wanted);
+	if (!bAfterHim)
 	{
-		if (State == EAIState::Pursue) EnterIdle();
+		if (State == EAIState::Pursue)
+		{
+			StopMovement();
+			EnterIdle();
+		}
 		return;
 	}
 	State = EAIState::Pursue;
 	SetRunning(true);
+	if (bPolice && CanSeePlayer(*NPC, *Player)) Player->GetWantedComponent()->Spotted();
+
 	const float Dist = FVector::Dist(NPC->GetActorLocation(), Player->GetActorLocation());
-	if (Dist <= 280.0f && Peak >= EHeatLevel::Manhunt) AttackPlayer();
-	else if (GetMoveStatus() != EPathFollowingStatus::Moving) MoveToActor(Player, 120.0f);
+	// At Wanted they want him in cuffs (URANDWantedResponseComponent), past that they swing.
+	const bool bViolent = NPC->bHunter || Street >= EHeatLevel::Manhunt;
+	if (bViolent && Dist <= 170.0f && !Player->GetVehicle()) AttackPlayer(NPC->bHunter ? 9.0f : 12.0f);
+	else if (GetMoveStatus() != EPathFollowingStatus::Moving) MoveToActor(Player, 60.0f);
 }
 
-void ARANDNPCAIController::AttackPlayer()
+void ARANDNPCAIController::AttackPlayer(float Damage)
 {
-	APawn* Self = GetPawn();
+	ARANDCharacter_NPC* Self = Cast<ARANDCharacter_NPC>(GetPawn());
 	ACharacter* Player = ARANDCharacter::Get(this);
 	if (!Self || !Player) return;
 	// One blow a second: enough to hurt, slow enough to run from.
 	const float Now = GetWorld()->GetTimeSeconds();
 	if (Now - LastAttackTime < 1.0f) return;
 	LastAttackTime = Now;
-	UGameplayStatics::ApplyDamage(Player, 12.0f, this, Self, UDamageType::StaticClass());
+	StopMovement();
+	Self->SetActorRotation(FRotator(0.0f, (Player->GetActorLocation() - Self->GetActorLocation()).Rotation().Yaw, 0.0f));
+	Self->Swing();
+	URANDAudio::Play(this, ERANDSound::Punch, Self->GetActorLocation());
+	UGameplayStatics::ApplyDamage(Player, Damage, this, Self, UDamageType::StaticClass());
 }
 
 void ARANDNPCAIController::EnterIdle()
@@ -243,6 +269,5 @@ void ARANDNPCAIController::ShowLine(const FText& Line)
 {
 	APawn* Self = GetPawn();
 	if (!Self || Line.IsEmpty()) return;
-	DrawDebugString(GetWorld(), Self->GetActorLocation() + FVector(0.0f, 0.0f, 150.0f),
-		Line.ToString(), nullptr, FColor::Yellow, 2.5f, true);
+	ARANDHUD::Say(this, Self, Line.ToString());
 }

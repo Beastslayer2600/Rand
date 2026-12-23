@@ -66,19 +66,12 @@ bool URANDCareerComponent::GoDark()
 	if (UWantedComponent* Wanted = Player->GetWantedComponent())
 	{
 		Wanted->ClearHeat(EAgency::SAPS);
+		Wanted->SetHeat(EAgency::Hawks, FMath::Max(0.0f, Wanted->GetRawHeat(EAgency::Hawks) - 25.0f));
 	}
 
 	if (URANDBusinessManager* Biz = Player->GetBusinessManager())
 	{
-		TArray<FRANDBusiness> Copy = Biz->GetBusinesses();
-		for (FRANDBusiness& B : Copy)
-		{
-			if (B.BusinessType == ERANDBusinessType::Black)
-			{
-				B.bIsActive = false;
-			}
-		}
-		Biz->SetBusinesses(Copy);
+		Biz->CloseFor(ERANDBusinessType::Black, DarkDurationHours);
 	}
 
 	bIsDark = true;
@@ -108,19 +101,6 @@ void URANDCareerComponent::ComeUpForAir()
 		return;
 	}
 	bIsDark = false;
-
-	if (ARANDCharacter* Player = Cast<ARANDCharacter>(GetOwner()))
-	{
-		if (URANDBusinessManager* Biz = Player->GetBusinessManager())
-		{
-			TArray<FRANDBusiness> Copy = Biz->GetBusinesses();
-			for (FRANDBusiness& B : Copy)
-			{
-				B.bIsActive = true;
-			}
-			Biz->SetBusinesses(Copy);
-		}
-	}
 
 	if (URANDPhoneWidget* Phone = URANDPhoneWidget::GetPhone(this))
 	{

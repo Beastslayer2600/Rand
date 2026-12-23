@@ -21,17 +21,10 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "RANDHUD.h"
 
-#if WITH_EDITOR
-#include "DrawDebugHelpers.h"
-#endif
 
 ARANDCharacter_NPC::ARANDCharacter_NPC()
 {
-#if WITH_EDITOR
-	PrimaryActorTick.bCanEverTick = true;
-#else
 	PrimaryActorTick.bCanEverTick = false;
-#endif
 
 	DialogueComponent = CreateDefaultSubobject<URANDDialogueComponent>(TEXT("DialogueComponent"));
 	HealthComponent = CreateDefaultSubobject<UHealthComponent>(TEXT("HealthComponent"));
@@ -39,6 +32,9 @@ ARANDCharacter_NPC::ARANDCharacter_NPC()
 	AIControllerClass = ARANDNPCAIController::StaticClass();
 	AutoPossessAI = EAutoPossessAI::PlacedInWorldOrSpawned;
 
+	// Passers-by do not shove the camera about.
+	GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
+	GetMesh()->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
 	GetMesh()->SetRelativeLocation(FVector(0.0f, 0.0f, -90.0f));
 	GetMesh()->SetRelativeRotation(FRotator(0.0f, -90.0f, 0.0f));
 	static ConstructorHelpers::FObjectFinder<USkeletalMesh> PlaceholderMesh(
@@ -85,6 +81,14 @@ void ARANDCharacter_NPC::SetIdentity(const FString& InName, ENPCType InType, boo
 void ARANDCharacter_NPC::SetRunning(bool bRunning)
 {
 	GetCharacterMovement()->MaxWalkSpeed = bRunning ? 520.0f : 165.0f;
+}
+
+void ARANDCharacter_NPC::Swing()
+{
+	static const TCHAR* const Moves[] = { TEXT("/Game/Characters/Mannequins/Anims/Unarmed/Attack/MM_Attack_01.MM_Attack_01"),
+		TEXT("/Game/Characters/Mannequins/Anims/Unarmed/Attack/MM_Attack_02.MM_Attack_02"), TEXT("/Game/Characters/Mannequins/Anims/Unarmed/Attack/MM_Attack_03.MM_Attack_03") };
+	UAnimSequence* Move = LoadObject<UAnimSequence>(nullptr, Moves[FMath::RandRange(0, 2)]);
+	if (UAnimInstance* Anim = GetMesh()->GetAnimInstance(); Anim && Move) Anim->PlaySlotAnimationAsDynamicMontage(Move, TEXT("DefaultSlot"), 0.08f, 0.2f);
 }
 
 void ARANDCharacter_NPC::ApplyLook()
@@ -150,6 +154,11 @@ void ARANDCharacter_NPC::AlertNearby(const UObject* WorldContext, const FVector&
 
 void ARANDCharacter_NPC::HandleDeath()
 {
+	if (bHunter)
+	{
+		// One fewer to send.
+		if (const ARANDCharacter* Andre = ARANDCharacter::Get(this)) Andre->GetWantedComponent()->SetHeat(EAgency::Rivals, FMath::Max(0.0f, Andre->GetWantedComponent()->GetRawHeat(EAgency::Rivals) - 10.0f));
+	}
 	if (AController* Brain = GetController()) Brain->UnPossess();
 	GetCharacterMovement()->DisableMovement();
 	GetCapsuleComponent()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
@@ -166,21 +175,6 @@ void ARANDCharacter_NPC::HandleDeath()
 	SetLifeSpan(12.0f);
 }
 
-#if WITH_EDITOR
-void ARANDCharacter_NPC::Tick(float DeltaSeconds)
-{
-	Super::Tick(DeltaSeconds);
-	// Only people close by, or the labels bury the street.
-	const ARANDCharacter* Player = ARANDCharacter::Get(this);
-	if (!Player || FVector::Dist(Player->GetActorLocation(), GetActorLocation()) > 700.0f) return;
-	const FString DisplayName = NPCName.IsEmpty() ? FString(TEXT("(unnamed)")) : NPCName;
-	const FString LangName = StaticEnum<ELanguageGroup>()
-		->GetDisplayNameTextByValue(static_cast<int64>(LanguageGroup)).ToString();
-	DrawDebugString(GetWorld(), GetActorLocation() + FVector(0.0f, 0.0f, 120.0f),
-		FString::Printf(TEXT("%s\n%s"), *DisplayName, *LangName),
-		nullptr, FColor::White, 0.0f, true);
-}
-#endif
 
 FText ARANDCharacter_NPC::GetInteractionPrompt_Implementation() const
 {

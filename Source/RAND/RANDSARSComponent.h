@@ -45,7 +45,12 @@ public:
 	UPROPERTY(BlueprintAssignable, Category = "SARS")
 	FOnInflationChanged OnInflationChanged;
 
-	void LoadState(float InMultiplier, bool bInvestigating);
+	void LoadState(float InMultiplier, bool bInvestigating, bool bInFiled, int32 InFiledDay);
+	bool HasFiled() const { return bFiledThisWeek; }
+	int32 GetFiledDay() const { return LastFiledDay; }
+
+	/** What filing would cost him right now. */
+	float GetBill() const;
 
 protected:
 	virtual void BeginPlay() override;

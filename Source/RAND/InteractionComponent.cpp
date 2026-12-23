@@ -1,4 +1,4 @@
-// Copyright Fortitudo Studio. All Rights Reserved.
+﻿// Copyright Fortitudo Studio. All Rights Reserved.
 
 #include "InteractionComponent.h"
 #include "IInteractable.h"
@@ -71,6 +71,9 @@ void UInteractionComponent::TryInteract()
 	if (Target->Implements<UInteractable>())
 	{
 		IInteractable::Execute_OnInteract(Target, GetOwner());
+		// The same thing can offer something else now: a bought flat is somewhere to sleep.
+		CurrentTarget = FindBestTarget();
+		OnTargetChanged.Broadcast(CurrentTarget.Get());
 	}
 }
 

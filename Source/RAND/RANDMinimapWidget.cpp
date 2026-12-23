@@ -4,6 +4,7 @@
 #include "RANDCharacter_NPC.h"
 #include "RANDProperty.h"
 #include "RANDMissionManager.h"
+#include "RANDTraffic.h"
 #include "RANDVehicle.h"
 
 #include "Blueprint/WidgetTree.h"
@@ -76,10 +77,7 @@ void URANDMinimapWidget::StyleDot(UImage* Dot, const FLinearColor& Color)
 	{
 		return;
 	}
-	if (DotTexture)
-	{
-		Dot->SetBrushFromTexture(DotTexture);
-	}
+	if (DotTexture && Dot->GetBrush().GetResourceObject() != DotTexture) Dot->SetBrushFromTexture(DotTexture);
 	Dot->SetColorAndOpacity(Color);
 }
 
@@ -108,6 +106,10 @@ void URANDMinimapWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTi
 	{
 		return;
 	}
+
+	Since += InDeltaTime;
+	if (Since < 0.033f) return;
+	Since = 0.0f;
 
 	const FVector PlayerLoc = Player->GetActorLocation();
 	const FVector Fwd = Player->GetActorForwardVector();
@@ -163,9 +165,12 @@ void URANDMinimapWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTi
 	{
 		if (!It->IsOccupied()) PlaceDot(It->GetActorLocation(), CarColor);
 	}
+	for (TActorIterator<ARANDTaxi> It(World); It; ++It) PlaceDot(It->GetActorLocation(), CarColor);
+	for (TActorIterator<ARANDTrafficCar> It(World); It; ++It) PlaceDot(It->GetActorLocation(), CarColor);
 	if (const URANDMissionManager* Missions = URANDMissionManager::Get(this))
 	{
 		if (const AActor* Goal = Missions->GetObjectiveTarget()) PlaceDot(Goal->GetActorLocation(), ObjectiveColor, true);
+		if (const AActor* Side = Missions->GetSideTarget()) PlaceDot(Side->GetActorLocation(), PlayerColor, true);
 	}
 
 	// Hide any pool dots not used this frame.

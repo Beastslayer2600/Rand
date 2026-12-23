@@ -23,7 +23,9 @@ public class RAND : ModuleRules
 			"SlateCore",
 			"AIModule",
 			"NavigationSystem",
-			"GameplayTasks"
+			"GameplayTasks",
+			"AudioMixer",
+			"RHI"
 		});
 
 		PrivateDependencyModuleNames.AddRange(new string[] { });

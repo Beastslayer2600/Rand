@@ -1,4 +1,4 @@
-// Copyright Fortitudo Studio. All Rights Reserved.
+﻿// Copyright Fortitudo Studio. All Rights Reserved.
 
 #pragma once
 
@@ -16,6 +16,9 @@
  *   -RANDPlaytest=drive    crash lab: acceleration, braking, cornering
  *   -RANDPlaytest=walls    crash lab: full-width and offset barriers from 8 to 100 km/h
  *   -RANDPlaytest=hits     crash lab: a pole, another car, a pedestrian, then repair
+ *   -RANDPlaytest=traffic head on into a coupe and a minibus that are being driven
+ *   -RANDPlaytest=sound    write every sound to Saved/Playtest/sound.wav
+ *   -RANDPlaytest=look     two screenshots of the street, for -RANDHour=19 and the like
  *   -RANDShots             also save a screenshot at each step
  *
  * Results are logged as "PLAYTEST PASS/FAIL ..." and the game exits when done.
@@ -51,6 +54,12 @@ private:
 	void Snap(const FString& Name);
 	void PlayCampaign();
 	void CrashLab();
+	void TrafficLab();
+	FString LastQuestion;
+	int32 Pick = 0;
+	float AskedAt = 0.0f;
+	int32 SideJobs = 0;
+	TWeakObjectPtr<AActor> LastSide;
 
 	int32 Lab = 0;
 	float LabTime = 0.0f, LabSpeed = 0.0f, LabPeak = 0.0f, LabDelta = 0.0f;

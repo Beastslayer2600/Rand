@@ -9,7 +9,11 @@
 #include "WantedComponent.h"
 #include "RANDRadioComponent.h"
 #include "EconomyComponent.h"
+#include "RANDAudio.h"
 #include "RANDHUD.h"
+#include "RANDSkyComponent.h"
+#include "Components/SpotLightComponent.h"
+#include "RANDOptions.h"
 #include "RANDUIStyle.h"
 
 #include "Animation/AnimInstance.h"
@@ -101,8 +105,9 @@ ARANDVehicle::ARANDVehicle()
 
 	CameraBoom = CreateDefaultSubobject<USpringArmComponent>(TEXT("CameraBoom"));
 	CameraBoom->SetupAttachment(GetMesh());
+	CameraBoom->SetRelativeLocation(FVector(0.0f, 0.0f, 95.0f)); // looks from the roof line, not from under the floor
 	CameraBoom->TargetArmLength = 620.0f;
-	CameraBoom->SocketOffset = FVector(0.0f, 0.0f, 170.0f);
+	CameraBoom->SocketOffset = FVector(0.0f, 0.0f, 75.0f);
 	CameraBoom->ProbeChannel = ECC_Camera;
 	CameraBoom->bInheritPitch = false;
 	CameraBoom->bInheritRoll = false;
@@ -112,6 +117,18 @@ ARANDVehicle::ARANDVehicle()
 	ChaseCamera = CreateDefaultSubobject<UCameraComponent>(TEXT("ChaseCamera"));
 	ChaseCamera->SetupAttachment(CameraBoom, USpringArmComponent::SocketName);
 	ChaseCamera->SetRelativeRotation(FRotator(-8.0f, 0.0f, 0.0f));
+
+	Headlights = CreateDefaultSubobject<USpotLightComponent>(TEXT("Headlights"));
+	Headlights->SetupAttachment(GetMesh());
+	Headlights->SetRelativeLocationAndRotation(FVector(225.0f, 0.0f, 70.0f), FRotator(-6.0f, 0.0f, 0.0f));
+	Headlights->SetIntensityUnits(ELightUnits::Candelas);
+	Headlights->SetIntensity(900.0f);
+	Headlights->SetAttenuationRadius(4500.0f);
+	Headlights->SetInnerConeAngle(18.0f);
+	Headlights->SetOuterConeAngle(38.0f);
+	Headlights->SetLightColor(FLinearColor(1.0f, 0.93f, 0.8f));
+	Headlights->SetCastShadows(false);
+	Headlights->SetVisibility(false);
 
 	WantedComponent = CreateDefaultSubobject<UWantedComponent>(TEXT("WantedComponent"));
 	RadioComponent = CreateDefaultSubobject<URANDRadioComponent>(TEXT("RadioComponent"));
@@ -278,6 +295,18 @@ void ARANDVehicle::SetParkedState(bool bParked)
 	Move->SetParked(bParked);
 }
 
+float ARANDVehicle::GetEngineRpm() const { return EngineHealth > 0.02f ? FMath::Max(850.0f, Wheels()->GetEngineRotationSpeed()) : 0.0f; }
+float ARANDVehicle::GetEngineLoad() const { return FMath::Clamp(Wheels()->GetThrottleInput(), 0.0f, 1.0f) * EngineHealth; }
+
+float ARANDVehicle::GetTyreSlip() const
+{
+	if (GetSpeedKmh() < 8.0f || !Wheels()->IsMovingOnGround()) return 0.0f;
+	const FVector Local = GetActorTransform().InverseTransformVectorNoScale(GetVelocity());
+	const float Sideways = FMath::Clamp((FMath::Abs(FMath::RadiansToDegrees(FMath::Atan2(Local.Y, FMath::Abs(Local.X)))) - 5.0f) / 12.0f, 0.0f, 1.0f);
+	const float Locked = Wheels()->GetHandbrakeInput() ? 0.8f : 0.0f;
+	return FMath::Max(Sideways, Locked);
+}
+
 float ARANDVehicle::GetSpeedKmh() const
 {
 	return GetVelocity().Size() * 0.036f;
@@ -289,6 +318,9 @@ void ARANDVehicle::Tick(float DeltaSeconds)
 	PoseWheels();
 	StrikePedestrians();
 	LastVelocity = GetVelocity();
+	const URANDSkyComponent* Sky = URANDSkyComponent::Get(this);
+	const bool bLamps = DriverCharacter && Sky && Sky->GetNight() > 0.3f && Crash->GetDisplacement(FVector(225.0f, 0.0f, 60.0f)).Size() < 45.0f;
+	if (Headlights->IsVisible() != bLamps) Headlights->SetVisibility(bLamps);
 	if (!DriverCharacter) return;
 
 	// Hands, not a switch: about a third of a second lock to lock, and bent suspension pulls.
@@ -298,7 +330,7 @@ void ARANDVehicle::Tick(float DeltaSeconds)
 	// Speed opens the view up; an impact rattles it.
 	Shake = FMath::FInterpTo(Shake, 0.0f, DeltaSeconds, 5.0f);
 	const float Clock = GetWorld()->GetTimeSeconds();
-	CameraBoom->SocketOffset = FVector(0.0f, FMath::Sin(Clock * 71.0f) * 26.0f * Shake, 170.0f + FMath::Sin(Clock * 53.0f + 1.0f) * 20.0f * Shake);
+	CameraBoom->SocketOffset = FVector(0.0f, FMath::Sin(Clock * 71.0f) * 26.0f * Shake, 75.0f + FMath::Sin(Clock * 53.0f + 1.0f) * 20.0f * Shake);
 	ChaseCamera->SetRelativeRotation(FRotator(-8.0f, 0.0f, FMath::Sin(Clock * 47.0f) * 3.0f * Shake));
 	ChaseCamera->SetFieldOfView(FMath::FInterpTo(ChaseCamera->FieldOfView, 88.0f + FMath::Min(GetSpeedKmh() * 0.12f, 18.0f) - Shake * 6.0f, DeltaSeconds, 6.0f));
 
@@ -357,6 +389,8 @@ void ARANDVehicle::OnInteract_Implementation(AActor* Interactor)
 	CameraBoom->SetRelativeRotation(FRotator::ZeroRotator);
 	SetParkedState(false);
 	RadioComponent->SetPlaying(true);
+	URANDAudio::Play(this, ERANDSound::Door);
+	ARANDHUD::Hint(this, TEXT("Drive"), TEXT("W S A D to drive, Space for the handbrake, F to get out. R changes the station."));
 }
 
 void ARANDVehicle::ExitVehicle()
@@ -366,6 +400,7 @@ void ARANDVehicle::ExitVehicle()
 	APlayerController* PC = Cast<APlayerController>(SavedController);
 	ARANDCharacter* Driver = DriverCharacter;
 	RadioComponent->SetPlaying(false);
+	URANDAudio::Play(this, ERANDSound::Door);
 	SetParkedState(true);
 	if (UEnhancedInputLocalPlayerSubsystem* Input = PC ? ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(PC->GetLocalPlayer()) : nullptr)
 	{
@@ -445,7 +480,7 @@ void ARANDVehicle::HandleRadio(const FInputActionValue&) { RadioComponent->Cycle
 void ARANDVehicle::Look(const FInputActionValue& Value)
 {
 	LastLookTime = GetWorld()->GetTimeSeconds();
-	CameraBoom->AddLocalRotation(FRotator(0.0f, Value.Get<float>() * 1.5f, 0.0f));
+	CameraBoom->AddLocalRotation(FRotator(0.0f, Value.Get<float>() * 1.5f * FRANDOptions::Get().Sensitivity, 0.0f));
 }
 
 // --- Crashes ----------------------------------------------------------------
@@ -487,6 +522,7 @@ void ARANDVehicle::HandleImpact(float G, FVector Direction)
 		Shake = FMath::Max(Shake, Hardness);
 		if (G > 8.0f) if (ARANDHUD* HUD = ARANDHUD::Get(this)) HUD->Flash(Hardness * 0.8f);
 	}
+	URANDAudio::Play(this, ERANDSound::Crash, GetActorLocation(), FMath::Clamp(G / 22.0f, 0.15f, 1.3f));
 	if (G < 10.0f) return;
 
 	// Trim and glass, thrown on from the corner that was hit.

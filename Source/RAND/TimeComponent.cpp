@@ -1,4 +1,4 @@
-// Copyright Fortitudo Studio. All Rights Reserved.
+﻿// Copyright Fortitudo Studio. All Rights Reserved.
 
 #include "TimeComponent.h"
 
@@ -35,6 +35,7 @@ void URANDTimeComponent::BeginPlay()
 
 	CurrentDay = FMath::Max(1, StartingDay);
 	CurrentHour = FMath::Clamp(StartingHour, 0, 23);
+	FParse::Value(FCommandLine::Get(), TEXT("RANDHour="), CurrentHour); // look at the city at any time of day
 	CurrentMinute = FMath::Clamp(StartingMinute, 0, 59);
 
 	if (UWorld* World = GetWorld())

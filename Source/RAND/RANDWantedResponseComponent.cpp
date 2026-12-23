@@ -1,6 +1,13 @@
 // Copyright Fortitudo Studio. All Rights Reserved.
 
 #include "RANDWantedResponseComponent.h"
+#include "BusinessManager.h"
+#include "EngineUtils.h"
+#include "HealthComponent.h"
+#include "RANDHUD.h"
+#include "RANDPhoneWidget.h"
+#include "RANDUIStyle.h"
+#include "TimeComponent.h"
 #include "RANDCharacter.h"
 #include "RANDCharacter_NPC.h"
 #include "RANDNPCAIController.h"
@@ -23,6 +30,11 @@ void URANDWantedResponseComponent::BeginPlay()
 	{
 		World->GetTimerManager().SetTimer(PulseTimer, this,
 			&URANDWantedResponseComponent::Pulse, 2.0f, true, 1.5f);
+		World->GetTimerManager().SetTimer(ArrestTimer, this, &URANDWantedResponseComponent::CheckArrest, 0.25f, true);
+	}
+	if (URANDTimeComponent* Clock = URANDTimeComponent::Get(this))
+	{
+		Clock->OnHourPassed.AddDynamic(this, &URANDWantedResponseComponent::HandleHourPassed);
 	}
 }
 
@@ -82,7 +94,7 @@ void URANDWantedResponseComponent::EnsureUnitCount(int32 Desired)
 	while (ActiveUnits.Num() > Desired)
 	{
 		ARANDCharacter_NPC* Extra = ActiveUnits.Pop();
-		if (IsValid(Extra)) Extra->Destroy();
+		if (IsValid(Extra)) Extra->SetLifeSpan(20.0f); // walks off, rather than vanishing in front of him
 	}
 
 	ARANDCharacter* Player = ARANDCharacter::Get(this);
@@ -124,6 +136,76 @@ ARANDCharacter_NPC* URANDWantedResponseComponent::SpawnUnit(const FVector& Aroun
 	Unit->SetIdentity(TEXT("SAPS Constable"), ENPCType::Police, FMath::RandBool());
 	Unit->LanguageGroup = ELanguageGroup::English;
 	return Unit;
+}
+
+void URANDWantedResponseComponent::CheckArrest()
+{
+	ARANDCharacter* Player = ARANDCharacter::Get(this);
+	if (!Player || Player->GetVehicle() || Player->GetHealthComponent()->IsDead()
+		|| Player->GetWantedComponent()->GetHeatLevel(EAgency::SAPS) != EHeatLevel::Wanted)
+	{
+		HeldSeconds = 0.0f;
+		return;
+	}
+	ARANDCharacter_NPC* Officer = nullptr;
+	for (TActorIterator<ARANDCharacter_NPC> It(GetWorld()); It && !Officer; ++It)
+	{
+		if (It->NPCType == ENPCType::Police && !It->GetHealthComponent()->IsDead() && FVector::Dist(It->GetActorLocation(), Player->GetActorLocation()) < 180.0f) Officer = *It;
+	}
+	if (!Officer)
+	{
+		HeldSeconds = FMath::Max(0.0f, HeldSeconds - 0.25f);
+		return;
+	}
+	if (HeldSeconds == 0.0f)
+	{
+		ARANDHUD::Say(this, Officer, TEXT("Hands! Let me see your hands!"));
+		ARANDHUD::Notify(this, TEXT("You are being arrested. Get away from them."), RANDUI::Bad);
+	}
+	HeldSeconds += 0.25f;
+	if (HeldSeconds >= 3.0f)
+	{
+		HeldSeconds = 0.0f;
+		Player->Arrest();
+	}
+}
+
+void URANDWantedResponseComponent::HandleHourPassed(int32, int32)
+{
+	ARANDCharacter* Player = ARANDCharacter::Get(this);
+	URANDPhoneWidget* Phone = URANDPhoneWidget::GetPhone(this);
+	if (!Player || !Phone) return;
+	const EHeatLevel Hawks = Player->GetWantedComponent()->GetHeatLevel(EAgency::Hawks);
+	if (Hawks < EHeatLevel::Manhunt) bHawksWarned = false;
+	else if (!bHawksWarned)
+	{
+		bHawksWarned = true;
+		Phone->ReceiveMessage(TEXT("Advocate Naidoo"), FText::FromString(TEXT("The Hawks are one signature away from you. If that bar fills up before we next close a matter, it's over. Go dark (F6) or let time pass quietly.")));
+	}
+	if (Hawks >= EHeatLevel::Manhunt && FMath::FRand() < 0.35f)
+	{
+		URANDBusinessManager* Biz = Player->GetBusinessManager();
+		const bool bOpen = Biz->GetBusinesses().ContainsByPredicate([](const FRANDBusiness& B) { return B.bIsActive && B.BusinessType == ERANDBusinessType::Black; });
+		if (bOpen && Biz->CloseFor(ERANDBusinessType::Black, 12) > 0)
+		{
+			ARANDHUD::Banner(this, TEXT("Raid"), TEXT("The Hawks sealed your store for 12 hours"), RANDUI::Bad);
+		}
+	}
+
+	if (Player->GetWantedComponent()->GetHeatLevel(EAgency::Rivals) >= EHeatLevel::Wanted && !Player->GetVehicle() && FMath::FRand() < 0.4f)
+	{
+		for (int32 i = 0; i < 2; ++i)
+		{
+			if (ARANDCharacter_NPC* Man = SpawnUnit(Player->GetActorLocation()))
+			{
+				Man->SetIdentity(TEXT("Rank enforcer"), ENPCType::Criminal, false);
+				Man->bHunter = true;
+				Man->SetLifeSpan(75.0f);
+			}
+		}
+		Phone->ReceiveMessage(TEXT("Bra Mike"), FText::FromString(TEXT("Two boys from the other rank just asked where you are. I said I don't know you.")));
+		ARANDHUD::Notify(this, TEXT("Two men from the other rank are looking for you."), RANDUI::Bad);
+	}
 }
 
 void URANDWantedResponseComponent::DespawnAll()

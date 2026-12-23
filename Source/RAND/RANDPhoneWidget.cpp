@@ -14,7 +14,18 @@
 #include "Components/VerticalBoxSlot.h"
 #include "Components/ScrollBox.h"
 #include "Components/ScrollBoxSlot.h"
-#include "Components/Button.h"
+#include "Components/HorizontalBox.h"
+#include "Components/HorizontalBoxSlot.h"
+#include "Components/ProgressBar.h"
+#include "RANDAudio.h"
+#include "BusinessManager.h"
+#include "EconomyComponent.h"
+#include "RANDCareerComponent.h"
+#include "RANDCharacter.h"
+#include "RANDInventoryComponent.h"
+#include "RANDReputationComponent.h"
+#include "RANDSARSComponent.h"
+#include "WantedComponent.h"
 #include "Components/TextBlock.h"
 #include "Kismet/GameplayStatics.h"
 #include "GameFramework/PlayerController.h"
@@ -50,13 +61,15 @@ TSharedRef<SWidget> URANDPhoneWidget::RebuildWidget()
 			UVerticalBox::StaticClass(), TEXT("PhoneColumn"));
 		Frame->SetContent(Column);
 
-		UTextBlock* Header = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("PhoneHeader"));
-		Header->SetText(NSLOCTEXT("RANDPhone", "Messages", "Messages"));
-		Header->SetColorAndOpacity(FSlateColor(FLinearColor(0.30f, 0.85f, 0.45f)));
-		if (UVerticalBoxSlot* HSlot = Column->AddChildToVerticalBox(Header))
+		UHorizontalBox* Header = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass());
+		for (const TCHAR* Name : { TEXT("MESSAGES"), TEXT("MONEY"), TEXT("PEOPLE") })
 		{
-			HSlot->SetPadding(FMargin(0.0f, 0.0f, 0.0f, 8.0f));
+			UTextBlock* Tab = RANDUI::Text(WidgetTree, Name, 12.0f, RANDUI::Dim, true, 40);
+			Tabs.Add(Tab);
+			Header->AddChildToHorizontalBox(Tab)->SetPadding(FMargin(0.0f, 0.0f, 18.0f, 0.0f));
 		}
+		Column->AddChildToVerticalBox(Header)->SetPadding(FMargin(0.0f, 0.0f, 0.0f, 4.0f));
+		Column->AddChildToVerticalBox(RANDUI::Text(WidgetTree, TEXT("Left / Right to switch    Tab to close"), 9.0f, RANDUI::Dim))->SetPadding(FMargin(0.0f, 0.0f, 0.0f, 10.0f));
 
 		MessageList = WidgetTree->ConstructWidget<UScrollBox>(UScrollBox::StaticClass(), TEXT("MessageList"));
 		if (UVerticalBoxSlot* LSlot = Column->AddChildToVerticalBox(MessageList))
@@ -103,6 +116,7 @@ void URANDPhoneWidget::AddMessage(const FString& Sender, const FText& Text,
 	Message.Options = Options;
 
 	Messages.Add(Message);
+	URANDAudio::Play(this, ERANDSound::Phone);
 	FindNextQuestion();
 
 	RebuildMessageList();
@@ -113,7 +127,9 @@ void URANDPhoneWidget::AddMessage(const FString& Sender, const FText& Text,
 
 void URANDPhoneWidget::FindNextQuestion()
 {
+	const int32 Before = PendingOptionMessage;
 	PendingOptionMessage = Messages.IndexOfByPredicate([](const FRANDMessage& M) { return M.Options.Num() > 0; });
+	if (PendingOptionMessage != Before) QuestionShownAt = GetWorld()->GetRealTimeSeconds();
 }
 
 void URANDPhoneWidget::ClearPendingChoices()
@@ -127,7 +143,12 @@ void URANDPhoneWidget::ClearPendingChoices()
 void URANDPhoneWidget::UpdateNotification()
 {
 	// Stays up while someone is waiting for an answer, read or not.
-	if (HUDWidget.IsValid()) HUDWidget->SetPhoneNotification(!bIsOpen && (GetUnreadCount() > 0 || HasPendingChoice()), HasPendingChoice());
+	if (HUDWidget.IsValid()) 
+	{
+		const bool bShow = !bIsOpen && (GetUnreadCount() > 0 || HasPendingChoice());
+		const FString Who = HasPendingChoice() ? Messages[PendingOptionMessage].Sender : Messages.Num() > 0 ? Messages.Last().Sender : FString();
+		HUDWidget->SetPhoneNotification(bShow, Who, HasPendingChoice());
+	}
 }
 
 int32 URANDPhoneWidget::GetUnreadCount() const
@@ -157,6 +178,7 @@ FString URANDPhoneWidget::CurrentTimestamp() const
 void URANDPhoneWidget::OpenPhone()
 {
 	bIsOpen = true;
+	Page = 0;
 	SetVisibility(ESlateVisibility::Visible);
 	MarkAllRead();
 	RebuildMessageList();
@@ -177,6 +199,14 @@ void URANDPhoneWidget::TogglePhone()
 	else OpenPhone();
 }
 
+void URANDPhoneWidget::TurnPage(int32 Direction)
+{
+	if (!bIsOpen) return;
+	Page = (Page + Direction + 3) % 3;
+	RebuildMessageList();
+	RebuildOptions();
+}
+
 void URANDPhoneWidget::SetHUDWidget(URANDHUDWidget* InHUDWidget)
 {
 	HUDWidget = InHUDWidget;
@@ -191,9 +221,89 @@ void URANDPhoneWidget::RebuildMessageList()
 {
 	if (!MessageList) return;
 	MessageList->ClearChildren();
+	for (int32 i = 0; i < Tabs.Num(); ++i) Tabs[i]->SetColorAndOpacity(FSlateColor(i == Page ? FLinearColor(0.30f, 0.85f, 0.45f) : RANDUI::Dim));
+	if (Page == 1) FillMoney();
+	else if (Page == 2) FillPeople();
+	else FillMessages();
+}
 
-	for (const FRANDMessage& Message : Messages)
+void URANDPhoneWidget::Line(const FString& Left, const FString& Right, const FLinearColor& Color, float Size, float SpaceAfter)
+{
+	UHorizontalBox* Row = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass());
+	UTextBlock* L = RANDUI::Text(WidgetTree, Left, Size, Color);
+	L->SetAutoWrapText(true);
+	Row->AddChildToHorizontalBox(L)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+	if (!Right.IsEmpty()) Row->AddChildToHorizontalBox(RANDUI::Text(WidgetTree, Right, Size, Color, true));
+	if (UScrollBoxSlot* RowSlot = Cast<UScrollBoxSlot>(MessageList->AddChild(Row))) RowSlot->SetPadding(FMargin(0.0f, 0.0f, 0.0f, SpaceAfter));
+}
+
+void URANDPhoneWidget::FillMoney()
+{
+	const ARANDCharacter* Player = ARANDCharacter::Get(this);
+	if (!Player) return;
+	const URANDEconomyComponent* Econ = Player->GetEconomyComponent();
+	const URANDBusinessManager* Biz = Player->GetBusinessManager();
+	Line(TEXT("Balance"), ARANDHUD::Rand(Econ->GetBalance()), RANDUI::Gold, 17.0f, 2.0f);
+	Line(TEXT("Coming in every hour"), ARANDHUD::Rand(Biz->GetTotalPassiveIncomePerHour()), RANDUI::Good, 13.0f, 14.0f);
+
+	Line(TEXT("WHAT YOU OWN"), FString(), RANDUI::Dim, 10.0f);
+	for (const FRANDBusiness& B : Biz->GetBusinesses())
 	{
+		Line(B.BusinessName, B.bIsActive ? ARANDHUD::Rand(B.PassiveIncomePerHour) + TEXT("/h") : FString::Printf(TEXT("shut, %d h"), B.ClosedHours), B.bIsActive ? RANDUI::Paper : RANDUI::Bad);
+	}
+	Line(FString(), FString(), RANDUI::Dim, 6.0f);
+
+	if (const URANDSARSComponent* SARS = URANDSARSComponent::Get(this))
+	{
+		Line(TEXT("SARS"), FString(), RANDUI::Dim, 10.0f);
+		Line(SARS->IsInvestigationActive() ? TEXT("You are being audited.") : SARS->HasFiled() ? TEXT("Filed for this week.") : TEXT("Nothing filed this week."), FString(), SARS->IsInvestigationActive() ? RANDUI::Bad : RANDUI::Paper);
+		if (!SARS->HasFiled()) Line(TEXT("[F7]  File a return"), ARANDHUD::Rand(SARS->GetBill()), RANDUI::Gold, 13.0f, 14.0f);
+	}
+
+	Line(TEXT("LAST MOVEMENTS"), FString(), RANDUI::Dim, 10.0f);
+	const TArray<FRANDTransaction>& Log = Econ->GetTransactionLog();
+	int32 Shown = 0;
+	for (int32 i = Log.Num() - 1; i >= 0 && Shown < 8; --i)
+	{
+		if (Log[i].Amount < 500.0f) continue; // the hourly trickle
+		Line(Log[i].Source, (Log[i].bIsCredit ? TEXT("+") : TEXT("-")) + ARANDHUD::Rand(Log[i].Amount), Log[i].bIsCredit ? RANDUI::Good : RANDUI::Paper, 11.0f);
+		++Shown;
+	}
+}
+
+void URANDPhoneWidget::FillPeople()
+{
+	const ARANDCharacter* Player = ARANDCharacter::Get(this);
+	if (!Player) return;
+	const URANDReputationComponent* Rep = Player->GetReputationComponent();
+	Line(TEXT("WHO WOULD PICK UP THE PHONE"), FString(), RANDUI::Dim, 10.0f);
+	for (ERANDContact Contact : { ERANDContact::Sipho, ERANDContact::Thandi, ERANDContact::RankMarshal, ERANDContact::Lawyer })
+	{
+		const float Standing = Rep->GetStanding(Contact);
+		const TCHAR* Mood = Standing >= 40.0f ? TEXT("owes you") : Standing >= 15.0f ? TEXT("warm") : TEXT("a stranger");
+		Line(Contact == ERANDContact::RankMarshal ? TEXT("Bra Mike") : Rep->GetContactName(Contact), Mood, RANDUI::Paper);
+	}
+	Line(FString(), FString(), RANDUI::Dim, 6.0f);
+
+	Line(TEXT("WHO IS LOOKING FOR YOU"), FString(), RANDUI::Dim, 10.0f);
+	const TCHAR* Names[] = { TEXT("SAPS, on the street"), TEXT("Hawks, on paper"), TEXT("The other rank") };
+	for (int32 i = 0; i < 3; ++i)
+	{
+		const EHeatLevel Level = Player->GetWantedComponent()->GetHeatLevel(static_cast<EAgency>(i));
+		Line(Names[i], URANDHUDWidget::HeatLevelToText(Level).ToString(), Level >= EHeatLevel::Wanted ? RANDUI::Bad : RANDUI::Paper);
+	}
+	const URANDCareerComponent* Career = Player->GetCareerComponent();
+	Line(Career->IsDark() ? TEXT("You are off the grid.") : TEXT("[F6]  Go dark for 6 hours"), Career->IsDark() ? FString() : ARANDHUD::Rand(Career->DarkCostZAR), Career->IsDark() ? RANDUI::Good : RANDUI::Gold, 13.0f, 14.0f);
+
+	Line(TEXT("IN YOUR POCKETS"), FString(), RANDUI::Dim, 10.0f);
+	for (ERANDItem Item : Player->GetInventoryComponent()->GetItems()) Line(Player->GetInventoryComponent()->GetItemName(Item), FString(), RANDUI::Paper);
+}
+
+void URANDPhoneWidget::FillMessages()
+{
+	for (int32 i = FMath::Max(0, Messages.Num() - 30); i < Messages.Num(); ++i)
+	{
+		const FRANDMessage& Message = Messages[i];
 		UVerticalBox* Bubble = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass());
 
 		UTextBlock* SenderLine = RANDUI::Text(WidgetTree, Message.Sender, 12.0f, Message.Sender == TEXT("You") ? RANDUI::Gold : FLinearColor(0.30f, 0.75f, 0.42f), true);
@@ -223,7 +333,7 @@ void URANDPhoneWidget::RebuildOptions()
 	if (!OptionBox) return;
 	OptionBox->ClearChildren();
 
-	if (!bIsOpen || !Messages.IsValidIndex(PendingOptionMessage)) return;
+	if (!bIsOpen || Page != 0 || !Messages.IsValidIndex(PendingOptionMessage)) return;
 
 	const TArray<FRANDMessageOption>& Options = Messages[PendingOptionMessage].Options;
 	UTextBlock* Who = RANDUI::Text(WidgetTree, FString::Printf(TEXT("Reply to %s: %s"),
@@ -232,43 +342,29 @@ void URANDPhoneWidget::RebuildOptions()
 	OptionBox->AddChildToVerticalBox(Who);
 	for (int32 i = 0; i < Options.Num() && i < 4; ++i)
 	{
-		UButton* Button = WidgetTree->ConstructWidget<UButton>(UButton::StaticClass());
-		UTextBlock* Label = RANDUI::Text(WidgetTree, TEXT(""), 13.0f, RANDUI::Paper, true);
-		FButtonStyle Style;
-		Style.SetNormal(FSlateRoundedBoxBrush(FLinearColor(0.02f, 0.12f, 0.06f, 1.0f), 10.0f));
-		Style.SetHovered(FSlateRoundedBoxBrush(FLinearColor(0.03f, 0.2f, 0.09f, 1.0f), 10.0f));
-		Style.SetPressed(FSlateRoundedBoxBrush(FLinearColor(0.02f, 0.09f, 0.05f, 1.0f), 10.0f));
-		Style.SetNormalPadding(FMargin(12.0f, 9.0f));
-		Button->SetStyle(Style);
-		Label->SetText(FText::Format(NSLOCTEXT("RANDPhone", "Opt", "{0}. {1}"), FText::AsNumber(i + 1), Options[i].Label));
-		Button->AddChild(Label);
-
-		switch (i)
-		{
-		case 0: Button->OnClicked.AddDynamic(this, &URANDPhoneWidget::HandleOption0); break;
-		case 1: Button->OnClicked.AddDynamic(this, &URANDPhoneWidget::HandleOption1); break;
-		case 2: Button->OnClicked.AddDynamic(this, &URANDPhoneWidget::HandleOption2); break;
-		case 3: Button->OnClicked.AddDynamic(this, &URANDPhoneWidget::HandleOption3); break;
-		default: break;
-		}
-
-		if (UVerticalBoxSlot* ButtonSlot = OptionBox->AddChildToVerticalBox(Button))
-		{
-			ButtonSlot->SetPadding(FMargin(0.0f, 4.0f, 0.0f, 0.0f));
-		}
+		const ARANDCharacter* Player = ARANDCharacter::Get(this);
+		const bool bCanPay = Options[i].Cost <= 0.0f || (Player && Player->GetEconomyComponent()->GetBalance() >= Options[i].Cost);
+		UBorder* Row = RANDUI::Panel(WidgetTree, FMargin(12.0f, 9.0f), bCanPay ? FLinearColor(0.02f, 0.12f, 0.06f, 1.0f) : FLinearColor(0.03f, 0.03f, 0.03f, 1.0f), 10.0f);
+		Row->SetContent(RANDUI::Text(WidgetTree, FString::Printf(TEXT("[%d]  %s"), i + 1, *Options[i].Label.ToString()), 13.0f, bCanPay ? RANDUI::Paper : RANDUI::Dim, true));
+		OptionBox->AddChildToVerticalBox(Row)->SetPadding(FMargin(0.0f, 4.0f, 0.0f, 0.0f));
 	}
 }
-
-void URANDPhoneWidget::HandleOption0() { SelectOption(0); }
-void URANDPhoneWidget::HandleOption1() { SelectOption(1); }
-void URANDPhoneWidget::HandleOption2() { SelectOption(2); }
-void URANDPhoneWidget::HandleOption3() { SelectOption(3); }
 
 void URANDPhoneWidget::SelectOption(int32 OptionIndex)
 {
 	if (!Messages.IsValidIndex(PendingOptionMessage)) return;
 	const TArray<FRANDMessageOption>& Options = Messages[PendingOptionMessage].Options;
 	if (!Options.IsValidIndex(OptionIndex)) return;
+	if (Page != 0 || GetWorld()->GetRealTimeSeconds() - QuestionShownAt < 0.8) return;
+	if (const ARANDCharacter* Player = ARANDCharacter::Get(this))
+	{
+		const float Short = Options[OptionIndex].Cost - Player->GetEconomyComponent()->GetBalance();
+		if (Options[OptionIndex].Cost > 0.0f && Short > 0.0f)
+		{
+			ARANDHUD::Notify(this, FString::Printf(TEXT("You are %s short."), *ARANDHUD::Rand(Short)), RANDUI::Bad);
+			return;
+		}
+	}
 	const FName ActionId = Options[OptionIndex].ActionId;
 	const FText Reply = Options[OptionIndex].Label;
 	Messages[PendingOptionMessage].Options.Reset();
@@ -281,5 +377,6 @@ void URANDPhoneWidget::SelectOption(int32 OptionIndex)
 	FindNextQuestion();
 	RebuildMessageList();
 	RebuildOptions();
+	UpdateNotification();
 	OnMessageOptionSelected.Broadcast(ActionId);
 }

@@ -1,4 +1,4 @@
-// Copyright Fortitudo Studio. All Rights Reserved.
+﻿// Copyright Fortitudo Studio. All Rights Reserved.
 
 #include "RANDMissionManager.h"
 
@@ -44,6 +44,16 @@ void URANDMissionManager::RegisterMission(const FRANDMission& Mission)
 	Missions.Add(Mission.MissionID, Mission);
 }
 
+void URANDMissionManager::AddObjective(FName MissionID, const FText& Text)
+{
+	if (FRANDMission* Mission = Missions.Find(MissionID))
+	{
+		FRANDObjective Objective;
+		Objective.ObjectiveText = Text;
+		Mission->Objectives.Add(Objective);
+	}
+}
+
 bool URANDMissionManager::StartMission(FName MissionID)
 {
 	FRANDMission* Mission = Missions.Find(MissionID);
@@ -54,6 +64,7 @@ bool URANDMissionManager::StartMission(FName MissionID)
 
 	Mission->Status = EMissionStatus::Active;
 	ActiveMissionID = MissionID;
+	PendingMissionID = NAME_None;
 	ObjectiveTarget = nullptr;
 	OnMissionStarted.Broadcast(MissionID);
 	return true;

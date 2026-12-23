@@ -45,6 +45,16 @@ private:
 	UFUNCTION()
 	void HandleHeatChanged(EAgency Agency, EHeatLevel OldLevel, EHeatLevel NewLevel);
 
+	/** Officers standing over him: hold still and he is arrested, move and he may not be. */
+	void CheckArrest();
+	FTimerHandle ArrestTimer;
+	float HeldSeconds = 0.0f;
+
+	/** What the slower files do: the Hawks raid businesses, the other rank sends people. */
+	UFUNCTION()
+	void HandleHourPassed(int32 Day, int32 Hour);
+	bool bHawksWarned = false;
+
 	void BindToPlayer();
 	void EnsureUnitCount(int32 Desired);
 	void DespawnAll();

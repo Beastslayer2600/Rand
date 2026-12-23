@@ -23,6 +23,8 @@ enum class ERANDEnding : uint8
 	Legitimate			UMETA(DisplayName = "Stayed Clean"),
 	StateCapture		UMETA(DisplayName = "The City Is Yours"),
 	Destroyed			UMETA(DisplayName = "Burned"),
+	InsideMan			UMETA(DisplayName = "The Inside Man"),
+	RichOut				UMETA(DisplayName = "Got Out Rich"),
 };
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnCareerStageChanged, ERANDCareerStage, OldStage, ERANDCareerStage, NewStage);
@@ -74,6 +76,14 @@ public:
 
 	void LoadState(ERANDCareerStage InStage, ERANDEnding InEnding);
 
+	/** How much of this he said yes to. Decides which ending he has earned. */
+	int32 GetDirt() const { return Dirt; }
+	void AddDirt(int32 Amount) { Dirt += Amount; }
+
+	/** Off the grid until this day and hour; day 0 when he is not. For saves. */
+	void GetDark(int32& OutDay, int32& OutHour) const { OutDay = bIsDark ? DarkUntilDay : 0; OutHour = DarkUntilHour; }
+	void LoadLedger(int32 InDirt, int32 DarkDay, int32 DarkHour) { Dirt = InDirt; bIsDark = DarkDay > 0; DarkUntilDay = DarkDay; DarkUntilHour = DarkHour; }
+
 protected:
 	virtual void BeginPlay() override;
 
@@ -84,6 +94,7 @@ private:
 	UPROPERTY()
 	ERANDEnding Ending = ERANDEnding::None;
 
+	int32 Dirt = 0;
 	bool bIsDark = false;
 	int32 DarkUntilDay = 0;
 	int32 DarkUntilHour = 0;

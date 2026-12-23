@@ -14,6 +14,9 @@
 #include "RANDSideHustleComponent.h"
 #include "RANDWorldSeeder.h"
 #include "RANDAct3Director.h"
+#include "RANDMissionSteps.h"
+#include "RANDAudio.h"
+#include "RANDSkyComponent.h"
 #include "RANDNewsTicker.h"
 #include "RANDAmbientSoundManager.h"
 
@@ -32,6 +35,9 @@ ARANDGameMode::ARANDGameMode()
 	SideHustle       = CreateDefaultSubobject<URANDSideHustleComponent>(TEXT("SideHustle"));
 	WorldSeeder      = CreateDefaultSubobject<URANDWorldSeeder>(TEXT("WorldSeeder"));
 	Act3Director     = CreateDefaultSubobject<URANDAct3Director>(TEXT("Act3Director"));
+	MissionSteps     = CreateDefaultSubobject<URANDMissionSteps>(TEXT("MissionSteps"));
+	Audio            = CreateDefaultSubobject<URANDAudio>(TEXT("Audio"));
+	Sky              = CreateDefaultSubobject<URANDSkyComponent>(TEXT("Sky"));
 	NewsTicker       = CreateDefaultSubobject<URANDNewsTicker>(TEXT("NewsTicker"));
 	AmbientSound     = CreateDefaultSubobject<URANDAmbientSoundManager>(TEXT("AmbientSound"));
 }

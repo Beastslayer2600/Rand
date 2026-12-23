@@ -17,14 +17,16 @@ class RAND_API URANDSaveGameManager : public UActorComponent
 public:
 	URANDSaveGameManager();
 
-	UFUNCTION(BlueprintCallable, Category = "Save")
-	void SaveGame();
+	/** His own slot, or the autosave beside it. False when there was nothing safe to write. */
+	bool SaveGame(bool bAuto = false);
 
-	UFUNCTION(BlueprintCallable, Category = "Save")
-	void LoadGame();
+	bool LoadGame(const FString& Slot);
+
+	/** The level was reopened to load something: true once, for the title screen to step aside. */
+	static bool TakeLoadOnArrival(FString& OutSlot);
 
 	/** Loads as soon as the campaign has finished its opening beat ("Continue" on the title). */
-	void LoadWhenReady();
+	void LoadWhenReady(const FString& Slot);
 
 protected:
 	virtual void BeginPlay() override;
@@ -53,4 +55,5 @@ private:
 
 	FTimerHandle InputSetupTimer;
 	FTimerHandle LoadTimer;
+	static FString LoadOnArrival;
 };

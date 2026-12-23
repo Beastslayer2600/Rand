@@ -1,4 +1,4 @@
-// Copyright Fortitudo Studio. All Rights Reserved.
+﻿// Copyright Fortitudo Studio. All Rights Reserved.
 
 #include "RANDMission_Consultation.h"
 #include "RANDMissionManager.h"
@@ -11,6 +11,7 @@
 #include "EconomyComponent.h"
 #include "WantedComponent.h"
 #include "RANDPhoneWidget.h"
+#include "RANDCareerComponent.h"
 
 #include "Components/SphereComponent.h"
 #include "Kismet/GameplayStatics.h"
@@ -68,7 +69,7 @@ void ARANDMission_Consultation::BeginPlay()
 
 	// Deliver the opening briefing by phone once the HUD/phone exists.
 	World->GetTimerManager().SetTimer(BriefingTimer, this,
-		&ARANDMission_Consultation::SendBriefing, 0.8f, /*bLoop=*/false);
+		&ARANDMission_Consultation::SendBriefing, 1.8f, /*bLoop=*/false);
 
 	FActorSpawnParameters Params;
 	Params.Owner = this;
@@ -108,7 +109,11 @@ void ARANDMission_Consultation::Retire()
 {
 	bReachedOffice = bTalkedToThandi = bSubmittedTender = bResolved = true;
 	GetWorldTimerManager().ClearTimer(BriefingTimer);
-	if (Thandi) Thandi->Destroy();
+	if (Thandi)
+	{
+		Thandi->GetDialogueComponent()->Cancel();
+		Thandi->Destroy();
+	}
 	if (Desk) Desk->bAcceptingSubmission = false;
 }
 
@@ -207,7 +212,7 @@ void ARANDMission_Consultation::SendBriefing()
 	{
 		Phone->ReceiveMessage(TEXT("Sipho Dlamini"),
 			NSLOCTEXT("RANDMission", "Brief_Consultation",
-				"Andre - the Marshalltown tender is ready. Get to the office and see Thandi."));
+				"Bra Andre, the Tshwane file is ready. Your coupe is at the kerb. Get to the Marshalltown office and see Thandi."));
 	}
 }
 
@@ -270,6 +275,7 @@ void ARANDMission_Consultation::AcceptBribe()
 		{
 			Wanted->AddHeat(EAgency::Hawks, 20.0f);
 		}
+		Player->GetCareerComponent()->AddDirt(2);
 	}
 
 	if (URANDMissionManager* Missions = URANDMissionManager::Get(this))

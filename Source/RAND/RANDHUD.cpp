@@ -6,6 +6,12 @@
 #include "RANDHUDWidget.h"
 #include "RANDMenuWidget.h"
 #include "RANDPhoneWidget.h"
+#include "RANDAudio.h"
+#include "RANDGameMode.h"
+#include "RANDOptions.h"
+#include "RANDSARSComponent.h"
+#include "RANDSaveGameManager.h"
+#include "RANDUIStyle.h"
 
 #include "Blueprint/UserWidget.h"
 #include "Camera/CameraActor.h"
@@ -43,7 +49,23 @@ void ARANDHUD::Notify(const UObject* WorldContext, const FString& Message, const
 void ARANDHUD::Banner(const UObject* WorldContext, const FString& Title, const FString& Detail, const FLinearColor& Color)
 {
 	if (const ARANDHUD* HUD = Get(WorldContext)) if (HUD->HUDWidget) HUD->HUDWidget->AddBanner(Title, Detail, Color);
+	URANDAudio::Play(WorldContext, Color == RANDUI::Bad ? ERANDSound::Bad : ERANDSound::Good);
 }
+
+void ARANDHUD::Say(const UObject* WorldContext, AActor* Speaker, const FString& Words)
+{
+	if (const ARANDHUD* HUD = Get(WorldContext)) if (HUD->HUDWidget) HUD->HUDWidget->AddSpeech(Speaker, Words);
+}
+
+void ARANDHUD::Hint(const UObject* WorldContext, FName Id, const FString& Text)
+{
+	ARANDHUD* HUD = Get(WorldContext);
+	if (!HUD || HUD->HintsGiven.Contains(Id)) return;
+	HUD->HintsGiven.Add(Id);
+	Notify(WorldContext, Text, RANDUI::Paper);
+}
+
+void ARANDHUD::SetQuiet(bool bQuiet) { if (HUDWidget) HUDWidget->SetQuiet(bQuiet); }
 
 void ARANDHUD::Flash(float Strength) { if (HUDWidget) HUDWidget->Flash(Strength); }
 
@@ -102,12 +124,13 @@ void ARANDHUD::BeginPlay()
 
 void ARANDHUD::OpenTitle()
 {
-	// First run on this PC: measure it and pick graphics settings to suit.
-	UGameUserSettings* Settings = GEngine ? GEngine->GetGameUserSettings() : nullptr;
-	if (Settings && Settings->GetLastGPUBenchmarkResult() < 0.0f && !GIsEditor)
+	if (!GIsEditor) FRANDOptions::PickQualityOnce();
+	FString Slot;
+	if (URANDSaveGameManager::TakeLoadOnArrival(Slot))
 	{
-		Settings->RunHardwareBenchmark();
-		Settings->ApplyHardwareBenchmarkResults();
+		HandleMenuClosed(true);
+		if (const ARANDGameMode* GM = GetWorld()->GetAuthGameMode<ARANDGameMode>()) GM->GetSaveManager()->LoadWhenReady(Slot);
+		return;
 	}
 	MenuWidget->Open(ERANDMenu::Title);
 }
@@ -136,6 +159,21 @@ void ARANDHUD::SetupInput()
 	PhoneMappingContext->MapKey(TogglePhoneAction, EKeys::Tab);
 	PhoneMappingContext->MapKey(BackAction, EKeys::Escape);
 	PhoneMappingContext->MapKey(BackAction, EKeys::P); // Esc ends the session in the editor
+	auto MapNew = [this](const FKey& Key)
+	{
+		UInputAction* Action = NewObject<UInputAction>(this);
+		Action->ValueType = EInputActionValueType::Boolean;
+		PhoneMappingContext->MapKey(Action, Key);
+		return Action;
+	};
+	PageLeftAction = MapNew(EKeys::Left);
+	PageRightAction = MapNew(EKeys::Right);
+	GoDarkAction = MapNew(EKeys::F6);
+	FileTaxesAction = MapNew(EKeys::F7);
+	EIC->BindAction(PageLeftAction, ETriggerEvent::Started, this, &ARANDHUD::PageLeft);
+	EIC->BindAction(PageRightAction, ETriggerEvent::Started, this, &ARANDHUD::PageRight);
+	EIC->BindAction(GoDarkAction, ETriggerEvent::Started, this, &ARANDHUD::GoDark);
+	EIC->BindAction(FileTaxesAction, ETriggerEvent::Started, this, &ARANDHUD::FileTaxes);
 	Subsystem->AddMappingContext(PhoneMappingContext, 6);
 
 	EIC->BindAction(TogglePhoneAction, ETriggerEvent::Started, this, &ARANDHUD::TogglePhone);
@@ -145,6 +183,40 @@ void ARANDHUD::SetupInput()
 void ARANDHUD::TogglePhone()
 {
 	if (PhoneWidget && !IsInDialogue()) PhoneWidget->TogglePhone();
+}
+
+void ARANDHUD::PageLeft() { if (PhoneWidget) PhoneWidget->TurnPage(-1); }
+void ARANDHUD::PageRight() { if (PhoneWidget) PhoneWidget->TurnPage(1); }
+
+bool ARANDHUD::Confirm(FName What, const FString& Question)
+{
+	const double Now = GetWorld()->GetRealTimeSeconds();
+	if (Armed == What && Now - ArmedAt < 5.0)
+	{
+		Armed = NAME_None;
+		return true;
+	}
+	Armed = What;
+	ArmedAt = Now;
+	Notify(this, Question, RANDUI::Gold);
+	return false;
+}
+
+void ARANDHUD::GoDark()
+{
+	const ARANDCharacter* Player = ARANDCharacter::Get(this);
+	URANDCareerComponent* Career = Player ? Player->GetCareerComponent() : nullptr;
+	if (!Career) return;
+	if (Career->IsDark()) { Notify(this, TEXT("You are already off the grid."), RANDUI::Paper); return; }
+	if (!Confirm(TEXT("Dark"), FString::Printf(TEXT("F6 again: go dark for %s. Police heat gone, the Hawks cool, the black money stops for 6 hours."), *Rand(Career->DarkCostZAR)))) return;
+	if (!Career->GoDark()) Notify(this, FString::Printf(TEXT("Disappearing costs %s. You don't have it."), *Rand(Career->DarkCostZAR)), RANDUI::Bad);
+}
+
+void ARANDHUD::FileTaxes()
+{
+	URANDSARSComponent* SARS = URANDSARSComponent::Get(this);
+	if (!SARS) return;
+	if (SARS->HasFiled() || Confirm(TEXT("Tax"), FString::Printf(TEXT("F7 again: file with SARS. The assessment is %s."), *Rand(SARS->GetBill())))) SARS->FileReturn();
 }
 
 void ARANDHUD::Back()

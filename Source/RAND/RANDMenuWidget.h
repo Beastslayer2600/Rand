@@ -1,4 +1,4 @@
-// Copyright Fortitudo Studio. All Rights Reserved.
+﻿// Copyright Fortitudo Studio. All Rights Reserved.
 
 #pragma once
 
@@ -11,7 +11,7 @@ class UButton;
 class UVerticalBox;
 
 UENUM()
-enum class ERANDMenu : uint8 { Closed, Title, Pause, Ending };
+enum class ERANDMenu : uint8 { Closed, Title, Pause, Ending, Settings };
 
 /**
  * URANDMenuWidget — title, pause and ending screens. While one is up the world is
@@ -40,6 +40,21 @@ private:
 	UButton* AddButton(const FString& Label);
 	void AddControls();
 
+	/** Where the settings page goes back to. */
+	ERANDMenu Parent = ERANDMenu::Title;
+	bool bConfirmNew = false;
+
+	void Cycle(TFunctionRef<void()> Change);
+	UFUNCTION() void HandleSettings();
+	UFUNCTION() void HandleBack();
+	UFUNCTION() void HandleQuality();
+	UFUNCTION() void HandleSharpness();
+	UFUNCTION() void HandleWindow();
+	UFUNCTION() void HandleVSync();
+	UFUNCTION() void HandleVolume();
+	UFUNCTION() void HandleSensitivity();
+	UFUNCTION() void HandleInvert();
+	UFUNCTION() void HandleFreshStart();
 	UFUNCTION() void HandleResume();
 	UFUNCTION() void HandleContinueSave();
 	UFUNCTION() void HandleNewGame();

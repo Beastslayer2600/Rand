@@ -17,7 +17,10 @@ class RAND_API URANDSaveGame : public USaveGame
 
 public:
 	/** Playtest runs (-RANDPlaytest) use their own slot, so the bot never touches a real save. */
-	static FString GetSlotName();
+	static FString GetSlotName(bool bAuto = false);
+
+	/** Whichever of his own save and the autosave is newer; empty when there is neither. */
+	static FString GetNewestSlot();
 
 	UPROPERTY() float Balance = 0.0f;
 	UPROPERTY() TArray<FRANDTransaction> TransactionLog;
@@ -38,4 +41,12 @@ public:
 	UPROPERTY() bool bSARSInvestigation = false;
 	UPROPERTY() TArray<ERANDItem> Inventory;
 	UPROPERTY() FName ActiveMission;
+	UPROPERTY() FDateTime SavedAt;
+	UPROPERTY() int32 Dirt = 0;
+	UPROPERTY() int32 DarkUntilDay = 0;
+	UPROPERTY() int32 DarkUntilHour = 0;
+	UPROPERTY() bool bFiledThisWeek = false;
+	UPROPERTY() int32 LastFiledDay = 0;
+	UPROPERTY() int32 Mag = 12;
+	UPROPERTY() int32 Reserve = 24;
 };

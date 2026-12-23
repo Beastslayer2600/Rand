@@ -1,4 +1,4 @@
-// Copyright Fortitudo Studio. All Rights Reserved.
+﻿// Copyright Fortitudo Studio. All Rights Reserved.
 
 #pragma once
 
@@ -56,6 +56,12 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Property")
 	float MonthlyRentalIncome = 8000.0f;
+
+	/** Rent per game hour. When 0, worked out from the monthly figure. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Property")
+	float RentPerHour = 0.0f;
+
+	float GetRentPerHour() const;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Property")
 	bool bIsOwned = false;

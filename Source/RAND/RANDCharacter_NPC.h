@@ -30,9 +30,6 @@ class RAND_API ARANDCharacter_NPC : public ACharacter, public IInteractable
 public:
 	ARANDCharacter_NPC();
 
-#if WITH_EDITOR
-	virtual void Tick(float DeltaSeconds) override;
-#endif
 
 	virtual FText GetInteractionPrompt_Implementation() const override;
 	virtual void OnInteract_Implementation(AActor* Interactor) override;
@@ -76,7 +73,13 @@ protected:
 
 public:
 	/** Pace: strolling, or running away / running someone down. */
-	void SetRunning(bool bRunning);
+/** Swing at someone: the move only, the damage is the controller's business. */
+	void Swing();
+
+	/** Sent for him by the other rank: comes after him whatever the police think. */
+	bool bHunter = false;
+
+		void SetRunning(bool bRunning);
 
 	/** Hit by a car. A fatal hit throws a ragdoll; returns false if he cannot be hurt. */
 	bool Strike(const FVector& CarVelocity, float Damage, AController* Driver, AActor* CarActor);

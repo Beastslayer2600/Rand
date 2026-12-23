@@ -1,4 +1,4 @@
-// Copyright Fortitudo Studio. All Rights Reserved.
+﻿// Copyright Fortitudo Studio. All Rights Reserved.
 
 #include "BusinessManager.h"
 #include "EconomyComponent.h"
@@ -39,8 +39,15 @@ void URANDBusinessManager::BeginPlay()
 	}
 }
 
-void URANDBusinessManager::HandleGameMinute(int32 /*Day*/, int32 /*Hour*/, int32 /*Minute*/)
+void URANDBusinessManager::HandleGameMinute(int32 /*Day*/, int32 /*Hour*/, int32 Minute)
 {
+	if (Minute == 0)
+	{
+		for (FRANDBusiness& B : Businesses)
+		{
+			if (B.ClosedHours > 0 && --B.ClosedHours == 0) B.bIsActive = true;
+		}
+	}
 	TickPassiveIncome();
 }
 
@@ -60,7 +67,21 @@ void URANDBusinessManager::EndPlay(const EEndPlayReason::Type EndPlayReason)
 
 void URANDBusinessManager::AddBusiness(const FRANDBusiness& Business)
 {
-	Businesses.Add(Business);
+	// One of each: a reload can put the same offer in front of him twice.
+	if (!Businesses.ContainsByPredicate([&Business](const FRANDBusiness& B) { return B.BusinessName == Business.BusinessName; })) Businesses.Add(Business);
+}
+
+int32 URANDBusinessManager::CloseFor(ERANDBusinessType Type, int32 Hours)
+{
+	int32 Shut = 0;
+	for (FRANDBusiness& B : Businesses)
+	{
+		if (B.BusinessType != Type) continue;
+		B.bIsActive = false;
+		B.ClosedHours = FMath::Max(B.ClosedHours, Hours);
+		++Shut;
+	}
+	return Shut;
 }
 
 bool URANDBusinessManager::RemoveBusiness(const FString& BusinessName)

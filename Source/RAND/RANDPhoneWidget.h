@@ -20,6 +20,10 @@ struct FRANDMessageOption
 
 	UPROPERTY(BlueprintReadWrite, Category = "Phone")
 	FName ActionId;
+
+	/** What saying yes costs. He cannot pick what he cannot pay for. */
+	UPROPERTY(BlueprintReadWrite, Category = "Phone")
+	float Cost = 0.0f;
 };
 
 USTRUCT(BlueprintType)
@@ -84,7 +88,13 @@ public:
 	/** Drops every unanswered question (the save being loaded has its own). */
 	void ClearPendingChoices();
 
-	/** Keyboard path for reply buttons (1 / 2). */
+	/** The question on screen, empty when there is none. */
+	FString GetPendingText() const { return Messages.IsValidIndex(PendingOptionMessage) ? Messages[PendingOptionMessage].MessageText.ToString() : FString(); }
+
+	/** Left and right arrow: messages, money, people. */
+	void TurnPage(int32 Direction);
+
+	/** Reply 0, 1 or 2 to the question on screen. */
 	UFUNCTION(BlueprintCallable, Category = "Phone")
 	void ChooseOptionByIndex(int32 OptionIndex);
 
@@ -108,6 +118,15 @@ private:
 
 	bool bIsOpen = false;
 	int32 PendingOptionMessage = INDEX_NONE;
+	/** When the current question appeared: a key already on its way down is not an answer. */
+	double QuestionShownAt = 0.0;
+	int32 Page = 0;
+	UPROPERTY() TArray<TObjectPtr<class UTextBlock>> Tabs;
+
+	void FillMessages();
+	void FillMoney();
+	void FillPeople();
+	void Line(const FString& Left, const FString& Right, const FLinearColor& Color, float Size = 13.0f, float SpaceAfter = 4.0f);
 	TWeakObjectPtr<URANDHUDWidget> HUDWidget;
 
 	void AddMessage(const FString& Sender, const FText& Text, const TArray<FRANDMessageOption>& Options);
@@ -116,10 +135,6 @@ private:
 	void MarkAllRead();
 	FString CurrentTimestamp() const;
 
-	UFUNCTION() void HandleOption0();
-	UFUNCTION() void HandleOption1();
-	UFUNCTION() void HandleOption2();
-	UFUNCTION() void HandleOption3();
 	void SelectOption(int32 OptionIndex);
 	void UpdateNotification();
 

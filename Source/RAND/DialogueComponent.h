@@ -1,4 +1,4 @@
-// Copyright Fortitudo Studio. All Rights Reserved.
+﻿// Copyright Fortitudo Studio. All Rights Reserved.
 
 #pragma once
 
@@ -89,6 +89,9 @@ public:
 	/** Ends the dialogue, resumes game time, and broadcasts OnDialogueEnded. */
 	UFUNCTION(BlueprintCallable, Category = "Dialogue")
 	void EndDialogue();
+
+	/** Drops the conversation without anyone being told: the world is being reset around it. */
+	void Cancel();
 
 	// --- Queries ------------------------------------------------------------
 

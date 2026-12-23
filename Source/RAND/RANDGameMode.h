@@ -19,6 +19,9 @@ class URANDWorldSeeder;
 class URANDAct3Director;
 class URANDNewsTicker;
 class URANDAmbientSoundManager;
+class URANDMissionSteps;
+class URANDAudio;
+class URANDSkyComponent;
 
 UCLASS()
 class RAND_API ARANDGameMode : public AGameModeBase
@@ -38,6 +41,9 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Debug") URANDCheatComponent* GetCheatComponent() const { return CheatComponent; }
 	UFUNCTION(BlueprintPure, Category = "Jobs") URANDSideHustleComponent* GetSideHustle() const { return SideHustle; }
 	URANDAct3Director* GetAct3Director() const { return Act3Director; }
+	URANDMissionSteps* GetMissionSteps() const { return MissionSteps; }
+	URANDAudio* GetAudio() const { return Audio; }
+	URANDSkyComponent* GetSky() const { return Sky; }
 	UFUNCTION(BlueprintPure, Category = "Ambience") URANDAmbientSoundManager* GetAmbientSound() const { return AmbientSound; }
 
 private:
@@ -52,6 +58,9 @@ private:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Jobs", meta = (AllowPrivateAccess = "true")) TObjectPtr<URANDSideHustleComponent> SideHustle;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "World", meta = (AllowPrivateAccess = "true")) TObjectPtr<URANDWorldSeeder> WorldSeeder;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Campaign", meta = (AllowPrivateAccess = "true")) TObjectPtr<URANDAct3Director> Act3Director;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Campaign", meta = (AllowPrivateAccess = "true")) TObjectPtr<URANDMissionSteps> MissionSteps;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sound", meta = (AllowPrivateAccess = "true")) TObjectPtr<URANDAudio> Audio;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sky", meta = (AllowPrivateAccess = "true")) TObjectPtr<URANDSkyComponent> Sky;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "News", meta = (AllowPrivateAccess = "true")) TObjectPtr<URANDNewsTicker> NewsTicker;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Ambience", meta = (AllowPrivateAccess = "true")) TObjectPtr<URANDAmbientSoundManager> AmbientSound;
 };

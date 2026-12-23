@@ -72,6 +72,27 @@ F1 = unreal.CustomMaterialOutputType.CMOT_FLOAT1
 F3 = unreal.CustomMaterialOutputType.CMOT_FLOAT3
 P = unreal.MaterialProperty
 
+# What URANDSkyComponent turns: how dark it is, and whether the power is on.
+city = tools.create_asset("MPC_City", MATS, unreal.MaterialParameterCollection, unreal.MaterialParameterCollectionFactoryNew()) \
+    if not EAL.does_asset_exist(MATS + "/MPC_City") else unreal.load_asset(MATS + "/MPC_City")
+if len(city.get_editor_property("scalar_parameters")) != 2:
+    slots = []
+    for key, value in (("Night", 0.0), ("Power", 1.0)):
+        slot = unreal.CollectionScalarParameter()
+        slot.set_editor_property("parameter_name", key)
+        slot.set_editor_property("default_value", value)
+        slots.append(slot)
+    city.set_editor_property("scalar_parameters", slots)
+    EAL.save_loaded_asset(city)
+
+
+def city_param(mat, name, y):
+    e_ = MEL.create_material_expression(mat, unreal.MaterialExpressionCollectionParameter, -900, y)
+    e_.set_editor_property("collection", city)
+    e_.set_editor_property("parameter_name", name)
+    return e_
+
+
 flat = fresh("M_Flat", unreal.Material, unreal.MaterialFactoryNew())
 col = vec_param(flat, "Color", C(0.3, 0.3, 0.3, 1), 0)
 MEL.connect_material_property(col, "", P.MP_BASE_COLOR)
@@ -130,9 +151,20 @@ return lerp(c, Shop, band);
 MEL.connect_material_property(b, "", P.MP_BASE_COLOR)
 r = custom(bld, PRE + "return lerp(0.88, 0.22, saturate(win + glassS));", ins[:3], 300, F1)
 MEL.connect_material_property(r, "", P.MP_ROUGHNESS)
-e = custom(bld, PRE + "return (win * step(0.88, rnd) * 0.55 + glassS * 0.10) * float3(1.0, 0.72, 0.38);", ins[:3], 500, F3)
+lit = [("Night", city_param(bld, "Night", 700), ""), ("Power", city_param(bld, "Power", 800), "")]
+e = custom(bld, PRE + """
+float3 bulb = lerp(float3(1.0, 0.72, 0.38), float3(0.75, 0.85, 1.0), step(0.7, frac(rnd * 7.0)));
+float on = win * step(lerp(0.88, 0.60, Night), rnd) * lerp(0.55, 0.30, Night) * (0.4 + frac(rnd * 13.0));
+return Power * (on * bulb + glassS * lerp(0.10, 0.22, Night) * float3(1.0, 0.8, 0.5) + band * Night * Shop * 0.7);
+""", ins[:3] + [ins[4]] + lit, 500, F3)
 MEL.connect_material_property(e, "", P.MP_EMISSIVE_COLOR)
 MEL.recompile_material(bld)
+
+bulb = fresh("M_Lamp", unreal.Material, unreal.MaterialFactoryNew())
+e = custom(bulb, "return float3(1.0, 0.62, 0.28) * Night * Power * 14.0;", [("Night", city_param(bulb, "Night", 0), ""), ("Power", city_param(bulb, "Power", 100), "")], 0, F3)
+MEL.connect_material_property(e, "", P.MP_EMISSIVE_COLOR)
+MEL.connect_material_property(vec_param(bulb, "Color", C(0.6, 0.58, 0.52, 1), 300), "", P.MP_BASE_COLOR)
+MEL.recompile_material(bulb)
 
 
 def instance(name, parent, vectors=None, scalars=None):
@@ -243,9 +275,27 @@ def tree(x, y, mat="jacaranda"):
               (s, s, s * 0.72), M[mat], collide=False)
 
 
-def lamp(x, y):
-    shape("Cylinder", (x, y, KERB + 350), (16, 16, 700), M["dark"])
-    box(x, y, KERB + 690, 120, 34, 14, M["white"], collide=False)
+def lamp(x, y, lit):
+    """A post a car can knock over, taking its lamp with it. Every third one casts real light."""
+    post = shape("Cylinder", (x, y, KERB + 350), (16, 16, 700), M["dark"], label="LampPost")
+    post.static_mesh_component.set_mobility(unreal.ComponentMobility.MOVABLE)
+    post.static_mesh_component.set_editor_property("component_tags", ["Lamp"])
+    head = box(x, y, KERB + 690, 120, 34, 14, bulb, collide=False, shadow=False)
+    head.static_mesh_component.set_mobility(unreal.ComponentMobility.MOVABLE)
+    keep = unreal.AttachmentRule.KEEP_WORLD
+    head.attach_to_actor(post, "", keep, keep, keep, False)
+    if lit:
+        light = spawn(unreal.PointLight, (x, y, KERB + 640), 0, "LampLight")
+        lc = light.light_component
+        lc.set_mobility(unreal.ComponentMobility.MOVABLE)
+        lc.set_editor_property("intensity_units", unreal.LightUnits.CANDELAS)
+        lc.set_intensity(170.0)
+        lc.set_editor_property("attenuation_radius", 2300.0)
+        lc.set_light_color(C(1.0, 0.66, 0.34, 1))
+        lc.set_editor_property("cast_shadows", False)
+        lc.set_editor_property("max_draw_distance", 9000.0)
+        lc.set_editor_property("max_distance_fade_range", 1500.0)
+        light.attach_to_actor(post, "", keep, keep, keep, False)
 
 
 def tower(x, y, sx, sy, h, mat=None):
@@ -264,8 +314,8 @@ for ix, cx in enumerate(CENTRES):
             box(cx, cy, KERB - 6, BLOCK - 700, BLOCK - 700, 10, M[surface])
         half = BLOCK / 2.0
         for k in (-0.62, 0.0, 0.62):
-            lamp(cx + k * half, cy - half + 90)
-            lamp(cx + k * half, cy + half - 90)
+            lamp(cx + k * half, cy - half + 90, k == 0.0)
+            lamp(cx + k * half, cy + half - 90, k == 0.0)
         for k in (-0.35, 0.35):
             tree(cx - half + 170, cy + k * BLOCK)
             tree(cx + half - 170, cy + k * BLOCK)
@@ -301,21 +351,8 @@ sign("PARK STATION  TAXI RANK", (rx, ry - 860, KERB + 450), -90, 95, (255, 235, 
 
 
 def taxi(x, y, yaw):
-    r_ = math.radians(yaw)
-
-    def at(dx, dy):
-        return x + dx * math.cos(r_) - dy * math.sin(r_), y + dx * math.sin(r_) + dy * math.cos(r_)
-    px, py = at(0, 0)
-    box(px, py, KERB + 30, 480, 185, 105, M["white"], yaw=yaw, label="Taxi")
-    px, py = at(-35, 0)
-    box(px, py, KERB + 135, 400, 172, 85, M["dark"], yaw=yaw)
-    box(px, py, KERB + 220, 395, 170, 12, M["white"], yaw=yaw)
-    px, py = at(0, 0)
-    box(px, py, KERB + 88, 484, 188, 16, M["yellow"], yaw=yaw, collide=False)
-    for dx in (-155, 155):
-        for dy in (-88, 88):
-            wx, wy = at(dx, dy)
-            shape("Cylinder", (wx, wy, KERB + 34), (68, 68, 26), M["dark"], yaw=yaw, roll=90, collide=False)
+    a = spawn(unreal.RANDTaxi, (x, y, KERB + 82), yaw, "Taxi")
+    a.set_editor_property("tags", ["Parked"])
 
 
 for i in range(5):
@@ -334,6 +371,13 @@ for a in range(4):
     ang = math.radians(45 + a * 90)
     box(gx + 380 * math.cos(ang), gy + 380 * math.sin(ang), KERB, 230, 60, 48, M["trunk"], yaw=45 + a * 90 + 90)
 place("Place_Braai", (gx - 60, gy + 260, 120), 90)
+
+# Where the missions and side jobs send him.
+for tag, px, py in [("Place_CityDeep", 7700, 4650), ("Place_Court", 500, 4650), ("Place_Drop1", -6600, 2550),
+                    ("Place_Drop2", 6700, -2550), ("Place_Ponte", 9750, 500), ("Place_Kiosk", -7900, 5700)]:
+    place(tag, (px, py, 120), -90)
+sign("CITY DEEP  BONDED STORE", (7700, 4965, KERB + 250), -90, 60, (230, 220, 200))
+sign("ADV. NAIDOO SC  CHAMBERS", (500, 4965, KERB + 250), -90, 50, (240, 225, 190))
 
 # Billboards.
 for x, y, yaw, text in [(-2500, -3900, -90, "SIYAKHA CIVILS\nBuilding tomorrow.\nInvoicing today."),
@@ -386,10 +430,14 @@ def car(x, y, yaw, name, owned, paint):
     a.set_editor_property("paint_color", C(paint[0], paint[1], paint[2], 1))
 
 
-car(LINES[0] + 2900, LINES[1] - 480, 0, "your coupe", True, (0.012, 0.012, 0.016))
-car(1500, LINES[1] + 520, 180, "red coupe", False, (0.42, 0.03, 0.02))
-car(LINES[2] + 500, -5200, 90, "white coupe", False, (0.65, 0.63, 0.60))
-car(LINES[1] - 500, 6000, -90, "blue coupe", False, (0.03, 0.10, 0.32))
+car(LINES[0] + 2900, LINES[1] - 690, 0, "your coupe", True, (0.012, 0.012, 0.016))
+car(1500, LINES[1] + 690, 180, "red coupe", False, (0.42, 0.03, 0.02))
+car(LINES[2] + 690, -5200, 90, "white coupe", False, (0.65, 0.63, 0.60))
+car(LINES[1] - 690, 6000, -90, "blue coupe", False, (0.03, 0.10, 0.32))
+
+
+traffic = spawn(unreal.RANDTraffic, (0, 0, 0), 0, "Traffic")
+traffic.set_editor_property("streets", LINES)
 
 
 def people(name, x, y, district, civ, cop, crook, radius):
@@ -412,13 +460,13 @@ def prop(name, kind, price, rent, x, y):
     a.set_editor_property("property_name", name)
     a.set_editor_property("property_type", kind)
     a.set_editor_property("purchase_price", price)
-    a.set_editor_property("monthly_rental_income", rent)
+    a.set_editor_property("rent_per_hour", rent)
     a.set_actor_scale3d(V(1.3, 0.25, 2.4))  # a doorway you can walk up to
 
 
 T = unreal.RANDPropertyType
-prop("Marshalltown walk-up", T.RESIDENTIAL, 180000.0, 12000.0, LINES[0] + 1100, LINES[1] - ROAD / 2 - 420)
-prop("Rank kiosk", T.COMMERCIAL, 95000.0, 9000.0, rx - 1200, ry - 1500)
+prop("Marshalltown walk-up", T.RESIDENTIAL, 180000.0, 2200.0, LINES[0] + 1100, LINES[1] - ROAD / 2 - 420)
+prop("Rank kiosk", T.COMMERCIAL, 95000.0, 1400.0, rx - 1200, ry - 1500)
 spawn(unreal.RANDAmmoCrate, (rx + 1500, ry - 1200, KERB + 25), 20, "AmmoCrate")
 
 nav = spawn(unreal.NavMeshBoundsVolume, (0, 0, 200), 0, "NavBounds")

@@ -1,4 +1,4 @@
-// Copyright Fortitudo Studio. All Rights Reserved.
+﻿// Copyright Fortitudo Studio. All Rights Reserved.
 
 #pragma once
 
@@ -64,4 +64,5 @@ private:
 
 	/** Configures an image as a solid tinted square of DotSize. */
 	void StyleDot(UImage* Dot, const FLinearColor& Color);
+	float Since = 1.0f;
 };

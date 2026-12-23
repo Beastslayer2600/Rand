@@ -10,7 +10,6 @@
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/DamageType.h"
 #include "Kismet/GameplayStatics.h"
-#include "DrawDebugHelpers.h"
 
 URANDCombatComponent::URANDCombatComponent()
 {
@@ -19,7 +18,12 @@ URANDCombatComponent::URANDCombatComponent()
 
 void URANDCombatComponent::Fire()
 {
-	if (!bArmed || CurrentMag <= 0) return;
+	if (!bArmed) return;
+	if (CurrentMag <= 0)
+	{
+		Reload();
+		return;
+	}
 
 	UWorld* World = GetWorld();
 	ARANDCharacter* Shooter = Cast<ARANDCharacter>(GetOwner());
@@ -43,7 +47,7 @@ void URANDCombatComponent::Fire()
 	FHitResult Hit;
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(RANDFire), false, Shooter);
 	const bool bHit = World->LineTraceSingleByChannel(Hit, Start, End, ECC_Pawn, Params);
-	DrawDebugLine(World, Start, bHit ? Hit.ImpactPoint : End, FColor::Orange, false, 0.15f, 0, 1.5f);
+	Shooter->ShowShot(bHit ? Hit.ImpactPoint : End);
 
 	if (bHit && Hit.GetActor())
 	{
@@ -70,6 +74,7 @@ void URANDCombatComponent::Reload()
 	const int32 Take = FMath::Min(Need, ReserveAmmo);
 	CurrentMag += Take;
 	ReserveAmmo -= Take;
+	if (ARANDCharacter* Shooter = Cast<ARANDCharacter>(GetOwner())) Shooter->PlayAction(TEXT("/Game/Characters/Mannequins/Anims/Pistol/MM_Pistol_Reload.MM_Pistol_Reload"));
 }
 
 void URANDCombatComponent::AddReserve(int32 Rounds)

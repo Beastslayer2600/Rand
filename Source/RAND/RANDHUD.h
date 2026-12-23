@@ -40,6 +40,15 @@ public:
 	/** Large, centred, a few seconds: a mission starting or ending. */
 	static void Banner(const UObject* WorldContext, const FString& Title, const FString& Detail, const FLinearColor& Color);
 
+	/** Words over somebody's head, in the street. */
+	static void Say(const UObject* WorldContext, AActor* Speaker, const FString& Words);
+
+	/** A line of advice, the first time it applies this session. */
+	static void Hint(const UObject* WorldContext, FName Id, const FString& Text);
+
+	/** While true, changes in money are bookkeeping and not announced. */
+	void SetQuiet(bool bQuiet);
+
 	/** Red at the edges for a moment. 0 to 1. */
 	void Flash(float Strength);
 
@@ -79,6 +88,16 @@ private:
 	UPROPERTY() TObjectPtr<UInputMappingContext> PhoneMappingContext;
 	UPROPERTY() TObjectPtr<UInputAction> TogglePhoneAction;
 	UPROPERTY() TObjectPtr<UInputAction> BackAction;
+	UPROPERTY() TObjectPtr<UInputAction> PageLeftAction;
+	UPROPERTY() TObjectPtr<UInputAction> PageRightAction;
+	UPROPERTY() TObjectPtr<UInputAction> GoDarkAction;
+	UPROPERTY() TObjectPtr<UInputAction> FileTaxesAction;
+
+	/** The expensive key he pressed last: pressed again soon, it means it. */
+	FName Armed;
+	double ArmedAt = -100.0;
+	bool Confirm(FName What, const FString& Question);
+	TSet<FName> HintsGiven;
 
 	FTimerHandle SetupTimer;
 	FTimerHandle EndingTimer;
@@ -87,6 +106,10 @@ private:
 	void OpenTitle();
 	void TogglePhone();
 	void Back();
+	void PageLeft();
+	void PageRight();
+	void GoDark();
+	void FileTaxes();
 
 	UFUNCTION()
 	void HandleCampaignEnded(ERANDEnding Ending);

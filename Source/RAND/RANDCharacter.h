@@ -68,6 +68,18 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Inventory")
 	URANDInventoryComponent* GetInventoryComponent() const { return InventoryComponent; }
 
+	/** One upper-body move over whatever his legs are doing. */
+	void PlayAction(const TCHAR* AnimPath);
+
+	/** Recoil, and a streak of light to where the round went. */
+	void ShowShot(const FVector& End);
+
+	/** On his feet, whole, wherever he is: the end of dying, or a save being loaded. */
+	void StandUp();
+
+	/** Cuffed: fined, disarmed, and let go down the road with the street heat gone. */
+	void Arrest();
+
 	UPROPERTY(BlueprintReadWrite, Category = "Story")
 	bool bAcceptedBribe = false;
 
@@ -102,12 +114,6 @@ protected:
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Input", meta = (AllowPrivateAccess = "true"))
 	TObjectPtr<UInputAction> InteractAction;
-
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Input", meta = (AllowPrivateAccess = "true"))
-	TObjectPtr<UInputAction> GoDarkAction;
-
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Input", meta = (AllowPrivateAccess = "true"))
-	TObjectPtr<UInputAction> FileTaxesAction;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Movement", meta = (AllowPrivateAccess = "true"))
 	float WalkSpeed = 400.0f;
@@ -148,8 +154,7 @@ protected:
 	void StopSprint(const FInputActionValue& Value);
 	void HandleInteract(const FInputActionValue& Value);
 	void HandleFire(const FInputActionValue& Value);
-	void HandleGoDark(const FInputActionValue& Value);
-	void HandleFileTaxes(const FInputActionValue& Value);
+	void HandleJump(const FInputActionValue& Value);
 
 	UFUNCTION()
 	void HandleDeath();
@@ -158,6 +163,10 @@ private:
 	/** Placeholder sidearm in the right hand, shown while armed. */
 	UPROPERTY()
 	TObjectPtr<UStaticMeshComponent> SidearmMesh;
+
+	UPROPERTY()
+	TObjectPtr<UStaticMeshComponent> Tracer;
+	FTimerHandle TracerTimer;
 
 	UPROPERTY()
 	TObjectPtr<ARANDVehicle> DrivenVehicle;

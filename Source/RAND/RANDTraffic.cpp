@@ -1,0 +1,442 @@
+// Copyright Fortitudo Studio. All Rights Reserved.
+
+#include "RANDTraffic.h"
+#include "RANDAudio.h"
+#include "RANDCharacter.h"
+#include "RANDHUD.h"
+#include "RANDVehicle.h"
+#include "Components/BoxComponent.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/World.h"
+#include "EngineUtils.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "UObject/ConstructorHelpers.h"
+
+// --- The minibus --------------------------------------------------------------
+
+ARANDTaxi::ARANDTaxi()
+{
+	PrimaryActorTick.bCanEverTick = false;
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> Cube(TEXT("/Engine/BasicShapes/Cube.Cube"));
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> Tube(TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
+
+	const FVector Size(4.8f, 1.85f, 1.05f);
+	Shell = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Shell"));
+	SetRootComponent(Shell);
+	Shell->SetStaticMesh(Cube.Object);
+	Shell->SetRelativeScale3D(Size);
+	Shell->SetCollisionProfileName(TEXT("BlockAllDynamic"));
+	Shell->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
+	Shell->SetCanEverAffectNavigation(false);
+	Shell->ComponentTags.Add(TEXT("Taxi"));
+
+	auto Add = [&](const TCHAR* Name, UStaticMesh* Mesh, FVector At, FVector Dim, FRotator Turn = FRotator::ZeroRotator)
+	{
+		UStaticMeshComponent* Part = CreateDefaultSubobject<UStaticMeshComponent>(Name);
+		Part->SetupAttachment(Shell);
+		Part->SetStaticMesh(Mesh);
+		Part->SetUsingAbsoluteScale(true);
+		Part->SetRelativeLocationAndRotation(At / Size, Turn);
+		Part->SetRelativeScale3D(Dim / 100.0f);
+		Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Parts.Add(Part);
+	};
+	// Measured from the middle of the body box, which rides 30 cm up. Glass, roof, stripe, lights, wheels.
+	Add(TEXT("Windows"), Cube.Object, FVector(-25.0f, 0.0f, 88.0f), FVector(410.0f, 174.0f, 78.0f));
+	Add(TEXT("Roof"), Cube.Object, FVector(-30.0f, 0.0f, 134.0f), FVector(395.0f, 172.0f, 14.0f));
+	Add(TEXT("Stripe"), Cube.Object, FVector(0.0f, 0.0f, 14.0f), FVector(484.0f, 188.0f, 16.0f));
+	Add(TEXT("Nose"), Cube.Object, FVector(238.0f, 0.0f, -12.0f), FVector(10.0f, 150.0f, 22.0f));
+	Add(TEXT("Tail"), Cube.Object, FVector(-239.0f, 0.0f, 0.0f), FVector(8.0f, 176.0f, 16.0f));
+	for (int32 i = 0; i < 4; ++i)
+	{
+		static const TCHAR* const Names[] = { TEXT("W0"), TEXT("W1"), TEXT("W2"), TEXT("W3") };
+		Add(Names[i], Tube.Object, FVector(i < 2 ? 155.0f : -155.0f, i % 2 ? 86.0f : -86.0f, -49.0f), FVector(68.0f, 68.0f, 26.0f), FRotator(0.0f, 0.0f, 90.0f));
+	}
+}
+
+void ARANDTaxi::BeginPlay()
+{
+	Super::BeginPlay();
+	auto Skin = [](UStaticMeshComponent* Part, const TCHAR* Name)
+	{
+		if (UMaterialInterface* M = LoadObject<UMaterialInterface>(nullptr, *FString::Printf(TEXT("/Game/RAND/Materials/%s.%s"), Name, Name))) Part->SetMaterial(0, M);
+	};
+	Skin(Shell, TEXT("MI_White"));
+	static const TCHAR* const Skins[] = { TEXT("MI_Dark"), TEXT("MI_White"), TEXT("MI_Yellow"), TEXT("MI_Dark"), TEXT("MI_Red"), TEXT("MI_Dark"), TEXT("MI_Dark"), TEXT("MI_Dark"), TEXT("MI_Dark") };
+	for (int32 i = 0; i < Parts.Num(); ++i) Skin(Parts[i], Skins[i]);
+}
+
+bool ARANDTaxi::IsKnockedAway() const { return Shell->IsSimulatingPhysics(); }
+
+// --- The coupe ----------------------------------------------------------------
+
+ARANDTrafficCar::ARANDTrafficCar()
+{
+	PrimaryActorTick.bCanEverTick = false;
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> BodyMesh(TEXT("/Game/Vehicles/SportsCar/SM_SportsCar.SM_SportsCar"));
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> GlassMesh(TEXT("/Game/Vehicles/SportsCar/SM_SportsCar_Glass.SM_SportsCar_Glass"));
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> WheelMesh(TEXT("/Game/Vehicles/SportsCar/SM_SportsCar_Wheel.SM_SportsCar_Wheel"));
+
+	USceneComponent* Ground = CreateDefaultSubobject<USceneComponent>(TEXT("Ground"));
+	SetRootComponent(Ground);
+	Hull = CreateDefaultSubobject<UBoxComponent>(TEXT("Hull"));
+	Hull->SetupAttachment(Ground);
+	Hull->SetRelativeLocation(FVector(12.0f, 0.0f, 68.0f));
+	Hull->SetBoxExtent(FVector(228.0f, 104.0f, 58.0f));
+	Hull->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+	Hull->SetCollisionObjectType(ECC_Vehicle);
+	Hull->SetCollisionResponseToAllChannels(ECR_Ignore);
+	Hull->SetCollisionResponseToChannel(ECC_Pawn, ECR_Block);
+	Hull->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
+	Hull->SetCollisionResponseToChannel(ECC_WorldDynamic, ECR_Overlap);
+	Hull->SetGenerateOverlapEvents(true);
+	Hull->SetCanEverAffectNavigation(false);
+
+	auto Add = [&](const TCHAR* Name, UStaticMesh* Mesh)
+	{
+		UStaticMeshComponent* Part = CreateDefaultSubobject<UStaticMeshComponent>(Name);
+		Part->SetupAttachment(Ground);
+		Part->SetStaticMesh(Mesh);
+		Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		return Part;
+	};
+	Chassis = Add(TEXT("Chassis"), BodyMesh.Object);
+	Glass = Add(TEXT("Glass"), GlassMesh.Object);
+	static const TCHAR* const Names[] = { TEXT("W0"), TEXT("W1"), TEXT("W2"), TEXT("W3") };
+	for (int32 i = 0; i < 4; ++i)
+	{
+		UStaticMeshComponent* Tyre = Add(Names[i], WheelMesh.Object);
+		// Same places as the full car: the rims face outwards.
+		Tyre->SetRelativeLocation(FVector(i < 2 ? 135.0f : -129.0f, i % 2 ? 80.4f : -80.4f, 34.0f));
+		Tyres.Add(Tyre);
+	}
+}
+
+void ARANDTrafficCar::ApplyPaint()
+{
+	for (int32 i = 0; i < Chassis->GetNumMaterials(); ++i)
+	{
+		if (UMaterialInstanceDynamic* Coat = Chassis->CreateAndSetMaterialInstanceDynamic(i)) Coat->SetVectorParameterValue(TEXT("Paint Tint"), Paint);
+	}
+	Roll(0.0f);
+}
+
+void ARANDTrafficCar::Roll(float Distance)
+{
+	Turned = FMath::Fmod(Turned + FMath::RadiansToDegrees(Distance / 34.0f), 360.0f);
+	for (int32 i = 0; i < Tyres.Num(); ++i)
+	{
+		Tyres[i]->SetRelativeRotation(FQuat(FVector::RightVector, FMath::DegreesToRadians(Turned)) * FQuat(FRotator(0.0f, i % 2 == 0 ? 180.0f : 0.0f, 0.0f)));
+	}
+}
+
+ARANDVehicle* ARANDTrafficCar::BecomeReal()
+{
+	if (IsActorBeingDestroyed()) return nullptr;
+	const FTransform At(GetActorRotation(), GetActorLocation() + FVector(0.0f, 0.0f, 6.0f));
+	const FVector Velocity = GetActorForwardVector() * Speed;
+	SetActorEnableCollision(false);
+	SetActorHiddenInGame(true);
+	ARANDVehicle* Real = GetWorld()->SpawnActorDeferred<ARANDVehicle>(ARANDVehicle::StaticClass(), At, nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
+	if (Real)
+	{
+		Real->PaintColor = Paint;
+		Real->FinishSpawning(At);
+		Real->GetMesh()->SetPhysicsLinearVelocity(Velocity);
+	}
+	Destroy();
+	return Real;
+}
+
+FText ARANDTrafficCar::GetInteractionPrompt_Implementation() const { return FText::FromString(TEXT("[E]  Pull the driver out and take the car")); }
+bool ARANDTrafficCar::CanInteract_Implementation(const AActor*) const { return Speed < 200.0f; }
+
+void ARANDTrafficCar::OnInteract_Implementation(AActor* Interactor)
+{
+	if (ARANDVehicle* Real = BecomeReal())
+	{
+		Real->TheftHeat = 30.0f; // with somebody in it, that is a hijacking
+		IInteractable::Execute_OnInteract(Real, Interactor);
+	}
+}
+
+// --- The streets --------------------------------------------------------------
+
+namespace
+{
+	const FVector2D TrafficHeading[] = { FVector2D(1, 0), FVector2D(0, 1), FVector2D(-1, 0), FVector2D(0, -1) };
+	/** Keep left. */
+	FVector2D TrafficLeft(int32 Dir) { return FVector2D(TrafficHeading[Dir].Y, -TrafficHeading[Dir].X); }
+	constexpr float TrafficRoadHeight = 4.0f;
+	constexpr float TrafficBraking = 650.0f;
+}
+
+ARANDTraffic::ARANDTraffic()
+{
+	PrimaryActorTick.bCanEverTick = true;
+	SetRootComponent(CreateDefaultSubobject<USceneComponent>(TEXT("Root")));
+}
+
+void ARANDTraffic::BeginPlay()
+{
+	Super::BeginPlay();
+	for (int32 i = 0; i < Cars; ++i) AddDriver(true);
+}
+
+int32 ARANDTraffic::CountMoving() const
+{
+	int32 Moving = 0;
+	for (const FDriver& D : Drivers) Moving += D.Body.IsValid() && D.Speed > 100.0f;
+	return Moving;
+}
+
+AActor* ARANDTraffic::FindDriving(TSubclassOf<AActor> Kind) const
+{
+	for (const FDriver& D : Drivers) if (D.Body.IsValid() && D.Body->IsA(Kind) && !D.bTurning && D.Speed > 500.0f && D.Along > 1200.0f && D.Along < 2400.0f) return D.Body.Get();
+	return nullptr;
+}
+
+FVector2D ARANDTraffic::Entry(int32 X, int32 Y, int32 Dir) const
+{
+	return FVector2D(Streets[X], Streets[Y]) + TrafficLeft(Dir) * LaneOffset - TrafficHeading[Dir] * JunctionHalf;
+}
+
+FVector2D ARANDTraffic::Exit(int32 X, int32 Y, int32 Dir) const
+{
+	return FVector2D(Streets[X], Streets[Y]) + TrafficLeft(Dir) * LaneOffset + TrafficHeading[Dir] * JunctionHalf;
+}
+
+int32 ARANDTraffic::PickTurn(int32 X, int32 Y, int32 Dir) const
+{
+	TArray<int32, TInlineAllocator<4>> Ways;
+	for (int32 d = 0; d < 4; ++d)
+	{
+		if (d == (Dir + 2) % 4) continue;
+		if (Streets.IsValidIndex(X + FMath::RoundToInt(TrafficHeading[d].X)) && Streets.IsValidIndex(Y + FMath::RoundToInt(TrafficHeading[d].Y))) Ways.Add(d);
+	}
+	return Ways[FMath::RandRange(0, Ways.Num() - 1)];
+}
+
+bool ARANDTraffic::AddDriver(bool bAnywhere)
+{
+	const AActor* Player = ARANDCharacter::Get(this);
+	const int32 N = Streets.Num();
+	for (int32 Try = 0; Try < 12; ++Try)
+	{
+		FDriver D;
+		D.X = FMath::RandRange(0, N - 1);
+		D.Y = FMath::RandRange(0, N - 1);
+		D.Dir = FMath::RandRange(0, 3);
+		const int32 FromX = D.X - FMath::RoundToInt(TrafficHeading[D.Dir].X), FromY = D.Y - FMath::RoundToInt(TrafficHeading[D.Dir].Y);
+		if (!Streets.IsValidIndex(FromX) || !Streets.IsValidIndex(FromY)) continue;
+		const FVector2D Start = Exit(FromX, FromY, D.Dir);
+		D.Along = FMath::FRandRange(200.0f, FVector2D::Distance(Start, Entry(D.X, D.Y, D.Dir)) - 600.0f);
+		const FVector At(Start + TrafficHeading[D.Dir] * D.Along, TrafficRoadHeight);
+		if (Player && FVector::Dist2D(At, Player->GetActorLocation()) < (bAnywhere ? 1500.0f : 6000.0f)) continue;
+		if (GetWorld()->OverlapAnyTestByObjectType(At + FVector(0, 0, 90), FQuat(FRotator(0.0f, TrafficHeading[D.Dir].X == 0.0f ? 90.0f : 0.0f, 0.0f)),
+			FCollisionObjectQueryParams(FCollisionObjectQueryParams::AllDynamicObjects), FCollisionShape::MakeBox(FVector(700.0f, 120.0f, 60.0f)))) continue;
+		D.NextDir = PickTurn(D.X, D.Y, D.Dir);
+		D.Cruise = FMath::FRandRange(900.0f, 1250.0f);
+		D.Speed = D.Cruise * 0.7f;
+
+		FActorSpawnParameters Params;
+		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		const FRotator Facing(0.0f, FMath::RadiansToDegrees(FMath::Atan2(TrafficHeading[D.Dir].Y, TrafficHeading[D.Dir].X)), 0.0f);
+		if (FMath::FRand() < 0.5f)
+		{
+			ARANDTaxi* Taxi = GetWorld()->SpawnActor<ARANDTaxi>(ARANDTaxi::StaticClass(), At + FVector(0.0f, 0.0f, 82.0f), Facing, Params);
+			D.Cruise *= 1.15f; // of course
+			D.Body = Taxi;
+		}
+		else if (ARANDTrafficCar* Car = GetWorld()->SpawnActor<ARANDTrafficCar>(ARANDTrafficCar::StaticClass(), At, Facing, Params))
+		{
+			static const FLinearColor Paints[] = { FLinearColor(0.55f, 0.55f, 0.53f), FLinearColor(0.06f, 0.06f, 0.07f), FLinearColor(0.2f, 0.21f, 0.23f), FLinearColor(0.3f, 0.02f, 0.02f), FLinearColor(0.02f, 0.06f, 0.2f), FLinearColor(0.35f, 0.3f, 0.2f) };
+			Car->Paint = Paints[FMath::RandRange(0, static_cast<int32>(UE_ARRAY_COUNT(Paints)) - 1)];
+			Car->ApplyPaint();
+			D.Body = Car;
+		}
+		if (!D.Body.IsValid()) return false;
+		Drivers.Add(D);
+		return true;
+	}
+	return false;
+}
+
+float ARANDTraffic::LookAhead(FDriver& D) const
+{
+	const AActor* Me = D.Body.Get();
+	const float Reach = 420.0f + D.Speed * D.Speed / (2.0f * TrafficBraking) + D.Speed * 0.3f;
+	const FVector Nose = FVector(Me->GetActorLocation().X, Me->GetActorLocation().Y, 95.0f) + Me->GetActorForwardVector() * 150.0f;
+	FCollisionObjectQueryParams Objects(ECC_Pawn);
+	Objects.AddObjectTypesToQuery(ECC_Vehicle);
+	Objects.AddObjectTypesToQuery(ECC_PhysicsBody);
+	Objects.AddObjectTypesToQuery(ECC_WorldDynamic);
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(RANDTraffic), false, Me);
+	TArray<FHitResult> Hits;
+	GetWorld()->SweepMultiByObjectType(Hits, Nose, Nose + Me->GetActorForwardVector() * Reach, Me->GetActorQuat(), Objects, FCollisionShape::MakeBox(FVector(20.0f, 95.0f, 45.0f)), Params);
+	float Clear = MAX_flt;
+	for (const FHitResult& Hit : Hits)
+	{
+		// Triggers and prompts are not obstacles; people and metal are.
+		if (Hit.GetComponent() && Hit.GetComponent()->GetCollisionResponseToChannel(ECC_Pawn) == ECR_Block) Clear = FMath::Min(Clear, Hit.Distance - 130.0f);
+	}
+	return Clear;
+}
+
+void ARANDTraffic::Drive(int32 Index, float Dt)
+{
+	FDriver& D = Drivers[Index];
+	AActor* Body = D.Body.Get();
+	const int32 Junction = D.X + D.Y * Streets.Num();
+	const float Now = GetWorld()->GetTimeSeconds();
+	if (Now >= D.NextLook)
+	{
+		D.NextLook = Now + 0.12f;
+		D.Clear = LookAhead(D);
+	}
+
+	float Room = D.Clear;
+	float Target = D.Cruise;
+	FVector2D At, Facing;
+	if (!D.bTurning)
+	{
+		const FVector2D From = Exit(D.X - FMath::RoundToInt(TrafficHeading[D.Dir].X), D.Y - FMath::RoundToInt(TrafficHeading[D.Dir].Y), D.Dir);
+		const float Left = FVector2D::Distance(From, Entry(D.X, D.Y, D.Dir)) - D.Along;
+		const float TurnSpeed = D.NextDir == D.Dir ? 800.0f : 430.0f;
+		Target = FMath::Min(Target, FMath::Sqrt(TurnSpeed * TurnSpeed + 2.0f * TrafficBraking * 0.6f * FMath::Max(Left, 0.0f)));
+		if (Left < 1300.0f)
+		{
+			const int32* Holder = Junctions.Find(Junction);
+			if (!Holder) Junctions.Add(Junction, Index);
+			else if (*Holder != Index) Room = FMath::Min(Room, Left - 60.0f);
+		}
+		if (Left <= 0.0f && Room > 0.0f)
+		{
+			D.bTurning = true;
+			D.Along = 0.0f;
+		}
+		At = From + TrafficHeading[D.Dir] * D.Along;
+		Facing = TrafficHeading[D.Dir];
+	}
+	if (D.bTurning)
+	{
+		const FVector2D A = Entry(D.X, D.Y, D.Dir), C = Exit(D.X, D.Y, D.NextDir);
+		// Where the two lanes cross; halfway when going straight on.
+		const FVector2D Lane = FVector2D(Streets[D.X], Streets[D.Y]);
+		const FVector2D B = D.NextDir == D.Dir ? (A + C) * 0.5f : Lane + TrafficLeft(D.Dir) * LaneOffset + TrafficLeft(D.NextDir) * LaneOffset;
+		const float Length = (FVector2D::Distance(A, B) + FVector2D::Distance(B, C) + FVector2D::Distance(A, C)) * 0.5f;
+		const float T = FMath::Clamp(D.Along / Length, 0.0f, 1.0f);
+		At = FMath::Lerp(FMath::Lerp(A, B, T), FMath::Lerp(B, C, T), T);
+		Facing = ((B - A) * (1.0f - T) + (C - B) * T).GetSafeNormal();
+		Target = FMath::Min(Target, D.NextDir == D.Dir ? 900.0f : 450.0f);
+		if (T >= 1.0f)
+		{
+			Junctions.Remove(Junction);
+			D.bTurning = false;
+			D.Along = 0.0f;
+			D.Dir = D.NextDir;
+			D.X += FMath::RoundToInt(TrafficHeading[D.Dir].X);
+			D.Y += FMath::RoundToInt(TrafficHeading[D.Dir].Y);
+			D.NextDir = PickTurn(D.X, D.Y, D.Dir);
+		}
+	}
+
+	Target = FMath::Min(Target, Room <= 0.0f ? 0.0f : FMath::Sqrt(2.0f * TrafficBraking * Room));
+	D.Speed = FMath::FInterpConstantTo(D.Speed, Target, Dt, D.Speed > Target ? TrafficBraking * 1.6f : 280.0f);
+	const float Step = D.Speed * Dt;
+	D.Along += Step;
+	D.Clear -= Step;
+	TotalDistance += Step;
+
+	const bool bTaxi = Body->IsA<ARANDTaxi>();
+	Body->SetActorLocationAndRotation(FVector(At, TrafficRoadHeight + (bTaxi ? 82.0f : 0.0f)), FRotator(0.0f, FMath::RadiansToDegrees(FMath::Atan2(Facing.Y, Facing.X)), 0.0f));
+	if (ARANDTrafficCar* Car = Cast<ARANDTrafficCar>(Body))
+	{
+		Car->Speed = D.Speed;
+		Car->Roll(Step);
+	}
+
+	// Held up by Andre himself: they let him know.
+	D.Waited = D.Speed < 30.0f && D.Clear < 600.0f ? D.Waited + Dt : 0.0f;
+	if (D.Waited > 2.5f)
+	{
+		D.Waited = -4.0f;
+		const APawn* Pawn = GetWorld()->GetFirstPlayerController() ? GetWorld()->GetFirstPlayerController()->GetPawn() : nullptr;
+		if (Pawn && FVector::Dist(Pawn->GetActorLocation(), Body->GetActorLocation()) < 1400.0f)
+		{
+			static const TCHAR* const Lines[] = { TEXT("Hey wena! Suka!"), TEXT("Move, my bru!"), TEXT("Voetsek, man!"), TEXT("Some of us have to work!") };
+			ARANDHUD::Say(this, Body, Lines[FMath::RandRange(0, 3)]);
+			URANDAudio::Play(this, ERANDSound::Horn, Body->GetActorLocation());
+		}
+	}
+}
+
+void ARANDTraffic::MakeRoomForCrashes()
+{
+	// A coupe on rails cannot crumple. Swap it before anything reaches it.
+	for (TActorIterator<ARANDVehicle> It(GetWorld()); It; ++It)
+	{
+		const FVector Velocity = It->GetVelocity();
+		if (Velocity.SizeSquared2D() < FMath::Square(150.0f)) continue;
+		for (FDriver& D : Drivers)
+		{
+			ARANDTrafficCar* Car = Cast<ARANDTrafficCar>(D.Body.Get());
+			if (!Car) continue;
+			const FVector2D Gap(It->GetActorLocation() - Car->GetActorLocation());
+			if (Gap.SizeSquared() > FMath::Square(3000.0f)) continue;
+			const FVector2D Closing = FVector2D(Velocity) - FVector2D(Car->GetActorForwardVector()) * D.Speed;
+			const float When = FMath::Clamp(-(Gap | Closing) / FMath::Max(1.0, Closing.SizeSquared()), 0.0, 0.45);
+			if ((Gap + Closing * When).SizeSquared() > FMath::Square(430.0f)) continue;
+			// Side by side in their own lanes is not a crash.
+			if (FMath::Abs(Gap | FVector2D(Car->GetActorRightVector())) > 260.0f && FMath::Abs(Closing | FVector2D(Car->GetActorRightVector())) < 250.0f) continue;
+			if (ARANDVehicle* Real = Car->BecomeReal()) Abandoned.Add(Real);
+		}
+	}
+}
+
+void ARANDTraffic::Tidy()
+{
+	for (int32 i = Drivers.Num() - 1; i >= 0; --i)
+	{
+		const AActor* Body = Drivers[i].Body.Get();
+		const ARANDTaxi* Taxi = Cast<ARANDTaxi>(Body);
+		if (Body && !(Taxi && Taxi->IsKnockedAway())) continue;
+		if (Taxi) const_cast<ARANDTaxi*>(Taxi)->SetLifeSpan(180.0f);
+		Drivers.RemoveAt(i);
+		// Everybody after it has moved up a number.
+		for (auto Hold = Junctions.CreateIterator(); Hold; ++Hold)
+		{
+			if (Hold.Value() == i) Hold.RemoveCurrent();
+			else if (Hold.Value() > i) --Hold.Value();
+		}
+	}
+
+	// Wrecks he has left behind go when he cannot see them go.
+	const AActor* Player = ARANDCharacter::Get(this);
+	Abandoned.RemoveAll([](const TWeakObjectPtr<ARANDVehicle>& V) { return !V.IsValid(); });
+	for (int32 i = 0; Player && Abandoned.Num() > 3 && i < Abandoned.Num(); ++i)
+	{
+		ARANDVehicle* Wreck = Abandoned[i].Get();
+		if (Wreck->IsOccupied() || Wreck->WasRecentlyRendered(1.0f) || FVector::Dist(Wreck->GetActorLocation(), Player->GetActorLocation()) < 4000.0f) continue;
+		Wreck->Destroy();
+		break;
+	}
+}
+
+void ARANDTraffic::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+	Tidy();
+	MakeRoomForCrashes();
+	Tidy();
+	const float Dt = FMath::Min(DeltaSeconds, 0.1f);
+	for (int32 i = 0; i < Drivers.Num(); ++i) Drive(i, Dt);
+	RefillIn -= DeltaSeconds;
+	if (RefillIn <= 0.0f)
+	{
+		RefillIn = 6.0f;
+		if (Drivers.Num() < Cars && Abandoned.Num() < 6) AddDriver(false);
+	}
+}

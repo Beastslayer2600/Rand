@@ -1,6 +1,8 @@
-// Copyright Fortitudo Studio. All Rights Reserved.
+﻿// Copyright Fortitudo Studio. All Rights Reserved.
 
 #include "WantedComponent.h"
+#include "RANDGameMode.h"
+#include "RANDWeatherComponent.h"
 
 UWantedComponent::UWantedComponent()
 {
@@ -31,13 +33,22 @@ void UWantedComponent::TickComponent(float DeltaTime, ELevelTick TickType,
 			continue;
 		}
 
+		if (i != AgencyIndex(EAgency::SAPS))
+		{
+			const float PerHour = i == AgencyIndex(EAgency::Hawks) ? HawksDecayPerGameHour : RivalsDecayPerGameHour;
+			ApplyHeat(static_cast<EAgency>(i), FMath::Max(0.0f, RawHeat[i] - PerHour / 60.0f * DeltaTime), false);
+			continue;
+		}
+
 		if (DecayTimer[i] > 0.0f)
 		{
 			DecayTimer[i] -= DeltaTime;
 			continue;
 		}
 
-		const float Decay = HeatDecayRate * DeltaTime;
+		// Power off, cameras off: he is that much easier to lose.
+		const ARANDGameMode* GM = GetWorld()->GetAuthGameMode<ARANDGameMode>();
+		const float Decay = HeatDecayRate * DeltaTime * (GM && GM->GetWeatherComponent()->IsLoadShedding() ? 2.0f : 1.0f);
 		const float NewRaw = FMath::Max(0.0f, RawHeat[i] - Decay);
 		ApplyHeat(static_cast<EAgency>(i), NewRaw, /*bResetCooldown=*/false);
 	}

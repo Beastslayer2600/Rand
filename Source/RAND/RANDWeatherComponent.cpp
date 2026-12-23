@@ -2,14 +2,14 @@
 
 #include "RANDWeatherComponent.h"
 #include "TimeComponent.h"
+#include "RANDAudio.h"
+#include "RANDHUD.h"
+#include "RANDPhoneWidget.h"
+#include "RANDUIStyle.h"
 
 #include "Engine/ExponentialHeightFog.h"
 #include "Components/ExponentialHeightFogComponent.h"
 #include "Engine/PostProcessVolume.h"
-#include "Engine/Light.h"
-#include "Engine/PointLight.h"
-#include "Engine/SpotLight.h"
-#include "Components/LightComponent.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 
@@ -95,8 +95,9 @@ void URANDWeatherComponent::CacheSceneActors()
 	}
 }
 
-void URANDWeatherComponent::HandleHourPassed(int32 /*Day*/, int32 Hour)
+void URANDWeatherComponent::HandleHourPassed(int32 Day, int32 Hour)
 {
+	UpdatePower(Day, Hour);
 	const bool bStormWindow = (Hour >= StormWindowStartHour && Hour < StormWindowEndHour);
 
 	if (bStormWindow && FMath::FRand() < AfternoonStormChance)
@@ -125,6 +126,7 @@ void URANDWeatherComponent::SetWeather(EWeatherState NewState)
 	const EWeatherState OldState = CurrentWeather;
 	CurrentWeather = NewState;
 	ApplyWeatherVisuals();
+	if (NewState == EWeatherState::Thunderstorm) URANDAudio::Play(this, ERANDSound::Thunder);
 	OnWeatherChanged.Broadcast(OldState, NewState);
 }
 
@@ -159,34 +161,28 @@ void URANDWeatherComponent::SetEskomStage(int32 NewStage)
 	}
 
 	EskomStage = Clamped;
-	ApplyLoadShedding();
 	OnLoadSheddingChanged.Broadcast(EskomStage);
 }
 
-void URANDWeatherComponent::ApplyLoadShedding()
+bool URANDWeatherComponent::IsOutageAt(int32 Day, int32 Hour) const
 {
-	UWorld* World = GetWorld();
-	if (!World)
-	{
-		return;
-	}
+	// Twelve blocks a day, dealt out unevenly so that no two days are alike.
+	return EskomStage > 0 && ((Hour / 2) * 7 + Day * 5 + 3) % 12 < (EskomStage + 1) / 2;
+}
 
-	const bool bLightsOff = IsLoadShedding();
-
-	// Artificial lights only — leave the sun and sky light alone.
-	for (TActorIterator<APointLight> It(World); It; ++It)
+void URANDWeatherComponent::UpdatePower(int32 Day, int32 Hour)
+{
+	URANDPhoneWidget* Phone = URANDPhoneWidget::GetPhone(this);
+	const bool bOut = IsOutageAt(Day, Hour);
+	if (bOut != bPowerOut)
 	{
-		if (ULightComponent* LightComp = It->GetLightComponent())
-		{
-			LightComp->SetVisibility(!bLightsOff);
-		}
+		bPowerOut = bOut;
+		OnLoadSheddingChanged.Broadcast(EskomStage);
+		ARANDHUD::Notify(this, bOut ? TEXT("The power is off. So are the cameras.") : TEXT("The power is back."), bOut ? RANDUI::Gold : RANDUI::Paper);
 	}
-	for (TActorIterator<ASpotLight> It(World); It; ++It)
+	else if (!bOut && Phone && Hour % 2 == 1 && IsOutageAt(Day, Hour + 1))
 	{
-		if (ULightComponent* LightComp = It->GetLightComponent())
-		{
-			LightComp->SetVisibility(!bLightsOff);
-		}
+		Phone->ReceiveMessage(TEXT("City Power"), FText::FromString(FString::Printf(TEXT("Stage %d load shedding. Marshalltown is off from %02d:00 to %02d:00."), EskomStage, (Hour + 1) % 24, (Hour + 3) % 24)));
 	}
 }
 

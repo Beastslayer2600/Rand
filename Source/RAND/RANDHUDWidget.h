@@ -30,11 +30,13 @@ public:
 
 	/** Re-reads every value; the HUD is bound before components have begun play. */
 	void RefreshAll();
-	void SetPhoneNotification(bool bShow, bool bReplyWaiting = false);
+	void SetPhoneNotification(bool bShow, const FString& Who, bool bReplyWaiting);
 	static FText HeatLevelToText(EHeatLevel Level);
 
 	void AddToast(const FString& Message, const FLinearColor& Color);
 	void AddBanner(const FString& Title, const FString& Detail, const FLinearColor& Color);
+	void AddSpeech(AActor* Speaker, const FString& Words);
+	void SetQuiet(bool bInQuiet) { bQuiet = bInQuiet; }
 	void Flash(float Strength) { FlashNow = FMath::Clamp(FMath::Max(FlashNow, Strength), 0.0f, 1.0f); }
 
 protected:
@@ -87,8 +89,18 @@ private:
 	void UpdateRadioLine();
 
 
-	/** Gold diamond and distance over wherever the current objective is. */
+	/** Gold diamond and distance over the current objective, a green one over a side job. */
 	void UpdateObjectiveMarker();
+	void PlaceMarker(const AActor* Target, UImage* Icon, UTextBlock* Text, const FString& Extra);
+	UPROPERTY() TObjectPtr<UImage> SideIcon;
+	UPROPERTY() TObjectPtr<UTextBlock> SideText;
+	UPROPERTY() TObjectPtr<class UBorder> PhonePlate;
+	bool bQuiet = false;
+
+	struct FSpeech { TWeakObjectPtr<AActor> Speaker; TWeakObjectPtr<UTextBlock> Text; double Until = 0.0; };
+	TArray<FSpeech> Speeches;
+	void UpdateSpeech();
+	FString GearShown;
 	/** Crosshair and ammo on foot, speed in a car. */
 	void UpdateGear();
 	void UpdateBanner(float DeltaTime);

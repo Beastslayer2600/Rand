@@ -1,6 +1,11 @@
 // Copyright Fortitudo Studio. All Rights Reserved.
 
 #include "RANDMenuWidget.h"
+#include "BusinessManager.h"
+#include "RANDCareerComponent.h"
+#include "RANDOptions.h"
+#include "Engine/Engine.h"
+#include "GameFramework/GameUserSettings.h"
 #include "RANDCharacter.h"
 #include "RANDGameMode.h"
 #include "RANDHUD.h"
@@ -63,10 +68,10 @@ void URANDMenuWidget::AddControls()
 {
 	AddLine(TEXT("CONTROLS"), 10.0f, RANDUI::Gold, true, 6.0f, 120);
 	AddLine(TEXT("WASD move    Mouse look    Shift sprint    Space jump\n")
-		TEXT("E talk, use, get in    Tab phone    1 / 2 reply\n")
+		TEXT("E talk, use, get in    Tab phone    1 / 2 / 3 reply\n")
 		TEXT("Left click fire    R reload\n")
 		TEXT("In a car: W / S drive and brake, Space handbrake, R radio, F get out, Backspace repair\n")
-		TEXT("F5 save    F9 load    F6 go dark    F7 file taxes    Esc pause"), 11.0f, RANDUI::Dim, false, 0.0f);
+		TEXT("F5 save    F9 load    F6 go dark    F7 file taxes    Esc or P pause"), 11.0f, RANDUI::Dim, false, 0.0f);
 }
 
 void URANDMenuWidget::Open(ERANDMenu InMenu, ERANDEnding Ending)
@@ -81,10 +86,10 @@ void URANDMenuWidget::Open(ERANDMenu InMenu, ERANDEnding Ending)
 		AddLine(TEXT("Johannesburg. Every decision is a business decision."), 15.0f, RANDUI::Gold, false, 34.0f);
 		AddLine(TEXT("You are Andre Venter, 38, tender consultant. A rigged bid cost you everything once. You are not angry. You are precise."),
 			13.0f, RANDUI::Paper, false, 30.0f);
-		if (UGameplayStatics::DoesSaveGameExist(URANDSaveGame::GetSlotName(), 0))
+		if (!URANDSaveGame::GetNewestSlot().IsEmpty())
 		{
 			AddButton(TEXT("Continue"))->OnClicked.AddDynamic(this, &URANDMenuWidget::HandleContinueSave);
-			AddButton(TEXT("New game"))->OnClicked.AddDynamic(this, &URANDMenuWidget::HandleResume);
+			AddButton(bConfirmNew ? TEXT("New game: press again, the autosave will be replaced") : TEXT("New game"))->OnClicked.AddDynamic(this, &URANDMenuWidget::HandleFreshStart);
 		}
 		else
 		{
@@ -95,7 +100,23 @@ void URANDMenuWidget::Open(ERANDMenu InMenu, ERANDEnding Ending)
 	{
 		AddLine(TEXT("PAUSED"), 40.0f, RANDUI::Paper, true, 26.0f, 80);
 		AddButton(TEXT("Resume"))->OnClicked.AddDynamic(this, &URANDMenuWidget::HandleResume);
-		AddButton(TEXT("Start over"))->OnClicked.AddDynamic(this, &URANDMenuWidget::HandleNewGame);
+		AddButton(TEXT("Save and go to the title screen"))->OnClicked.AddDynamic(this, &URANDMenuWidget::HandleNewGame);
+	}
+	else if (Menu == ERANDMenu::Settings)
+	{
+		const FRANDOptions& Options = FRANDOptions::Get();
+		const UGameUserSettings* Graphics = GEngine->GetGameUserSettings();
+		const TCHAR* Levels[] = { TEXT("Low"), TEXT("Medium"), TEXT("High"), TEXT("Very high") };
+		AddLine(TEXT("SETTINGS"), 40.0f, RANDUI::Paper, true, 20.0f, 80);
+		AddButton(FString::Printf(TEXT("Graphics:  %s"), Levels[FRANDOptions::GetQuality()]))->OnClicked.AddDynamic(this, &URANDMenuWidget::HandleQuality);
+		AddButton(FString::Printf(TEXT("Sharpness:  %.0f%%"), Graphics->GetResolutionScaleNormalized() * 100.0f))->OnClicked.AddDynamic(this, &URANDMenuWidget::HandleSharpness);
+		AddButton(Graphics->GetFullscreenMode() == EWindowMode::Windowed ? TEXT("Screen:  Window") : TEXT("Screen:  Full"))->OnClicked.AddDynamic(this, &URANDMenuWidget::HandleWindow);
+		AddButton(Graphics->IsVSyncEnabled() ? TEXT("VSync:  On") : TEXT("VSync:  Off"))->OnClicked.AddDynamic(this, &URANDMenuWidget::HandleVSync);
+		AddButton(FString::Printf(TEXT("Sound:  %.0f%%"), Options.Volume * 100.0f))->OnClicked.AddDynamic(this, &URANDMenuWidget::HandleVolume);
+		AddButton(FString::Printf(TEXT("Mouse speed:  %.2f"), Options.Sensitivity))->OnClicked.AddDynamic(this, &URANDMenuWidget::HandleSensitivity);
+		AddButton(Options.bInvertY ? TEXT("Look up and down:  Inverted") : TEXT("Look up and down:  Normal"))->OnClicked.AddDynamic(this, &URANDMenuWidget::HandleInvert);
+		AddLine(TEXT("If the game stutters, turn Graphics down first, then Sharpness."), 11.0f, RANDUI::Dim, false, 14.0f);
+		AddButton(TEXT("Back"))->OnClicked.AddDynamic(this, &URANDMenuWidget::HandleBack);
 	}
 	else
 	{
@@ -110,6 +131,14 @@ void URANDMenuWidget::Open(ERANDMenu InMenu, ERANDEnding Ending)
 			Title = TEXT("BURNED");
 			Body = TEXT("They came at five in the morning. The phones were already off. Everyone you paid remembers you differently now.");
 			break;
+		case ERANDEnding::InsideMan:
+			Title = TEXT("THE INSIDE MAN");
+			Body = TEXT("You took the seat with your hands almost clean. Every Tuesday you sit between men who paid for theirs. You are writing it all down.");
+			break;
+		case ERANDEnding::RichOut:
+			Title = TEXT("GOT OUT RICH");
+			Body = TEXT("You left the table while there was still money on it. A house by the sea, and a phone you don't answer after dark.");
+			break;
 		default:
 			Title = TEXT("STAYED CLEAN");
 			Body = TEXT("The money is smaller. You still sleep. In this city that counts as winning, even if nobody will say so.");
@@ -119,13 +148,20 @@ void URANDMenuWidget::Open(ERANDMenu InMenu, ERANDEnding Ending)
 		const float Cash = Player && Player->GetEconomyComponent() ? Player->GetEconomyComponent()->GetBalance() : 0.0f;
 		AddLine(Title, 40.0f, Ending == ERANDEnding::Destroyed ? RANDUI::Bad : RANDUI::Gold, true, 14.0f, 40);
 		AddLine(Body, 15.0f, RANDUI::Paper, false, 20.0f);
-		AddLine(FString::Printf(TEXT("You finished with %s."), *ARANDHUD::Rand(Cash)), 13.0f, RANDUI::Dim, false, 26.0f);
+		const int32 Dirt = Player && Player->GetCareerComponent() ? Player->GetCareerComponent()->GetDirt() : 0;
+		const float Hourly = Player && Player->GetBusinessManager() ? Player->GetBusinessManager()->GetTotalPassiveIncomePerHour() : 0.0f;
+		AddLine(TEXT("THE LEDGER"), 10.0f, RANDUI::Gold, true, 6.0f, 120);
+		AddLine(FString::Printf(TEXT("In the bank: %s\nComing in: %s an hour\nFavours on the wrong side of the line: %d"), *ARANDHUD::Rand(Cash), *ARANDHUD::Rand(Hourly), Dirt), 13.0f, RANDUI::Dim, false, 26.0f);
 		AddButton(TEXT("Keep playing"))->OnClicked.AddDynamic(this, &URANDMenuWidget::HandleResume);
-		AddButton(TEXT("New game"))->OnClicked.AddDynamic(this, &URANDMenuWidget::HandleNewGame);
+		AddButton(TEXT("Back to the title screen"))->OnClicked.AddDynamic(this, &URANDMenuWidget::HandleNewGame);
 	}
-	AddButton(TEXT("Quit"))->OnClicked.AddDynamic(this, &URANDMenuWidget::HandleQuit);
-	Column->AddChildToVerticalBox(RANDUI::Text(WidgetTree, TEXT(" "), 10.0f, RANDUI::Dim));
-	AddControls();
+	if (Menu != ERANDMenu::Settings)
+	{
+		AddButton(TEXT("Settings"))->OnClicked.AddDynamic(this, &URANDMenuWidget::HandleSettings);
+		AddButton(Menu == ERANDMenu::Title ? TEXT("Quit") : TEXT("Save and quit"))->OnClicked.AddDynamic(this, &URANDMenuWidget::HandleQuit);
+		Column->AddChildToVerticalBox(RANDUI::Text(WidgetTree, TEXT(" "), 10.0f, RANDUI::Dim));
+		AddControls();
+	}
 
 	SetVisibility(ESlateVisibility::Visible);
 	if (APlayerController* PC = GetOwningPlayer())
@@ -158,11 +194,17 @@ FReply URANDMenuWidget::NativeOnKeyDown(const FGeometry& InGeometry, const FKeyE
 	const FKey Key = InKeyEvent.GetKey();
 	if (Key == EKeys::Enter)
 	{
-		if (Menu == ERANDMenu::Title && UGameplayStatics::DoesSaveGameExist(URANDSaveGame::GetSlotName(), 0)) HandleContinueSave();
+		if (Menu == ERANDMenu::Settings) HandleBack();
+		else if (Menu == ERANDMenu::Title && !URANDSaveGame::GetNewestSlot().IsEmpty()) HandleContinueSave();
 		else HandleResume();
 		return FReply::Handled();
 	}
-	if (Key == EKeys::Escape && Menu == ERANDMenu::Pause)
+	if (Key == EKeys::Escape && Menu == ERANDMenu::Settings)
+	{
+		HandleBack();
+		return FReply::Handled();
+	}
+	if ((Key == EKeys::Escape || Key == EKeys::P) && Menu == ERANDMenu::Pause)
 	{
 		HandleResume();
 		return FReply::Handled();
@@ -172,22 +214,115 @@ FReply URANDMenuWidget::NativeOnKeyDown(const FGeometry& InGeometry, const FKeyE
 
 void URANDMenuWidget::HandleResume() { Close(); }
 
+void URANDMenuWidget::HandleFreshStart()
+{
+	if (bConfirmNew) { Close(); return; }
+	bConfirmNew = true;
+	Open(ERANDMenu::Title);
+}
+
+void URANDMenuWidget::HandleSettings()
+{
+	Parent = Menu;
+	Open(ERANDMenu::Settings);
+}
+
+void URANDMenuWidget::HandleBack()
+{
+	const ARANDCharacter* Player = ARANDCharacter::Get(this);
+	Open(Parent, Player && Player->GetCareerComponent() ? Player->GetCareerComponent()->GetEnding() : ERANDEnding::None);
+}
+
+void URANDMenuWidget::Cycle(TFunctionRef<void()> Change)
+{
+	Change();
+	Open(ERANDMenu::Settings);
+}
+
+void URANDMenuWidget::HandleQuality() { Cycle([]() { FRANDOptions::SetQuality((FRANDOptions::GetQuality() + 1) % 4); }); }
+
+void URANDMenuWidget::HandleSharpness()
+{
+	Cycle([]()
+	{
+		UGameUserSettings* Graphics = GEngine->GetGameUserSettings();
+		const float Now = Graphics->GetResolutionScaleNormalized() * 100.0f;
+		Graphics->SetResolutionScaleValueEx(Now < 55.0f ? 60.0f : Now < 65.0f ? 72.0f : Now < 80.0f ? 85.0f : Now < 95.0f ? 100.0f : 50.0f);
+		Graphics->ApplySettings(false);
+	});
+}
+
+void URANDMenuWidget::HandleWindow()
+{
+	Cycle([]()
+	{
+		UGameUserSettings* Graphics = GEngine->GetGameUserSettings();
+		const bool bToWindow = Graphics->GetFullscreenMode() != EWindowMode::Windowed;
+		Graphics->SetFullscreenMode(bToWindow ? EWindowMode::Windowed : EWindowMode::WindowedFullscreen);
+		Graphics->SetScreenResolution(bToWindow ? FIntPoint(1280, 720) : Graphics->GetDesktopResolution());
+		Graphics->ApplySettings(false);
+	});
+}
+
+void URANDMenuWidget::HandleVSync()
+{
+	Cycle([]()
+	{
+		UGameUserSettings* Graphics = GEngine->GetGameUserSettings();
+		Graphics->SetVSyncEnabled(!Graphics->IsVSyncEnabled());
+		Graphics->ApplySettings(false);
+	});
+}
+
+void URANDMenuWidget::HandleVolume()
+{
+	Cycle([]()
+	{
+		FRANDOptions& Options = FRANDOptions::Get();
+		Options.Volume = Options.Volume >= 0.99f ? 0.0f : FMath::Min(1.0f, Options.Volume + 0.2f);
+		Options.Save();
+	});
+}
+
+void URANDMenuWidget::HandleSensitivity()
+{
+	Cycle([]()
+	{
+		FRANDOptions& Options = FRANDOptions::Get();
+		Options.Sensitivity = Options.Sensitivity >= 2.0f ? 0.25f : Options.Sensitivity + 0.25f;
+		Options.Save();
+	});
+}
+
+void URANDMenuWidget::HandleInvert()
+{
+	Cycle([]()
+	{
+		FRANDOptions& Options = FRANDOptions::Get();
+		Options.bInvertY = !Options.bInvertY;
+		Options.Save();
+	});
+}
+
 void URANDMenuWidget::HandleContinueSave()
 {
 	Close();
 	if (ARANDGameMode* GM = GetWorld()->GetAuthGameMode<ARANDGameMode>())
 	{
-		if (URANDSaveGameManager* Save = GM->GetSaveManager()) Save->LoadWhenReady();
+		if (URANDSaveGameManager* Save = GM->GetSaveManager()) Save->LoadWhenReady(URANDSaveGame::GetNewestSlot());
 	}
 }
 
 void URANDMenuWidget::HandleNewGame()
 {
+	if (const ARANDGameMode* GM = GetWorld()->GetAuthGameMode<ARANDGameMode>()) GM->GetSaveManager()->SaveGame(true);
 	UGameplayStatics::SetGamePaused(this, false);
 	UGameplayStatics::OpenLevel(this, FName(*UGameplayStatics::GetCurrentLevelName(this)));
 }
 
 void URANDMenuWidget::HandleQuit()
 {
+	const ARANDGameMode* GM = GetWorld()->GetAuthGameMode<ARANDGameMode>();
+	if (GM && Menu != ERANDMenu::Title) GM->GetSaveManager()->SaveGame(true);
 	UKismetSystemLibrary::QuitGame(this, GetOwningPlayer(), EQuitPreference::Quit, false);
 }

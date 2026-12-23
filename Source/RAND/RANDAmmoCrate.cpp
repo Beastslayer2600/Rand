@@ -1,6 +1,8 @@
 // Copyright Fortitudo Studio. All Rights Reserved.
 
 #include "RANDAmmoCrate.h"
+#include "RANDHUD.h"
+#include "RANDUIStyle.h"
 #include "RANDCharacter.h"
 #include "EconomyComponent.h"
 #include "RANDCombatComponent.h"
@@ -23,7 +25,7 @@ ARANDAmmoCrate::ARANDAmmoCrate()
 
 FText ARANDAmmoCrate::GetInteractionPrompt_Implementation() const
 {
-	return FText::FromString(FString::Printf(TEXT("Buy ammo (%d)  R%.0f"), Rounds, Price));
+	return FText::FromString(FString::Printf(TEXT("[E]  Buy %d rounds for %s"), Rounds, *ARANDHUD::Rand(Price)));
 }
 
 bool ARANDAmmoCrate::CanInteract_Implementation(const AActor*) const { return true; }
@@ -32,7 +34,15 @@ void ARANDAmmoCrate::OnInteract_Implementation(AActor* Interactor)
 {
 	ARANDCharacter* Player = Cast<ARANDCharacter>(Interactor);
 	if (!Player || !Player->GetEconomyComponent() || !Player->GetCombatComponent()) return;
-	if (!Player->GetCombatComponent()->IsArmed()) return;
-	if (!Player->GetEconomyComponent()->DeductFunds(Price, TEXT("Street ammo"))) return;
+	if (!Player->GetCombatComponent()->IsArmed())
+	{
+		ARANDHUD::Notify(this, TEXT("\"For what gun, my friend?\""), RANDUI::Paper);
+		return;
+	}
+	if (!Player->GetEconomyComponent()->DeductFunds(Price, TEXT("Street ammo")))
+	{
+		ARANDHUD::Notify(this, TEXT("Not enough money."), RANDUI::Bad);
+		return;
+	}
 	Player->GetCombatComponent()->AddReserve(Rounds);
 }

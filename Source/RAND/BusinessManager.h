@@ -1,4 +1,4 @@
-// Copyright Fortitudo Studio. All Rights Reserved.
+﻿// Copyright Fortitudo Studio. All Rights Reserved.
 
 #pragma once
 
@@ -52,6 +52,10 @@ struct FRANDBusiness
 	/** Inactive businesses neither earn nor generate heat (raided, shut down, paused). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Business")
 	bool bIsActive = true;
+
+	/** Game hours until it opens its doors again after a raid or a quiet spell. */
+	UPROPERTY()
+	int32 ClosedHours = 0;
 };
 
 /**
@@ -100,6 +104,9 @@ public:
 
 	/** Replaces the whole portfolio (used by save/load). */
 	void SetBusinesses(const TArray<FRANDBusiness>& InBusinesses) { Businesses = InBusinesses; }
+
+	/** Shuts every business of a kind for some game hours. Returns how many that was. */
+	int32 CloseFor(ERANDBusinessType Type, int32 Hours);
 
 	/** Sum of PassiveIncomePerHour across active businesses (ZAR/hour). */
 	UFUNCTION(BlueprintPure, Category = "Business")

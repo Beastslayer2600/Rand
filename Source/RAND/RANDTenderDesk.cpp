@@ -31,7 +31,7 @@ ARANDTenderDesk::ARANDTenderDesk()
 
 FText ARANDTenderDesk::GetInteractionPrompt_Implementation() const
 {
-	return NSLOCTEXT("RANDTenderDesk", "SubmitTender", "Submit Tender");
+	return NSLOCTEXT("RANDTenderDesk", "SubmitTender", "[E]  Submit the tender");
 }
 
 void ARANDTenderDesk::OnInteract_Implementation(AActor* Interactor)

@@ -72,7 +72,8 @@ private:
 	void UpdateProximity();
 	void HandleCrimeReaction();
 	void UpdateWantedPursuit();
-	void AttackPlayer();
+	void AttackPlayer(float Damage);
+	bool CanSeePlayer(const APawn& Self, const AActor& Player) const;
 	void SetRunning(bool bRunning);
 
 	float LastAttackTime = -100.0f;

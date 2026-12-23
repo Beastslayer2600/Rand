@@ -1,4 +1,4 @@
-// Copyright Fortitudo Studio. All Rights Reserved.
+﻿// Copyright Fortitudo Studio. All Rights Reserved.
 
 #pragma once
 
@@ -78,6 +78,16 @@ public:
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Heat|Decay")
 	float DecayCooldown = 10.0f;
+
+	/** Paper heat fades by the game hour, not the second: 1 game hour is a real minute. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Heat|Decay")
+	float HawksDecayPerGameHour = 1.5f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Heat|Decay")
+	float RivalsDecayPerGameHour = 2.5f;
+
+	/** An officer has eyes on him: street heat holds while this keeps being called. */
+	void Spotted() { DecayTimer[0] = FMath::Max(DecayTimer[0], 4.0f); }
 
 	// --- Mutation -----------------------------------------------------------
 
