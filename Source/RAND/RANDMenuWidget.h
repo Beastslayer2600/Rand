@@ -28,8 +28,12 @@ public:
 	void Close();
 	ERANDMenu GetMenu() const { return Menu; }
 
+	/** Autosave on the way out, dead or alive. */
+	void SaveBeforeLeaving();
+
 protected:
 	virtual TSharedRef<SWidget> RebuildWidget() override;
+	virtual void NativeTick(const FGeometry& MyGeometry, float InDeltaTime) override;
 	virtual FReply NativeOnKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent) override;
 
 private:
@@ -39,6 +43,19 @@ private:
 	void AddLine(const FString& Text, float Size, const FLinearColor& Color, bool bBold, float SpaceAfter, int32 Tracking = 0);
 	UButton* AddButton(const FString& Label);
 	void AddControls();
+
+	/**
+	 * The first time a packaged game runs, the graphics driver compiles every shader, and
+	 * Unreal leaves out whatever is not compiled yet: he would start in an empty city. So the
+	 * title screen waits for it. Start pressed too early is remembered and happens when ready.
+	 */
+	bool HoldUntilReady(void (URANDMenuWidget::*Then)());
+	void ShowStatus();
+	void (URANDMenuWidget::*Pending)() = nullptr;
+	UPROPERTY() TObjectPtr<class UTextBlock> Status;
+	float Waited = 0.0f;
+	float Settled = 0.0f;
+	static bool bCityReady;
 
 	/** Where the settings page goes back to. */
 	ERANDMenu Parent = ERANDMenu::Title;

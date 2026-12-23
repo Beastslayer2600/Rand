@@ -159,7 +159,11 @@ void ARANDCharacter_NPC::HandleDeath()
 		// One fewer to send.
 		if (const ARANDCharacter* Andre = ARANDCharacter::Get(this)) Andre->GetWantedComponent()->SetHeat(EAgency::Rivals, FMath::Max(0.0f, Andre->GetWantedComponent()->GetRawHeat(EAgency::Rivals) - 10.0f));
 	}
-	if (AController* Brain = GetController()) Brain->UnPossess();
+	if (AController* Brain = GetController())
+	{
+		Brain->UnPossess();
+		Brain->SetLifeSpan(0.1f); // nothing else would ever clean it up
+	}
 	GetCharacterMovement()->DisableMovement();
 	GetCapsuleComponent()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	if (!StrikeVelocity.IsZero())

@@ -288,6 +288,7 @@ void FRANDMixer::Render(float* Out, int32 Frames, const FRANDSoundState& S)
 URANDAudio::URANDAudio(const FObjectInitializer& ObjectInitializer) : Super(ObjectInitializer)
 {
 	PrimaryComponentTick.bCanEverTick = true;
+	PrimaryComponentTick.bTickEvenWhenPaused = true; // the volume setting is changed in a paused menu
 	NumChannels = 1;
 	bAllowSpatialization = false;
 	bIsUISound = true;
@@ -341,12 +342,19 @@ void URANDAudio::TickComponent(float DeltaTime, ELevelTick TickType, FActorCompo
 {
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
 	const UWorld* World = GetWorld();
+	State.Volume = FRANDOptions::Get().Volume;
+	if (World->IsPaused())
+	{
+		// Only the city murmurs on behind a menu.
+		State.Rpm = State.Load = State.Skid = State.Wind = State.Passing = State.Siren = State.Music = 0.0f;
+		SlowIn = 0.0f;
+		return;
+	}
 	const APlayerController* PC = World->GetFirstPlayerController();
 	const ARANDCharacter* Player = ARANDCharacter::Get(this);
 	const ARANDGameMode* GM = World->GetAuthGameMode<ARANDGameMode>();
 	if (!PC || !Player || !GM) return;
 
-	State.Volume = FRANDOptions::Get().Volume;
 	const ARANDVehicle* Car = Player->GetVehicle();
 	State.Rpm = Car ? Car->GetEngineRpm() : 0.0f;
 	State.Load = Car ? Car->GetEngineLoad() : 0.0f;

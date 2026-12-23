@@ -77,6 +77,12 @@ public:
 	/** On his feet, whole, wherever he is: the end of dying, or a save being loaded. */
 	void StandUp();
 
+	/** On his feet again at the start point. */
+	void Respawn();
+
+	/** The car he drove last: his, as far as the street sweepers are concerned. */
+	ARANDVehicle* GetLastVehicle() const { return LastVehicle.Get(); }
+
 	/** Cuffed: fined, disarmed, and let go down the road with the street heat gone. */
 	void Arrest();
 
@@ -171,8 +177,9 @@ private:
 	UPROPERTY()
 	TObjectPtr<ARANDVehicle> DrivenVehicle;
 
+	TWeakObjectPtr<ARANDVehicle> LastVehicle;
+
 	FTimerHandle ReviveTimer;
-	void Respawn();
 	void ConfigureInputMappings();
 	FVector RespawnLocation = FVector::ZeroVector;
 };

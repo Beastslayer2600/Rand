@@ -74,6 +74,9 @@ public:
 	FOnPropertyPurchased OnPurchased;
 
 private:
+	/** Day and hour of the last rest: once an hour is enough. */
+	int32 RestedAt = -1;
+
 	UPROPERTY(VisibleAnywhere, Category = "Property", meta = (AllowPrivateAccess = "true"))
 	TObjectPtr<UStaticMeshComponent> Mesh;
 };

@@ -157,6 +157,7 @@ void ARANDTrafficCar::OnInteract_Implementation(AActor* Interactor)
 {
 	if (ARANDVehicle* Real = BecomeReal())
 	{
+		for (TActorIterator<ARANDTraffic> It(GetWorld()); It; ++It) It->Adopt(Real);
 		Real->TheftHeat = 30.0f; // with somebody in it, that is a hijacking
 		IInteractable::Execute_OnInteract(Real, Interactor);
 	}
@@ -308,9 +309,19 @@ void ARANDTraffic::Drive(int32 Index, float Dt)
 		Target = FMath::Min(Target, FMath::Sqrt(TurnSpeed * TurnSpeed + 2.0f * TrafficBraking * 0.6f * FMath::Max(Left, 0.0f)));
 		if (Left < 1300.0f)
 		{
+			// Only whoever is first in the lane, with nothing in the way, may take the junction. Anyone
+			// else holding it would block the very car that has to move first.
+			const bool bMayGo = D.Clear > Left && !Drivers.ContainsByPredicate([&D](const FDriver& O)
+				{ return O.X == D.X && O.Y == D.Y && O.Dir == D.Dir && !O.bTurning && O.Along > D.Along; });
 			const int32* Holder = Junctions.Find(Junction);
-			if (!Holder) Junctions.Add(Junction, Index);
-			else if (*Holder != Index) Room = FMath::Min(Room, Left - 60.0f);
+			const bool bMine = Holder && *Holder == Index;
+			if (!Holder && bMayGo) Junctions.Add(Junction, Index);
+			else if (bMine && !bMayGo)
+			{
+				Junctions.Remove(Junction);
+				Room = FMath::Min(Room, Left - 60.0f);
+			}
+			else if (!bMine) Room = FMath::Min(Room, Left - 60.0f);
 		}
 		if (Left <= 0.0f && Room > 0.0f)
 		{
@@ -358,6 +369,8 @@ void ARANDTraffic::Drive(int32 Index, float Dt)
 		Car->Roll(Step);
 	}
 
+	D.Stuck = D.Speed < 30.0f ? D.Stuck + Dt : 0.0f;
+
 	// Held up by Andre himself: they let him know.
 	D.Waited = D.Speed < 30.0f && D.Clear < 600.0f ? D.Waited + Dt : 0.0f;
 	if (D.Waited > 2.5f)
@@ -398,9 +411,16 @@ void ARANDTraffic::MakeRoomForCrashes()
 
 void ARANDTraffic::Tidy()
 {
+	const ARANDCharacter* Player = ARANDCharacter::Get(this);
+	auto OutOfSight = [Player](const AActor* A) { return Player && !A->WasRecentlyRendered(1.0f) && FVector::Dist(A->GetActorLocation(), Player->GetActorLocation()) > 4000.0f; };
 	for (int32 i = Drivers.Num() - 1; i >= 0; --i)
 	{
-		const AActor* Body = Drivers[i].Body.Get();
+		AActor* Body = Drivers[i].Body.Get();
+		if (Body && Drivers[i].Stuck > 40.0f && OutOfSight(Body))
+		{
+			Body->Destroy(); // boxed in for good, and nobody is looking
+			Body = nullptr;
+		}
 		const ARANDTaxi* Taxi = Cast<ARANDTaxi>(Body);
 		if (Body && !(Taxi && Taxi->IsKnockedAway())) continue;
 		if (Taxi) const_cast<ARANDTaxi*>(Taxi)->SetLifeSpan(180.0f);
@@ -413,14 +433,12 @@ void ARANDTraffic::Tidy()
 		}
 	}
 
-	// Wrecks he has left behind go when he cannot see them go.
-	const AActor* Player = ARANDCharacter::Get(this);
+	// Wrecks go when he cannot see them go, but never the car he came in.
 	Abandoned.RemoveAll([](const TWeakObjectPtr<ARANDVehicle>& V) { return !V.IsValid(); });
-	for (int32 i = 0; Player && Abandoned.Num() > 3 && i < Abandoned.Num(); ++i)
+	for (const TWeakObjectPtr<ARANDVehicle>& V : Abandoned)
 	{
-		ARANDVehicle* Wreck = Abandoned[i].Get();
-		if (Wreck->IsOccupied() || Wreck->WasRecentlyRendered(1.0f) || FVector::Dist(Wreck->GetActorLocation(), Player->GetActorLocation()) < 4000.0f) continue;
-		Wreck->Destroy();
+		if (V->IsOccupied() || !OutOfSight(V.Get()) || (Player && Player->GetLastVehicle() == V.Get())) continue;
+		V->Destroy();
 		break;
 	}
 }

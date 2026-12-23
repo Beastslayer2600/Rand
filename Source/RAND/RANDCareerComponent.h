@@ -76,6 +76,9 @@ public:
 
 	void LoadState(ERANDCareerStage InStage, ERANDEnding InEnding);
 
+	/** He has seen the ending screen; if he quit before it came up, loading shows it. */
+	bool bEndingShown = false;
+
 	/** How much of this he said yes to. Decides which ending he has earned. */
 	int32 GetDirt() const { return Dirt; }
 	void AddDirt(int32 Amount) { Dirt += Amount; }

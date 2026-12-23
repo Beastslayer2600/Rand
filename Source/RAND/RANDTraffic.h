@@ -88,6 +88,9 @@ public:
 	AActor* FindDriving(TSubclassOf<AActor> Kind) const;
 	double TotalDistance = 0.0;
 
+	/** A real car that came off the traffic: swept up once he has left it behind. */
+	void Adopt(ARANDVehicle* Car) { if (Car) Abandoned.AddUnique(Car); }
+
 protected:
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaSeconds) override;
@@ -99,7 +102,7 @@ private:
 		int32 X = 0, Y = 0, Dir = 0, NextDir = 0;   // heading for junction X,Y; leaving it towards NextDir
 		float Along = 0.0f;                          // distance on the current piece
 		bool bTurning = false;
-		float Speed = 0.0f, Cruise = 1100.0f, Clear = 0.0f, Waited = 0.0f, NextLook = 0.0f;
+		float Speed = 0.0f, Cruise = 1100.0f, Clear = 0.0f, Waited = 0.0f, NextLook = 0.0f, Stuck = 0.0f;
 	};
 	TArray<FDriver> Drivers;
 	TMap<int32, int32> Junctions;                    // junction -> driver holding it

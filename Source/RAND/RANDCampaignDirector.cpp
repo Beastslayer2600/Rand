@@ -139,7 +139,12 @@ void URANDCampaignDirector::HandleMissionComplete(FName MissionID)
 		Rep->AddStanding(ERANDContact::Thandi, 12.0f);
 		Steps->Then(Mission8ID);
 	}
-	else if (MissionID == Mission8ID) FinishAct2();
+	else if (MissionID == Mission8ID)
+	{
+		if (bFoughtDocket) Hawks(Player, 22.0f);
+		bFoughtDocket = false;
+		FinishAct2();
+	}
 }
 
 // --- Act 1 ------------------------------------------------------------------
@@ -271,6 +276,7 @@ void URANDCampaignDirector::StartMission7()
 
 void URANDCampaignDirector::StartMission8()
 {
+	bFoughtDocket = false;
 	Send(this, TEXT("Advocate Naidoo"), TEXT("Pretoria wants a preservation order. Chambers. Now, please."));
 	URANDMissionSteps::Get(this)->Begin(Mission8ID, TEXT("The Docket"), {
 		FRANDStep::TalkTo(TEXT("Meet Advocate Naidoo at chambers"), TEXT("Advocate Naidoo"), TEXT("Place_Court"),
@@ -377,7 +383,7 @@ void URANDCampaignDirector::HandlePhoneOption(FName ActionId)
 	}
 	else if (ActionId == TEXT("M8_Fight"))
 	{
-		Hawks(Player, 22.0f);
+		bFoughtDocket = true;
 		Send(this, TEXT("Advocate Naidoo"), TEXT("Then we fight it in open court, and they will use your name. The blue file is on the east side. The people guarding it get paid by the hour."));
 		Steps->Append(FRANDStep::Pick(TEXT("Get the blue file before they seal it"), TEXT("Place_Drop2"), TEXT("Take the blue file")));
 		FRANDStep Lose = FRANDStep::Hide(TEXT("Lose the police"));

@@ -137,7 +137,7 @@ void URANDBusinessManager::TickPassiveIncome()
 	{
 		if (URANDEconomyComponent* Econ = Economy.Get())
 		{
-			Econ->AddFunds(IncomeThisMinute, TEXT("Business: passive income"));
+			Econ->AddFunds(IncomeThisMinute, TEXT("Business: passive income"), /*bInLedger=*/false);
 		}
 	}
 

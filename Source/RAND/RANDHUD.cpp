@@ -244,11 +244,26 @@ void ARANDHUD::ChooseOption(int32 Index)
 void ARANDHUD::HandleCampaignEnded(ERANDEnding Ending)
 {
 	// Leave time to read the last message.
-	GetWorldTimerManager().SetTimer(EndingTimer, FTimerDelegate::CreateWeakLambda(this, [this, Ending]()
-	{
-		if (PhoneWidget) PhoneWidget->ClosePhone();
-		if (MenuWidget) MenuWidget->Open(ERANDMenu::Ending, Ending);
-	}), 5.0f, false);
+	GetWorldTimerManager().SetTimer(EndingTimer, FTimerDelegate::CreateWeakLambda(this, [this, Ending]() { ShowEnding(Ending); }), 5.0f, false);
+}
+
+void ARANDHUD::ShowEnding(ERANDEnding Ending)
+{
+	const ARANDCharacter* Player = ARANDCharacter::Get(this);
+	URANDCareerComponent* Career = Player ? Player->GetCareerComponent() : nullptr;
+	if (!Career || Career->GetEnding() != Ending || !MenuWidget) return;
+	Career->bEndingShown = true;
+	if (PhoneWidget) PhoneWidget->ClosePhone();
+	MenuWidget->Open(ERANDMenu::Ending, Ending);
+}
+
+void ARANDHUD::HandleLoaded()
+{
+	GetWorldTimerManager().ClearTimer(EndingTimer);
+	if (HUDWidget) HUDWidget->RefreshAll();
+	const ARANDCharacter* Player = ARANDCharacter::Get(this);
+	const URANDCareerComponent* Career = Player ? Player->GetCareerComponent() : nullptr;
+	if (Career && Career->GetEnding() != ERANDEnding::None && !Career->bEndingShown) ShowEnding(Career->GetEnding());
 }
 
 void ARANDHUD::EndPlay(const EEndPlayReason::Type EndPlayReason)

@@ -40,8 +40,11 @@ FString URANDSaveGameManager::LoadOnArrival;
 
 FString URANDSaveGame::GetSlotName(bool bAuto)
 {
-	const bool bPlaytest = FString(FCommandLine::Get()).Contains(TEXT("-RANDPlaytest"));
-	return FString(bPlaytest ? TEXT("RANDSave_Playtest") : TEXT("RANDSave_Slot0")) + (bAuto ? TEXT("_Auto") : TEXT(""));
+	FString Mode;
+	const bool bBot = FParse::Value(FCommandLine::Get(), TEXT("RANDPlaytest="), Mode) || FParse::Param(FCommandLine::Get(), TEXT("RANDPlaytest"));
+	// Bots running side by side keep out of each other's saves; "resume" picks up where the campaign bot saved.
+	const FString Base = !bBot ? FString(TEXT("RANDSave_Slot0")) : Mode.IsEmpty() || Mode == TEXT("resume") ? FString(TEXT("RANDSave_Playtest")) : TEXT("RANDSave_Playtest_") + Mode;
+	return bAuto ? Base + TEXT("_Auto") : Base;
 }
 
 FString URANDSaveGame::GetNewestSlot()
@@ -77,6 +80,7 @@ URANDSaveGameManager::URANDSaveGameManager()
 void URANDSaveGameManager::BeginPlay()
 {
 	Super::BeginPlay();
+	Run = FGuid::NewGuid();
 	if (URANDTimeComponent* Clock = URANDTimeComponent::Get(this))
 	{
 		Clock->OnHourPassed.AddDynamic(this, &URANDSaveGameManager::HandleHourPassed);
@@ -120,9 +124,15 @@ void URANDSaveGameManager::HandleManualSave()
 
 void URANDSaveGameManager::HandleManualLoad()
 {
-	// His own save if he made one, else the last autosave.
-	const bool bOwn = UGameplayStatics::DoesSaveGameExist(URANDSaveGame::GetSlotName(), 0);
-	if (!LoadGame(URANDSaveGame::GetSlotName(!bOwn))) ARANDHUD::Notify(this, TEXT("Nothing saved yet. F5 saves."), RANDUI::Bad);
+	if (!IsReady()) return;
+	// His own save if he made one, else the last autosave, but only from this playthrough.
+	for (const bool bAuto : { false, true })
+	{
+		const FString Slot = URANDSaveGame::GetSlotName(bAuto);
+		const URANDSaveGame* Save = UGameplayStatics::DoesSaveGameExist(Slot, 0) ? Cast<URANDSaveGame>(UGameplayStatics::LoadGameFromSlot(Slot, 0)) : nullptr;
+		if (Save && Save->Run == Run && LoadGame(Slot)) return;
+	}
+	ARANDHUD::Notify(this, TEXT("Nothing saved in this game yet. F5 saves."), RANDUI::Bad);
 }
 
 void URANDSaveGameManager::HandleHourPassed(int32, int32)
@@ -132,13 +142,21 @@ void URANDSaveGameManager::HandleHourPassed(int32, int32)
 	if (Player && Player->GetWantedComponent()->GetHeatLevel(EAgency::SAPS) < EHeatLevel::Wanted) SaveGame(true);
 }
 
+bool URANDSaveGameManager::IsReady() const
+{
+	const ARANDGameMode* GM = GetWorld()->GetAuthGameMode<ARANDGameMode>();
+	return !bLoadPending && GM && GM->GetCampaignDirector()->IsReady();
+}
+
 bool URANDSaveGameManager::SaveGame(bool bAuto)
 {
+	if (!IsReady()) return false;
 	URANDSaveGame* Save = Cast<URANDSaveGame>(UGameplayStatics::CreateSaveGameObject(URANDSaveGame::StaticClass()));
 	ARANDCharacter* Player = ARANDCharacter::Get(this);
 	// Never overwrite a good save with an empty one.
 	if (!Save || !Player || (Player->GetHealthComponent() && Player->GetHealthComponent()->IsDead())) return false;
 	Save->SavedAt = FDateTime::UtcNow();
+	Save->Run = Run;
 
 	{
 		if (URANDEconomyComponent* Econ = Player->GetEconomyComponent())
@@ -161,6 +179,7 @@ bool URANDSaveGameManager::SaveGame(bool bAuto)
 		{
 			Save->CareerStage = Career->GetStage();
 			Save->Ending = Career->GetEnding();
+			Save->bEndingShown = Career->bEndingShown;
 			Save->Dirt = Career->GetDirt();
 			Career->GetDark(Save->DarkUntilDay, Save->DarkUntilHour);
 		}
@@ -192,6 +211,7 @@ bool URANDSaveGameManager::SaveGame(bool bAuto)
 
 bool URANDSaveGameManager::LoadGame(const FString& Slot)
 {
+	bLoadPending = false;
 	if (!UGameplayStatics::DoesSaveGameExist(Slot, 0)) return false;
 	URANDSaveGame* Save = Cast<URANDSaveGame>(UGameplayStatics::LoadGameFromSlot(Slot, 0));
 	if (!Save) return false;
@@ -210,7 +230,10 @@ bool URANDSaveGameManager::LoadGame(const FString& Slot)
 			return true;
 		}
 	}
+	if (Save->Run.IsValid()) Run = Save->Run;
 	if (ARANDHUD* HUD = ARANDHUD::Get(this)) HUD->SetQuiet(true); // a restored balance is not income
+	// The clock first: setting it runs one minute of business, which the saved figures then replace.
+	if (URANDTimeComponent* Clock = URANDTimeComponent::Get(this)) Clock->SetTime(Save->Day, Save->Hour, Save->Minute);
 
 	if (ARANDCharacter* Player = ARANDCharacter::Get(this))
 	{
@@ -229,6 +252,7 @@ bool URANDSaveGameManager::LoadGame(const FString& Slot)
 		if (URANDCareerComponent* Career = Player->GetCareerComponent()) 
 		{
 			Career->LoadState(Save->CareerStage, Save->Ending);
+			Career->bEndingShown = Save->bEndingShown;
 			Career->LoadLedger(Save->Dirt, Save->DarkUntilDay, Save->DarkUntilHour);
 		}
 		if (URANDReputationComponent* Rep = Player->GetReputationComponent()) Rep->LoadStandings(Save->ContactStandings);
@@ -238,10 +262,6 @@ bool URANDSaveGameManager::LoadGame(const FString& Slot)
 	if (URANDSARSComponent* SARS = URANDSARSComponent::Get(this))
 	{
 		SARS->LoadState(Save->InflationMultiplier, Save->bSARSInvestigation, Save->bFiledThisWeek, Save->LastFiledDay);
-	}
-	if (URANDTimeComponent* Clock = URANDTimeComponent::Get(this))
-	{
-		Clock->SetTime(Save->Day, Save->Hour, Save->Minute);
 	}
 
 	// Buildings he already owns are not for sale again.
@@ -254,6 +274,7 @@ bool URANDSaveGameManager::LoadGame(const FString& Slot)
 	RestoreCampaign(Save->ActiveMission);
 	if (ARANDHUD* HUD = ARANDHUD::Get(this)) HUD->SetQuiet(false);
 	ARANDHUD::Notify(this, TEXT("Loaded."), RANDUI::Good);
+	if (ARANDHUD* HUD = ARANDHUD::Get(this)) HUD->HandleLoaded();
 	return true;
 }
 
@@ -263,13 +284,13 @@ void URANDSaveGameManager::RestoreCampaign(FName MissionID)
 	ARANDGameMode* GM = GetWorld()->GetAuthGameMode<ARANDGameMode>();
 	if (!Missions || !GM) return;
 	GM->GetSideHustle()->ResetOffer();
+	if (URANDPhoneWidget* Phone = URANDPhoneWidget::GetPhone(this)) Phone->ClearPendingChoices();
 	// Mission 1 restarts from its first step, which is where a new session already is.
 	if (MissionID == ARANDMission_Consultation::MissionID) return;
 	GM->GetMissionSteps()->Cancel();
 
 	if (ARANDMission_Consultation* First = Cast<ARANDMission_Consultation>(
 		UGameplayStatics::GetActorOfClass(this, ARANDMission_Consultation::StaticClass()))) First->Retire();
-	if (URANDPhoneWidget* Phone = URANDPhoneWidget::GetPhone(this)) Phone->ClearPendingChoices();
 	Missions->AbandonActive();
 	if (MissionID.IsNone()) return; // campaign already finished
 	if (!GM->GetCampaignDirector()->ResumeMission(MissionID)) GM->GetAct3Director()->ResumeMission(MissionID);
@@ -283,5 +304,6 @@ void URANDSaveGameManager::LoadWhenReady(const FString& Slot)
 		LoadGame(Slot);
 		return;
 	}
+	bLoadPending = true;
 	GetWorld()->GetTimerManager().SetTimer(LoadTimer, FTimerDelegate::CreateWeakLambda(this, [this, Slot]() { LoadWhenReady(Slot); }), 0.2f, false);
 }

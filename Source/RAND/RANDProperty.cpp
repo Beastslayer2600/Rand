@@ -6,6 +6,7 @@
 #include "BusinessManager.h"
 #include "HealthComponent.h"
 #include "WantedComponent.h"
+#include "TimeComponent.h"
 #include "RANDSaveGameManager.h"
 #include "RANDGameMode.h"
 #include "Components/StaticMeshComponent.h"
@@ -47,6 +48,19 @@ void ARANDProperty::OnInteract_Implementation(AActor* Interactor)
 
 	if (bIsOwned)
 	{
+		if (Buyer->GetWantedComponent()->GetHeatLevel(EAgency::SAPS) >= EHeatLevel::Wanted)
+		{
+			ARANDHUD::Notify(this, TEXT("Not with the police behind you. Lose them first."), RANDUI::Bad);
+			return;
+		}
+		const URANDTimeComponent* Clock = URANDTimeComponent::Get(this);
+		const int32 Now = Clock ? Clock->GetCurrentDay() * 24 + Clock->GetCurrentHour() : 0;
+		if (Now == RestedAt)
+		{
+			ARANDHUD::Notify(this, TEXT("You have only just rested. Give it an hour."), RANDUI::Dim);
+			return;
+		}
+		RestedAt = Now;
 		if (UHealthComponent* Health = Buyer->GetHealthComponent()) Health->Revive();
 		if (UWantedComponent* Wanted = Buyer->GetWantedComponent())
 		{

@@ -1,4 +1,4 @@
-// Copyright Fortitudo Studio. All Rights Reserved.
+﻿// Copyright Fortitudo Studio. All Rights Reserved.
 
 #include "EconomyComponent.h"
 #include "TimeComponent.h"
@@ -16,7 +16,7 @@ void URANDEconomyComponent::BeginPlay()
 	Time = URANDTimeComponent::Get(this);
 }
 
-void URANDEconomyComponent::AddFunds(float Amount, const FString& Source)
+void URANDEconomyComponent::AddFunds(float Amount, const FString& Source, bool bInLedger)
 {
 	if (Amount <= 0.0f)
 	{
@@ -24,7 +24,7 @@ void URANDEconomyComponent::AddFunds(float Amount, const FString& Source)
 	}
 
 	Balance += Amount;
-	RecordTransaction(Amount, Source, /*bIsCredit=*/true);
+	if (bInLedger) RecordTransaction(Amount, Source, /*bIsCredit=*/true);
 	OnBalanceChanged.Broadcast(Balance, Amount);
 }
 

@@ -14,6 +14,8 @@
 #include "RANDCrashSim.h"
 #include "RANDVehicle.h"
 #include "RANDGameMode.h"
+#include "RANDSaveGameManager.h"
+#include "RANDCampaignDirector.h"
 #include "RANDSideHustleComponent.h"
 #include "RANDSkyComponent.h"
 #include "RANDWeatherComponent.h"
@@ -32,6 +34,7 @@
 #include "WantedComponent.h"
 #include "EngineUtils.h"
 #include "Framework/Application/SlateApplication.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
 #include "InputKeyEventArgs.h"
 #include "Kismet/GameplayStatics.h"
@@ -78,6 +81,22 @@ bool URANDPlaytest::IsMode(const TCHAR* Name) const
 	return Mode == Name;
 }
 
+void URANDPlaytest::ChooseMode()
+{
+	if (IsMode(TEXT("resume"))) Step = 20;
+	if (IsMode(TEXT("traffic"))) Step = 31;
+	if (IsMode(TEXT("look"))) Step = 32;
+	if (IsMode(TEXT("jobs"))) Step = 33;
+	if (IsMode(TEXT("audit"))) Step = 34;
+	if (IsMode(TEXT("soak"))) Step = 35;
+	if (IsMode(TEXT("sound")))
+	{
+		Check(URANDAudio::WriteDemo(FPaths::ProjectSavedDir() / TEXT("Playtest/sound.wav")), TEXT("sound demo written"));
+		Step = 11;
+	}
+	if (IsMode(TEXT("drive")) || IsMode(TEXT("walls")) || IsMode(TEXT("hits"))) Step = 30;
+}
+
 void URANDPlaytest::Next() { ++Step; StepTime = 0.0f; bEntered = false; }
 
 void URANDPlaytest::Check(bool bOk, const FString& What)
@@ -117,6 +136,17 @@ void URANDPlaytest::Tick(float DeltaTime)
 		break;
 	case 1:
 		if (StepTime < 0.5f) break;
+		if (Mark == FVector::OneVector) // Enter is in; on a first start the title waits for the shaders
+		{
+			if (HUD->GetMenuWidget()->GetMenu() != ERANDMenu::Closed && StepTime < 200.0f) break;
+			const bool bStarted = HUD->GetMenuWidget()->GetMenu() == ERANDMenu::Closed;
+			Check(bStarted, FString::Printf(TEXT("Enter starts the game (after %.1f s)"), StepTime - 0.5f));
+			if (!bStarted) HUD->GetMenuWidget()->Close();
+			Mark = FVector::ZeroVector;
+			Next();
+			ChooseMode();
+			break;
+		}
 		if (!IsMode(TEXT("resume")))
 		{
 			UGameplayStatics::DeleteGameInSlot(URANDSaveGame::GetSlotName(), 0);
@@ -127,23 +157,7 @@ void URANDPlaytest::Tick(float DeltaTime)
 			FSlateApplication::Get().ProcessKeyDownEvent(Enter);
 			FSlateApplication::Get().ProcessKeyUpEvent(Enter);
 		}
-		if (HUD->GetMenuWidget()->GetMenu() != ERANDMenu::Closed)
-		{
-			Check(false, TEXT("Enter starts the game"));
-			HUD->GetMenuWidget()->Close();
-		}
-		else Check(true, TEXT("Enter starts the game"));
-		Next();
-		if (IsMode(TEXT("resume"))) Step = 20;
-		if (IsMode(TEXT("traffic"))) Step = 31;
-		if (IsMode(TEXT("look"))) Step = 32;
-		if (IsMode(TEXT("jobs"))) Step = 33;
-		if (IsMode(TEXT("sound")))
-		{
-			Check(URANDAudio::WriteDemo(FPaths::ProjectSavedDir() / TEXT("Playtest/sound.wav")), TEXT("sound demo written"));
-			Step = 11;
-		}
-		if (IsMode(TEXT("drive")) || IsMode(TEXT("walls")) || IsMode(TEXT("hits"))) Step = 30;
+		Mark = FVector::OneVector;
 		break;
 	case 2: // walk
 		if (StepTime < 3.5f) break;
@@ -297,6 +311,12 @@ void URANDPlaytest::Tick(float DeltaTime)
 			for (TActorIterator<ARANDTaxi> It(GetWorld()); It; ++It) if (!It->ActorHasTag(TEXT("Parked"))) It->Destroy();
 		}
 		CrashLab();
+		break;
+	case 34:
+		AuditLab();
+		break;
+	case 35:
+		SoakLab();
 		break;
 	case 33:
 		if (StepTime < 3.0f) break; // after the starting money has arrived
@@ -608,6 +628,157 @@ void URANDPlaytest::CrashLab()
 		if (T < 0.5f) break;
 		Check(Crush == 0.0f && Car->GetEngineHealth() == 1.0f, TEXT("Backspace repairs the car"));
 		Phase(99);
+		break;
+	default:
+		break;
+	}
+}
+
+void URANDPlaytest::SoakLab()
+{
+	ARANDTraffic* Traffic = nullptr;
+	for (TActorIterator<ARANDTraffic> It(GetWorld()); It; ++It) Traffic = *It;
+	LabTime += FApp::GetDeltaTime();
+	if (!Traffic) { Check(false, TEXT("there is traffic")); Step = 11; return; }
+	if (LabTime < 60.0f) return;
+	LabTime = 0.0f;
+	const float Metres = (Traffic->TotalDistance - SoakMark) / 100.0;
+	SoakMark = Traffic->TotalDistance;
+	int32 Real = 0;
+	for (TActorIterator<ARANDVehicle> It(GetWorld()); It; ++It) ++Real;
+	// Nine cars at an easy 30 km/h would do 4,500 m in a minute; well under a third of that is a jam.
+	Check(Metres > 1200.0f, FString::Printf(TEXT("minute %d: traffic drove %.0f m, %d moving, %d real cars about"), Lab + 1, Metres, Traffic->CountMoving(), Real));
+	if (Lab == 1) // three drivers abandon their cars in the lane
+	{
+		TArray<ARANDTrafficCar*> Coupes;
+		for (TActorIterator<ARANDTrafficCar> It(GetWorld()); It && Coupes.Num() < 3; ++It) Coupes.Add(*It);
+		for (ARANDTrafficCar* Coupe : Coupes) Traffic->Adopt(Coupe->BecomeReal());
+		MarkValue = Real + Coupes.Num();
+	}
+	if (Lab == 5)
+	{
+		Check(Real < static_cast<int32>(MarkValue), FString::Printf(TEXT("wrecks out of sight are swept up (%d real cars, %d with the wrecks)"), Real, static_cast<int32>(MarkValue)));
+		Step = 11;
+		StepTime = 0.0f;
+	}
+	++Lab;
+}
+
+void URANDPlaytest::AuditLab()
+{
+	ARANDCharacter* Andre = ARANDCharacter::Get(this);
+	ARANDHUD* HUD = ARANDHUD::Get(this);
+	const ARANDGameMode* GM = GetWorld()->GetAuthGameMode<ARANDGameMode>();
+	URANDSaveGameManager* Saves = GM->GetSaveManager();
+	URANDEconomyComponent* Econ = Andre->GetEconomyComponent();
+	UWantedComponent* Heat = Andre->GetWantedComponent();
+	URANDCareerComponent* Career = Andre->GetCareerComponent();
+	const FString Own = URANDSaveGame::GetSlotName(), Auto = URANDSaveGame::GetSlotName(true);
+	LabTime += FApp::GetDeltaTime();
+	auto Go = [this]() { ++Lab; LabTime = 0.0f; };
+
+	switch (Lab)
+	{
+	case 0: // the first moment after the title: nothing to save yet
+		if (!GM->GetCampaignDirector()->IsReady()) Check(!Saves->SaveGame(true) && !UGameplayStatics::DoesSaveGameExist(Auto, 0), TEXT("a game that has not begun cannot overwrite a save"));
+		else Check(false, TEXT("got here before the opening beat"));
+		Go();
+		break;
+	case 1: // a manual save from another playthrough
+		if (LabTime < 4.0f) break;
+		Check(Saves->SaveGame(), TEXT("F5 saves"));
+		if (URANDSaveGame* Old = Cast<URANDSaveGame>(UGameplayStatics::LoadGameFromSlot(Own, 0)))
+		{
+			Old->Run = FGuid::NewGuid();
+			Old->Balance = 7777777.0f;
+			UGameplayStatics::SaveGameToSlot(Old, Own, 0);
+		}
+		Tap(EKeys::F9);
+		Go();
+		break;
+	case 2:
+		if (LabTime < 1.0f) break;
+		Check(Econ->GetBalance() < 1000000.0f, FString::Printf(TEXT("F9 does not jump into another playthrough (%s)"), *ARANDHUD::Rand(Econ->GetBalance())));
+		Econ->AddFunds(40000.0f, TEXT("Playtest payout"));
+		Go();
+		break;
+	case 3: // a minute of rent must not push the payout out of the ledger, nor a load pay rent twice
+		if (LabTime < 55.0f) break;
+		Saves->SaveGame();
+		MarkValue = Econ->GetBalance();
+		Saves->LoadGame(Own);
+		Check(FMath::Abs(Econ->GetBalance() - MarkValue) < 0.01f, FString::Printf(TEXT("loading does not pay income again (%.2f to %.2f)"), MarkValue, Econ->GetBalance()));
+		Check(Econ->GetTransactionLog().ContainsByPredicate([](const FRANDTransaction& T) { return T.Source == TEXT("Playtest payout"); }), TEXT("the phone still knows about a payout a minute ago"));
+		Go();
+		break;
+	case 4: // rest
+	{
+		ARANDProperty* Home = nullptr;
+		for (TActorIterator<ARANDProperty> It(GetWorld()); It; ++It) Home = *It;
+		if (!Home) { Check(false, TEXT("there is a property")); Go(); break; }
+		Home->bIsOwned = true;
+		Heat->SetHeat(EAgency::SAPS, 60.0f);
+		IInteractable::Execute_OnInteract(Home, Andre);
+		const bool bRefused = Heat->GetRawHeat(EAgency::SAPS) > 59.0f;
+		Heat->SetHeat(EAgency::SAPS, 24.0f);
+		IInteractable::Execute_OnInteract(Home, Andre);
+		const float Once = Heat->GetRawHeat(EAgency::SAPS);
+		Heat->SetHeat(EAgency::SAPS, 24.0f);
+		IInteractable::Execute_OnInteract(Home, Andre);
+		Check(bRefused && Once < 5.0f && Heat->GetRawHeat(EAgency::SAPS) > 23.0f, FString::Printf(TEXT("resting: refused in a chase, works once (24 to %.0f), not twice in an hour"), Once));
+		Home->bIsOwned = false;
+		Heat->ClearAllHeat();
+		Go();
+		break;
+	}
+	case 5: // sprint into the car
+		if (bEntered && MarkValue != -1.0f)
+		{
+			MarkValue = -1.0f;
+			for (TActorIterator<ARANDVehicle> It(GetWorld()); It; ++It) if (It->bOwned) Car = *It;
+			Key(EKeys::LeftShift, true);
+		}
+		if (LabTime < 0.4f) break;
+		if (!Andre->GetVehicle()) { IInteractable::Execute_OnInteract(Car.Get(), Andre); LabTime = 0.4f; }
+		if (LabTime < 1.0f) break;
+		Key(EKeys::LeftShift, false);
+		Go();
+		break;
+	case 6:
+		if (LabTime < 0.4f) break;
+		Car->ExitVehicle();
+		Check(Andre->GetCharacterMovement()->MaxWalkSpeed < 450.0f, FString::Printf(TEXT("he walks, not sprints, after getting out (%.0f)"), Andre->GetCharacterMovement()->MaxWalkSpeed));
+		Go();
+		break;
+	case 7: // quit between the last answer and the ending screen
+		if (LabTime < 1.0f) break;
+		Career->LoadState(Career->GetStage(), ERANDEnding::RichOut);
+		Saves->SaveGame();
+		Career->LoadState(Career->GetStage(), ERANDEnding::None);
+		Go();
+		Saves->LoadGame(Own);
+		break;
+	case 8:
+		Check(HUD->GetMenuWidget()->GetMenu() == ERANDMenu::Ending && Career->bEndingShown, TEXT("an ending he never saw is shown when he loads"));
+		HUD->GetMenuWidget()->Close();
+		Saves->SaveGame();
+		Saves->LoadGame(Own);
+		Check(HUD->GetMenuWidget()->GetMenu() == ERANDMenu::Closed, TEXT("and only once"));
+		Career->LoadState(Career->GetStage(), ERANDEnding::None);
+		UGameplayStatics::ApplyDamage(Andre, 1000.0f, nullptr, nullptr, nullptr);
+		Go();
+		break;
+	case 9: // save and quit while lying in the road
+		if (LabTime < 1.0f) break;
+		Check(Andre->GetHealthComponent()->IsDead() && !Saves->SaveGame(true), TEXT("he is down, and that cannot be saved"));
+		UGameplayStatics::DeleteGameInSlot(Auto, 0);
+		HUD->GetMenuWidget()->Open(ERANDMenu::Pause);
+		HUD->GetMenuWidget()->SaveBeforeLeaving();
+		Check(UGameplayStatics::DoesSaveGameExist(Auto, 0) && !Andre->GetHealthComponent()->IsDead(), TEXT("save and quit gets him up and saves"));
+		HUD->GetMenuWidget()->Close();
+		Go();
+		Step = 11;
+		StepTime = 0.0f;
 		break;
 	default:
 		break;

@@ -1,4 +1,4 @@
-// Copyright Fortitudo Studio. All Rights Reserved.
+﻿// Copyright Fortitudo Studio. All Rights Reserved.
 
 #pragma once
 
@@ -37,6 +37,8 @@ protected:
 
 private:
 	bool bSeeded = false;
+	/** Mission 8, for this attempt: what fighting costs is charged once it is over, so a reload cannot charge it twice. */
+	bool bFoughtDocket = false;
 	FTimerHandle KickTimer;
 	FTimerHandle MessageTimer;
 

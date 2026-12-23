@@ -42,6 +42,9 @@ public:
 	UPROPERTY() TArray<ERANDItem> Inventory;
 	UPROPERTY() FName ActiveMission;
 	UPROPERTY() FDateTime SavedAt;
+	/** Which playthrough this belongs to: F9 never jumps into another one. */
+	UPROPERTY() FGuid Run;
+	UPROPERTY() bool bEndingShown = false;
 	UPROPERTY() int32 Dirt = 0;
 	UPROPERTY() int32 DarkUntilDay = 0;
 	UPROPERTY() int32 DarkUntilHour = 0;

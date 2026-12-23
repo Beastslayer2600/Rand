@@ -13,12 +13,15 @@
 #include "RANDSaveGameManager.h"
 #include "RANDUIStyle.h"
 #include "EconomyComponent.h"
+#include "HealthComponent.h"
 #include "Components/Button.h"
 #include "Components/CanvasPanel.h"
 #include "Components/CanvasPanelSlot.h"
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
 #include "GameFramework/PlayerController.h"
+#include "Misc/App.h"
+#include "PipelineStateCache.h"
 #include "Kismet/GameplayStatics.h"
 #include "Kismet/KismetSystemLibrary.h"
 
@@ -74,10 +77,51 @@ void URANDMenuWidget::AddControls()
 		TEXT("F5 save    F9 load    F6 go dark    F7 file taxes    Esc or P pause"), 11.0f, RANDUI::Dim, false, 0.0f);
 }
 
+bool URANDMenuWidget::bCityReady = false;
+
+bool URANDMenuWidget::HoldUntilReady(void (URANDMenuWidget::*Then)())
+{
+	if (bCityReady || Menu != ERANDMenu::Title || !FApp::CanEverRender()) return false;
+	Pending = Then;
+	ShowStatus();
+	return true;
+}
+
+void URANDMenuWidget::ShowStatus()
+{
+	if (!Status) return;
+	const uint32 Left = PipelineStateCache::NumActivePrecacheRequests();
+	Status->SetText(FText::FromString(bCityReady ? FString(TEXT(" ")) : FString::Printf(TEXT("%s  %u left. Only the first start takes this long."),
+		Pending ? TEXT("Starting as soon as the city is ready.") : TEXT("Getting the city ready."), Left)));
+}
+
+void URANDMenuWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
+{
+	Super::NativeTick(MyGeometry, InDeltaTime);
+	if (bCityReady || (Menu != ERANDMenu::Title && Menu != ERANDMenu::Settings)) return;
+
+	// Requests arrive in waves while the level wakes up, so wait for a quiet moment, but never for ever.
+	Waited += InDeltaTime;
+	Settled = PipelineStateCache::NumActivePrecacheRequests() == 0 ? Settled + InDeltaTime : 0.0f;
+	bCityReady = (Waited > 1.0f && Settled > 0.4f) || Waited > 180.0f;
+	PipelineStateCache::PrecachePSOsBoostToHighestPriority(!bCityReady);
+	ShowStatus();
+	if (!bCityReady) return;
+	UE_LOG(LogTemp, Display, TEXT("RAND: city ready after %.1f s on the title screen"), Waited);
+	if (Pending && Menu == ERANDMenu::Title)
+	{
+		void (URANDMenuWidget::*Go)() = Pending;
+		Pending = nullptr;
+		(this->*Go)();
+	}
+}
+
 void URANDMenuWidget::Open(ERANDMenu InMenu, ERANDEnding Ending)
 {
 	if (!Column) return;
 	Menu = InMenu;
+	Status = nullptr;
+	Pending = nullptr;
 	Column->ClearChildren();
 
 	if (Menu == ERANDMenu::Title)
@@ -95,6 +139,9 @@ void URANDMenuWidget::Open(ERANDMenu InMenu, ERANDEnding Ending)
 		{
 			AddButton(TEXT("Start"))->OnClicked.AddDynamic(this, &URANDMenuWidget::HandleResume);
 		}
+		Status = RANDUI::Text(WidgetTree, TEXT(" "), 11.0f, RANDUI::Gold);
+		Column->AddChildToVerticalBox(Status)->SetPadding(FMargin(0.0f, 0.0f, 0.0f, 8.0f));
+		ShowStatus();
 	}
 	else if (Menu == ERANDMenu::Pause)
 	{
@@ -212,11 +259,14 @@ FReply URANDMenuWidget::NativeOnKeyDown(const FGeometry& InGeometry, const FKeyE
 	return Super::NativeOnKeyDown(InGeometry, InKeyEvent);
 }
 
-void URANDMenuWidget::HandleResume() { Close(); }
+void URANDMenuWidget::HandleResume()
+{
+	if (!HoldUntilReady(&URANDMenuWidget::HandleResume)) Close();
+}
 
 void URANDMenuWidget::HandleFreshStart()
 {
-	if (bConfirmNew) { Close(); return; }
+	if (bConfirmNew) { HandleResume(); return; }
 	bConfirmNew = true;
 	Open(ERANDMenu::Title);
 }
@@ -306,6 +356,7 @@ void URANDMenuWidget::HandleInvert()
 
 void URANDMenuWidget::HandleContinueSave()
 {
+	if (HoldUntilReady(&URANDMenuWidget::HandleContinueSave)) return;
 	Close();
 	if (ARANDGameMode* GM = GetWorld()->GetAuthGameMode<ARANDGameMode>())
 	{
@@ -313,16 +364,25 @@ void URANDMenuWidget::HandleContinueSave()
 	}
 }
 
+void URANDMenuWidget::SaveBeforeLeaving()
+{
+	const ARANDGameMode* GM = GetWorld()->GetAuthGameMode<ARANDGameMode>();
+	if (!GM) return;
+	// Lying in the road cannot be saved. The bill is already paid, so get him up first.
+	ARANDCharacter* Player = ARANDCharacter::Get(this);
+	if (Player && Player->GetHealthComponent()->IsDead()) Player->Respawn();
+	GM->GetSaveManager()->SaveGame(true);
+}
+
 void URANDMenuWidget::HandleNewGame()
 {
-	if (const ARANDGameMode* GM = GetWorld()->GetAuthGameMode<ARANDGameMode>()) GM->GetSaveManager()->SaveGame(true);
+	SaveBeforeLeaving();
 	UGameplayStatics::SetGamePaused(this, false);
 	UGameplayStatics::OpenLevel(this, FName(*UGameplayStatics::GetCurrentLevelName(this)));
 }
 
 void URANDMenuWidget::HandleQuit()
 {
-	const ARANDGameMode* GM = GetWorld()->GetAuthGameMode<ARANDGameMode>();
-	if (GM && Menu != ERANDMenu::Title) GM->GetSaveManager()->SaveGame(true);
+	if (Menu != ERANDMenu::Title) SaveBeforeLeaving();
 	UKismetSystemLibrary::QuitGame(this, GetOwningPlayer(), EQuitPreference::Quit, false);
 }

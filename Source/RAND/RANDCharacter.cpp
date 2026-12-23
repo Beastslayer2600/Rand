@@ -215,6 +215,8 @@ ARANDCharacter* ARANDCharacter::Get(const UObject* WorldContext)
 void ARANDCharacter::SetDriving(ARANDVehicle* Vehicle)
 {
 	DrivenVehicle = Vehicle;
+	if (Vehicle) LastVehicle = Vehicle;
+	GetCharacterMovement()->MaxWalkSpeed = WalkSpeed; // letting go of Shift in the car never reaches him
 	const bool bDriving = Vehicle != nullptr;
 	GetMesh()->SetVisibility(!bDriving, true);
 	SetActorEnableCollision(!bDriving);

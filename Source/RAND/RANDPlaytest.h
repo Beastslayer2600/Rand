@@ -17,6 +17,8 @@
  *   -RANDPlaytest=walls    crash lab: full-width and offset barriers from 8 to 100 km/h
  *   -RANDPlaytest=hits     crash lab: a pole, another car, a pedestrian, then repair
  *   -RANDPlaytest=traffic head on into a coupe and a minibus that are being driven
+ *   -RANDPlaytest=audit    saves, endings, resting and sprinting done in the wrong order
+ *   -RANDPlaytest=soak     five minutes of traffic, with wrecks left in the road
  *   -RANDPlaytest=jobs     play every side job, then check load shedding
  *   -RANDPlaytest=sound    write every sound to Saved/Playtest/sound.wav
  *   -RANDPlaytest=look     two screenshots of the street, for -RANDHour=19 and the like
@@ -51,12 +53,16 @@ private:
 	void Key(const FKey& InKey, bool bDown);
 	void Tap(const FKey& InKey);
 	void Next();
+	void ChooseMode();
 	void Check(bool bOk, const FString& What);
 	void Snap(const FString& Name);
 	void PlayCampaign();
 	void CrashLab();
 	void TrafficLab();
 	void SideJobLab();
+	void AuditLab();
+	void SoakLab();
+	double SoakMark = 0.0;
 	FString LastQuestion;
 	int32 Pick = 0;
 	float AskedAt = 0.0f;

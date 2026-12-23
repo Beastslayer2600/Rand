@@ -190,7 +190,14 @@ void ARANDNPCAIController::UpdateWantedPursuit()
 		}
 		return;
 	}
+	const bool bNew = State != EAIState::Pursue;
 	State = EAIState::Pursue;
+	if (bNew)
+	{
+		// Whatever he was about to wander off to can wait.
+		GetWorld()->GetTimerManager().ClearTimer(IdleTimer);
+		StopMovement();
+	}
 	SetRunning(true);
 	if (bPolice && CanSeePlayer(*NPC, *Player)) Player->GetWantedComponent()->Spotted();
 
@@ -256,6 +263,7 @@ void ARANDNPCAIController::OnMoveCompleted(FAIRequestID RequestID, const FPathFo
 {
 	Super::OnMoveCompleted(RequestID, Result);
 	if (!bUsingCodeLogic) return;
+	if (Result.HasFlag(FPathFollowingResultFlags::NewRequest)) return; // only making way for the next move
 	if (State == EAIState::Pursue) return; // Tick re-issues the chase.
 	EnterIdle();
 }

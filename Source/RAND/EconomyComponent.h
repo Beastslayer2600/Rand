@@ -1,4 +1,4 @@
-// Copyright Fortitudo Studio. All Rights Reserved.
+﻿// Copyright Fortitudo Studio. All Rights Reserved.
 
 #pragma once
 
@@ -81,7 +81,7 @@ public:
 
 	/** Add money. Amount must be positive; logs a credit and fires OnBalanceChanged. */
 	UFUNCTION(BlueprintCallable, Category = "Economy")
-	void AddFunds(float Amount, const FString& Source);
+	void AddFunds(float Amount, const FString& Source, bool bInLedger = true);
 
 	/**
 	 * Spend money. Returns true if the funds were deducted; false (and a no-op)

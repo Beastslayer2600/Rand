@@ -32,6 +32,12 @@ protected:
 	virtual void BeginPlay() override;
 
 private:
+	/** This playthrough; a load carries on with the saved one's. */
+	FGuid Run;
+	/** A save is waiting for the opening beat: until it is in, there is nothing here worth saving. */
+	bool bLoadPending = false;
+	bool IsReady() const;
+
 	void SetupInput();
 	void RestoreCampaign(FName MissionID);
 
