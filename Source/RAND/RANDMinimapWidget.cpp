@@ -3,8 +3,11 @@
 #include "RANDMinimapWidget.h"
 #include "RANDCharacter_NPC.h"
 #include "RANDProperty.h"
+#include "RANDMissionManager.h"
+#include "RANDVehicle.h"
 
 #include "Blueprint/WidgetTree.h"
+#include "Brushes/SlateRoundedBoxBrush.h"
 #include "Components/CanvasPanel.h"
 #include "Components/CanvasPanelSlot.h"
 #include "Components/Image.h"
@@ -19,6 +22,9 @@ namespace
 	const FLinearColor BackdropColor(0.03f, 0.05f, 0.04f, 0.55f);
 	const FLinearColor PlayerColor(0.20f, 0.85f, 0.35f, 1.0f);
 	const FLinearColor NPCColor(0.95f, 0.95f, 0.95f, 1.0f);
+	const FLinearColor PoliceColor(0.20f, 0.45f, 1.0f, 1.0f);
+	const FLinearColor CarColor(0.45f, 0.45f, 0.45f, 1.0f);
+	const FLinearColor ObjectiveColor(1.0f, 0.45f, 0.05f, 1.0f);
 	const FLinearColor PropertyColor(0.95f, 0.78f, 0.15f, 1.0f);
 }
 
@@ -43,7 +49,7 @@ TSharedRef<SWidget> URANDMinimapWidget::RebuildWidget()
 
 		// Translucent backdrop filling the minimap area.
 		Backdrop = WidgetTree->ConstructWidget<UImage>(UImage::StaticClass(), TEXT("MinimapBackdrop"));
-		StyleDot(Backdrop, BackdropColor);
+		Backdrop->SetBrush(FSlateRoundedBoxBrush(BackdropColor, MapDiameter * 0.5f));
 		if (UCanvasPanelSlot* BackSlot = Canvas->AddChildToCanvas(Backdrop))
 		{
 			BackSlot->SetPosition(FVector2D(0.0f, 0.0f));
@@ -113,17 +119,21 @@ void URANDMinimapWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTi
 	int32 Used = 0;
 
 	// Maps a world location to a dot position; returns false if outside the map.
-	auto PlaceDot = [&](const FVector& WorldLoc, const FLinearColor& Color) -> void
+	auto PlaceDot = [&](const FVector& WorldLoc, const FLinearColor& Color, bool bPinToEdge = false) -> void
 	{
 		const FVector Rel = WorldLoc - PlayerLoc;
 		const float FwdComp = Rel.X * Fwd.X + Rel.Y * Fwd.Y;   // forward = up
 		const float RightComp = Rel.X * Right.X + Rel.Y * Right.Y; // right = right
 
-		const float PxRight = RightComp / CMPerPixel;
-		const float PxFwd = FwdComp / CMPerPixel;
-		if (FMath::Sqrt(PxRight * PxRight + PxFwd * PxFwd) > Radius)
+		float PxRight = RightComp / CMPerPixel;
+		float PxFwd = FwdComp / CMPerPixel;
+		const float Reach = FMath::Sqrt(PxRight * PxRight + PxFwd * PxFwd);
+		if (Reach > Radius - HalfDot)
 		{
-			return; // Outside the circular plot.
+			if (!bPinToEdge) return; // Outside the circular plot.
+			const float Shrink = (Radius - HalfDot) / Reach;
+			PxRight *= Shrink;
+			PxFwd *= Shrink;
 		}
 
 		UImage* Dot = AcquireDot(Used++);
@@ -139,7 +149,7 @@ void URANDMinimapWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTi
 
 	for (TActorIterator<ARANDCharacter_NPC> It(World); It; ++It)
 	{
-		PlaceDot(It->GetActorLocation(), NPCColor);
+		PlaceDot(It->GetActorLocation(), It->NPCType == ENPCType::Police ? PoliceColor : NPCColor);
 	}
 	for (TActorIterator<ARANDProperty> It(World); It; ++It)
 	{
@@ -147,6 +157,15 @@ void URANDMinimapWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTi
 		{
 			PlaceDot(It->GetActorLocation(), PropertyColor);
 		}
+	}
+
+	for (TActorIterator<ARANDVehicle> It(World); It; ++It)
+	{
+		if (!It->IsOccupied()) PlaceDot(It->GetActorLocation(), CarColor);
+	}
+	if (const URANDMissionManager* Missions = URANDMissionManager::Get(this))
+	{
+		if (const AActor* Goal = Missions->GetObjectiveTarget()) PlaceDot(Goal->GetActorLocation(), ObjectiveColor, true);
 	}
 
 	// Hide any pool dots not used this frame.

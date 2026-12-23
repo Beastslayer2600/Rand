@@ -31,7 +31,7 @@ void URANDNewsTicker::Broadcast()
 {
 	URANDPhoneWidget* Phone = URANDPhoneWidget::GetPhone(this);
 	if (!Phone) return;
-	ARANDCharacter* Player = Cast<ARANDCharacter>(UGameplayStatics::GetPlayerCharacter(this, 0));
+	ARANDCharacter* Player = ARANDCharacter::Get(this);
 	const EHeatLevel Peak = (Player && Player->GetWantedComponent()) ? Player->GetWantedComponent()->GetPeakHeatLevel() : EHeatLevel::None;
 
 	FString Line;

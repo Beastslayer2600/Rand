@@ -25,6 +25,11 @@
 #include "Components/ProgressBar.h"
 #include "Components/TextBlock.h"
 #include "Kismet/GameplayStatics.h"
+#include "Components/Image.h"
+#include "Blueprint/WidgetLayoutLibrary.h"
+#include "RANDHUD.h"
+#include "RANDPhoneWidget.h"
+#include "RANDUIStyle.h"
 
 namespace { const FLinearColor LabelColor(0.92f, 0.92f, 0.92f); }
 
@@ -47,6 +52,7 @@ UHorizontalBox* URANDHUDWidget::BuildHeatRow(int32 AgencyIdx, const TCHAR* Displ
 	UHorizontalBox* Row = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), *FString::Printf(TEXT("HeatRow_%s"), DisplayName));
 	UTextBlock* NameLabel = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), *FString::Printf(TEXT("HeatName_%s"), DisplayName));
 	NameLabel->SetText(FText::FromString(DisplayName));
+	NameLabel->SetFont(FCoreStyle::GetDefaultFontStyle("Bold", 11));
 	NameLabel->SetColorAndOpacity(FSlateColor(LabelColor));
 	NameLabel->SetMinDesiredWidth(64.0f);
 	if (UHorizontalBoxSlot* NameSlot = Row->AddChildToHorizontalBox(NameLabel))
@@ -55,6 +61,10 @@ UHorizontalBox* URANDHUDWidget::BuildHeatRow(int32 AgencyIdx, const TCHAR* Displ
 		NameSlot->SetPadding(FMargin(0.0f, 0.0f, 6.0f, 0.0f));
 	}
 	UProgressBar* Bar = WidgetTree->ConstructWidget<UProgressBar>(UProgressBar::StaticClass(), *FString::Printf(TEXT("HeatBar_%s"), DisplayName));
+	FProgressBarStyle BarStyle = Bar->GetWidgetStyle();
+	BarStyle.SetBackgroundImage(FSlateRoundedBoxBrush(FLinearColor(0.1f, 0.1f, 0.1f, 0.9f), 3.0f));
+	BarStyle.SetFillImage(FSlateRoundedBoxBrush(FLinearColor::White, 3.0f));
+	Bar->SetWidgetStyle(BarStyle);
 	Bar->SetFillColorAndOpacity(Color);
 	Bar->SetPercent(0.0f);
 	HeatBars[AgencyIdx] = Bar;
@@ -65,6 +75,7 @@ UHorizontalBox* URANDHUDWidget::BuildHeatRow(int32 AgencyIdx, const TCHAR* Displ
 	}
 	UTextBlock* LevelText = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), *FString::Printf(TEXT("HeatLevel_%s"), DisplayName));
 	LevelText->SetText(HeatLevelToText(EHeatLevel::None));
+	LevelText->SetFont(FCoreStyle::GetDefaultFontStyle("Regular", 11));
 	LevelText->SetColorAndOpacity(FSlateColor(LabelColor));
 	LevelText->SetMinDesiredWidth(72.0f);
 	HeatLevelTexts[AgencyIdx] = LevelText;
@@ -82,6 +93,12 @@ TSharedRef<SWidget> URANDHUDWidget::RebuildWidget()
 	{
 		UCanvasPanel* Root = WidgetTree->ConstructWidget<UCanvasPanel>(UCanvasPanel::StaticClass(), TEXT("RootCanvas"));
 		WidgetTree->RootWidget = Root;
+
+		// Backing plates, so the numbers read against a sunlit wall.
+		UBorder* StatsPlate = RANDUI::Panel(WidgetTree, FMargin(0.0f), FLinearColor(0.01f, 0.01f, 0.01f, 0.55f), 8.0f);
+		UCanvasPanelSlot* PlateSlot = Root->AddChildToCanvas(StatsPlate);
+		PlateSlot->SetPosition(FVector2D(24.0f, 28.0f));
+		PlateSlot->SetSize(FVector2D(340.0f, 154.0f));
 
 		const FLinearColor AgencyColors[AgencyCount] = { FLinearColor(0.10f, 0.35f, 0.90f), FLinearColor(0.85f, 0.65f, 0.10f), FLinearColor(0.80f, 0.15f, 0.15f) };
 		const TCHAR* AgencyNames[AgencyCount] = { TEXT("SAPS"), TEXT("Hawks"), TEXT("Rivals") };
@@ -102,12 +119,18 @@ TSharedRef<SWidget> URANDHUDWidget::RebuildWidget()
 
 		StatusText = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("StatusText"));
 		StatusText->SetColorAndOpacity(FSlateColor(FLinearColor(0.95f, 0.85f, 0.35f)));
+		StatusText->SetFont(FCoreStyle::GetDefaultFontStyle("Bold", 15));
+		StatusText->SetShadowOffset(FVector2D(1.0f, 1.0f));
 		UCanvasPanelSlot* StatusSlot = Root->AddChildToCanvas(StatusText);
 		StatusSlot->SetPosition(FVector2D(40.0f, 150.0f));
 		StatusSlot->SetAutoSize(true);
 
 		UOverlay* HealthOverlay = WidgetTree->ConstructWidget<UOverlay>(UOverlay::StaticClass(), TEXT("HealthOverlay"));
 		HealthBar = WidgetTree->ConstructWidget<UProgressBar>(UProgressBar::StaticClass(), TEXT("HealthBar"));
+		FProgressBarStyle HealthStyle = HealthBar->GetWidgetStyle();
+		HealthStyle.SetBackgroundImage(FSlateRoundedBoxBrush(FLinearColor(0.01f, 0.01f, 0.01f, 0.6f), 5.0f));
+		HealthStyle.SetFillImage(FSlateRoundedBoxBrush(FLinearColor::White, 5.0f));
+		HealthBar->SetWidgetStyle(HealthStyle);
 		HealthBar->SetFillColorAndOpacity(FLinearColor(0.15f, 0.75f, 0.20f));
 		HealthBar->SetPercent(1.0f);
 		if (UOverlaySlot* BarSlot = HealthOverlay->AddChildToOverlay(HealthBar))
@@ -116,6 +139,7 @@ TSharedRef<SWidget> URANDHUDWidget::RebuildWidget()
 			BarSlot->SetVerticalAlignment(VAlign_Fill);
 		}
 		HealthText = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("HealthText"));
+		HealthText->SetFont(FCoreStyle::GetDefaultFontStyle("Bold", 11));
 		HealthText->SetColorAndOpacity(FSlateColor(FLinearColor::White));
 		HealthText->SetJustification(ETextJustify::Center);
 		if (UOverlaySlot* TextSlot = HealthOverlay->AddChildToOverlay(HealthText))
@@ -133,6 +157,8 @@ TSharedRef<SWidget> URANDHUDWidget::RebuildWidget()
 		InteractionText->SetColorAndOpacity(FSlateColor(FLinearColor::White));
 		InteractionText->SetJustification(ETextJustify::Center);
 		InteractionText->SetVisibility(ESlateVisibility::Collapsed);
+		InteractionText->SetFont(FCoreStyle::GetDefaultFontStyle("Bold", 17));
+		InteractionText->SetShadowOffset(FVector2D(1.0f, 1.0f));
 		UCanvasPanelSlot* PromptCanvasSlot = Root->AddChildToCanvas(InteractionText);
 		PromptCanvasSlot->SetAnchors(FAnchors(0.5f, 1.0f));
 		PromptCanvasSlot->SetAlignment(FVector2D(0.5f, 1.0f));
@@ -157,14 +183,16 @@ TSharedRef<SWidget> URANDHUDWidget::RebuildWidget()
 
 		MissionBox = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("MissionBox"));
 		MissionBox->SetVisibility(ESlateVisibility::Collapsed);
-		UCanvasPanelSlot* MissionCanvasSlot = Root->AddChildToCanvas(MissionBox);
+		UBorder* MissionPlate = RANDUI::Panel(WidgetTree, FMargin(16.0f, 10.0f), FLinearColor(0.01f, 0.01f, 0.01f, 0.55f), 8.0f);
+		MissionPlate->SetContent(MissionBox);
+		UCanvasPanelSlot* MissionCanvasSlot = Root->AddChildToCanvas(MissionPlate);
 		MissionCanvasSlot->SetAnchors(FAnchors(1.0f, 1.0f));
 		MissionCanvasSlot->SetAlignment(FVector2D(1.0f, 1.0f));
 		MissionCanvasSlot->SetPosition(FVector2D(-40.0f, -40.0f));
 		MissionCanvasSlot->SetAutoSize(true);
 
 		PhoneNotificationText = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("PhoneNotificationText"));
-		PhoneNotificationText->SetText(NSLOCTEXT("RANDHUD", "NewMessage", "New message  (Tab)"));
+		PhoneNotificationText->SetText(NSLOCTEXT("RANDHUD", "NewMessage", "New message  [Tab]"));
 		PhoneNotificationText->SetColorAndOpacity(FSlateColor(FLinearColor(0.30f, 0.85f, 0.45f)));
 		PhoneNotificationText->SetJustification(ETextJustify::Center);
 		PhoneNotificationText->SetVisibility(ESlateVisibility::Collapsed);
@@ -173,6 +201,37 @@ TSharedRef<SWidget> URANDHUDWidget::RebuildWidget()
 		NotifSlot->SetAlignment(FVector2D(0.5f, 0.0f));
 		NotifSlot->SetPosition(FVector2D(0.0f, 20.0f));
 		NotifSlot->SetAutoSize(true);
+
+		MarkerIcon = WidgetTree->ConstructWidget<UImage>(UImage::StaticClass(), TEXT("MarkerIcon"));
+		MarkerIcon->SetBrush(FSlateRoundedBoxBrush(RANDUI::Gold, 2.0f));
+		MarkerIcon->SetRenderTransformAngle(45.0f);
+		UCanvasPanelSlot* MarkerSlot = Root->AddChildToCanvas(MarkerIcon);
+		MarkerSlot->SetAlignment(FVector2D(0.5f, 0.5f));
+		MarkerSlot->SetSize(FVector2D(13.0f, 13.0f));
+		MarkerText = RANDUI::Text(WidgetTree, TEXT(""), 11.0f, RANDUI::Gold, true);
+		UCanvasPanelSlot* MarkerTextSlot = Root->AddChildToCanvas(MarkerText);
+		MarkerTextSlot->SetAlignment(FVector2D(0.5f, 0.0f));
+		MarkerTextSlot->SetAutoSize(true);
+
+		Crosshair = WidgetTree->ConstructWidget<UImage>(UImage::StaticClass(), TEXT("Crosshair"));
+		Crosshair->SetBrush(FSlateRoundedBoxBrush(FLinearColor(1.0f, 1.0f, 1.0f, 0.85f), 3.0f));
+		UCanvasPanelSlot* CrosshairSlot = Root->AddChildToCanvas(Crosshair);
+		CrosshairSlot->SetAnchors(FAnchors(0.5f, 0.5f));
+		CrosshairSlot->SetAlignment(FVector2D(0.5f, 0.5f));
+		CrosshairSlot->SetSize(FVector2D(5.0f, 5.0f));
+		Crosshair->SetVisibility(ESlateVisibility::Collapsed);
+
+		GearText = RANDUI::Text(WidgetTree, TEXT(""), 20.0f, RANDUI::Paper, true);
+		UCanvasPanelSlot* GearSlot = Root->AddChildToCanvas(GearText);
+		GearSlot->SetAnchors(FAnchors(0.0f, 1.0f));
+		GearSlot->SetAlignment(FVector2D(0.0f, 1.0f));
+		GearSlot->SetPosition(FVector2D(40.0f, -74.0f));
+		GearSlot->SetAutoSize(true);
+
+		ToastBox = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("ToastBox"));
+		UCanvasPanelSlot* ToastSlot = Root->AddChildToCanvas(ToastBox);
+		ToastSlot->SetPosition(FVector2D(40.0f, 190.0f));
+		ToastSlot->SetAutoSize(true);
 	}
 	return Super::RebuildWidget();
 }
@@ -186,6 +245,7 @@ void URANDHUDWidget::BindToCharacter(ARANDCharacter* Character)
 	if (UHealthComponent* Health = BoundHealth.Get()) Health->OnHealthChanged.AddDynamic(this, &URANDHUDWidget::HandleHealthChanged);
 	if (UInteractionComponent* Interaction = BoundInteraction.Get()) Interaction->OnTargetChanged.AddDynamic(this, &URANDHUDWidget::HandleTargetChanged);
 	if (UWantedComponent* Wanted = BoundWanted.Get()) Wanted->OnHeatChanged.AddDynamic(this, &URANDHUDWidget::HandleHeatChanged);
+	if (URANDEconomyComponent* Econ = Character->GetEconomyComponent()) Econ->OnBalanceChanged.AddDynamic(this, &URANDHUDWidget::HandleBalanceChanged);
 	BoundTime = URANDTimeComponent::Get(this);
 	if (URANDTimeComponent* Clock = BoundTime.Get()) Clock->OnMinutePassed.AddDynamic(this, &URANDHUDWidget::HandleMinutePassed);
 	BoundMissions = URANDMissionManager::Get(this);
@@ -250,6 +310,78 @@ void URANDHUDWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 {
 	Super::NativeTick(MyGeometry, InDeltaTime);
 	UpdateRadioLine();
+	UpdateObjectiveMarker();
+	UpdateGear();
+
+	while (ToastExpiry.Num() > 0 && ToastExpiry[0] < GetWorld()->GetTimeSeconds())
+	{
+		ToastExpiry.RemoveAt(0);
+		ToastBox->RemoveChildAt(0);
+	}
+}
+
+void URANDHUDWidget::UpdateObjectiveMarker()
+{
+	if (!MarkerIcon || !MarkerText) return;
+	const AActor* Target = BoundMissions.IsValid() ? BoundMissions->GetObjectiveTarget() : nullptr;
+	APlayerController* PC = GetOwningPlayer();
+	const ARANDHUD* HUD = ARANDHUD::Get(this);
+	bool bShow = Target && PC && PC->GetPawn() && !(HUD && HUD->IsInDialogue());
+	FVector2D Screen = FVector2D::ZeroVector;
+	if (bShow)
+	{
+		const FVector Goal = Target->GetActorLocation() + FVector(0.0f, 0.0f, 130.0f);
+		const FVector2D Size = UWidgetLayoutLibrary::GetViewportSize(this) / UWidgetLayoutLibrary::GetViewportScale(this);
+		FVector CamLoc; FRotator CamRot;
+		PC->GetPlayerViewPoint(CamLoc, CamRot);
+		const FVector Local = CamRot.UnrotateVector(Goal - CamLoc);
+		const bool bAhead = Local.X > 10.0f && UWidgetLayoutLibrary::ProjectWorldLocationToWidgetPosition(PC, Goal, Screen, false);
+		if (!bAhead)
+		{
+			// Behind him: pin it to the side he should turn towards.
+			Screen = FVector2D(Local.Y >= 0.0f ? Size.X : 0.0f, Size.Y * 0.5f);
+		}
+		Screen.X = FMath::Clamp(Screen.X, 60.0, Size.X - 60.0);
+		Screen.Y = FMath::Clamp(Screen.Y, 70.0, Size.Y - 170.0);
+		const float Metres = FVector::Dist(PC->GetPawn()->GetActorLocation(), Target->GetActorLocation()) / 100.0f;
+		MarkerText->SetText(FText::FromString(FString::Printf(TEXT("%.0f m"), Metres)));
+		Cast<UCanvasPanelSlot>(MarkerIcon->Slot)->SetPosition(Screen);
+		Cast<UCanvasPanelSlot>(MarkerText->Slot)->SetPosition(Screen + FVector2D(0.0f, 14.0f));
+	}
+	const ESlateVisibility Vis = bShow ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed;
+	MarkerIcon->SetVisibility(Vis);
+	MarkerText->SetVisibility(Vis);
+}
+
+void URANDHUDWidget::UpdateGear()
+{
+	const ARANDCharacter* Player = ARANDCharacter::Get(this);
+	if (!Player || !GearText || !Crosshair) return;
+	const URANDCombatComponent* Combat = Player->GetCombatComponent();
+	const bool bArmedOnFoot = !Player->GetVehicle() && Combat && Combat->IsArmed();
+	FString Line;
+	if (const ARANDVehicle* Car = Player->GetVehicle()) Line = FString::Printf(TEXT("%.0f km/h"), Car->GetSpeedKmh());
+	else if (bArmedOnFoot) Line = Combat->GetMag() > 0 ? FString::Printf(TEXT("%d / %d"), Combat->GetMag(), Combat->GetReserve()) : FString::Printf(TEXT("0 / %d   [R] reload"), Combat->GetReserve());
+	GearText->SetText(FText::FromString(Line));
+	Crosshair->SetVisibility(bArmedOnFoot ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+}
+
+void URANDHUDWidget::AddToast(const FString& Message, const FLinearColor& Color)
+{
+	if (!ToastBox) return;
+	ToastBox->AddChildToVerticalBox(RANDUI::Text(WidgetTree, Message, 13.0f, Color, true));
+	ToastExpiry.Add(GetWorld()->GetTimeSeconds() + 5.0);
+}
+
+void URANDHUDWidget::HandleBalanceChanged(float, float Delta)
+{
+	UpdateStatusLine();
+	if (FMath::Abs(Delta) < 1000.0f) return; // rent trickling in every minute is not news
+	const ARANDCharacter* Player = ARANDCharacter::Get(this);
+	const URANDEconomyComponent* Econ = Player ? Player->GetEconomyComponent() : nullptr;
+	const FString Why = Econ && Econ->GetTransactionLog().Num() > 0 ? Econ->GetTransactionLog().Last().Source : FString();
+	AddToast(FString::Printf(TEXT("%s%s   %s"), Delta > 0.0f ? TEXT("+") : TEXT("-"), *ARANDHUD::Rand(FMath::Abs(Delta)), *Why),
+		Delta > 0.0f ? RANDUI::Good : RANDUI::Bad);
 }
 
 void URANDHUDWidget::UpdateRadioLine()
@@ -305,11 +437,12 @@ void URANDHUDWidget::HandleMinutePassed(int32, int32, int32)
 	UpdateStatusLine();
 }
 
-void URANDHUDWidget::SetPhoneNotification(bool bHasUnread)
+void URANDHUDWidget::SetPhoneNotification(bool bShow, bool bReplyWaiting)
 {
 	if (PhoneNotificationText)
 	{
-		PhoneNotificationText->SetVisibility(bHasUnread ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+		PhoneNotificationText->SetText(bReplyWaiting ? NSLOCTEXT("RANDHUD", "ReplyWaiting", "Reply waiting  [Tab]") : NSLOCTEXT("RANDHUD", "NewMessage", "New message  [Tab]"));
+		PhoneNotificationText->SetVisibility(bShow ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
 	}
 }
 
@@ -321,7 +454,7 @@ void URANDHUDWidget::HandleMissionFailed(FName) { UpdateMissionDisplay(); }
 void URANDHUDWidget::UpdateStatusLine()
 {
 	if (!StatusText) return;
-	ARANDCharacter* Player = Cast<ARANDCharacter>(UGameplayStatics::GetPlayerCharacter(this, 0));
+	ARANDCharacter* Player = ARANDCharacter::Get(this);
 	if (!Player)
 	{
 		StatusText->SetText(FText::GetEmpty());
@@ -341,7 +474,7 @@ void URANDHUDWidget::UpdateStatusLine()
 		}
 	}
 	const bool bArmed = Player->GetCombatComponent() && Player->GetCombatComponent()->IsArmed();
-	StatusText->SetText(FText::FromString(FString::Printf(TEXT("R%.0f   %s   %s"), Cash, *Stage, bArmed ? TEXT("armed") : TEXT("unarmed"))));
+	StatusText->SetText(FText::FromString(FString::Printf(TEXT("%s   %s   %s"), *ARANDHUD::Rand(Cash), *Stage, bArmed ? TEXT("armed") : TEXT("unarmed"))));
 }
 
 void URANDHUDWidget::UpdateMissionDisplay()
@@ -358,6 +491,8 @@ void URANDHUDWidget::UpdateMissionDisplay()
 	MissionBox->SetVisibility(ESlateVisibility::HitTestInvisible);
 	UTextBlock* Title = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass());
 	Title->SetText(Mission.MissionName);
+	Title->SetFont(FCoreStyle::GetDefaultFontStyle("Bold", 17));
+	Title->SetShadowOffset(FVector2D(1.0f, 1.0f));
 	Title->SetColorAndOpacity(FSlateColor(FLinearColor(1.0f, 0.85f, 0.30f)));
 	Title->SetJustification(ETextJustify::Right);
 	MissionBox->AddChildToVerticalBox(Title);
@@ -368,6 +503,8 @@ void URANDHUDWidget::UpdateMissionDisplay()
 		const FString Optional = Objective.bIsOptional ? TEXT("  (optional)") : TEXT("");
 		Line->SetText(FText::FromString(Box + Objective.ObjectiveText.ToString() + Optional));
 		Line->SetColorAndOpacity(FSlateColor(Objective.bIsComplete ? FLinearColor(0.55f, 0.85f, 0.55f) : LabelColor));
+		Line->SetFont(FCoreStyle::GetDefaultFontStyle("Regular", 13));
+		Line->SetShadowOffset(FVector2D(1.0f, 1.0f));
 		Line->SetJustification(ETextJustify::Right);
 		MissionBox->AddChildToVerticalBox(Line);
 	}

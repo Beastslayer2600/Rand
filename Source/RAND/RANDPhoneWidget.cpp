@@ -4,6 +4,7 @@
 #include "RANDHUDWidget.h"
 #include "RANDHUD.h"
 #include "TimeComponent.h"
+#include "RANDUIStyle.h"
 
 #include "Blueprint/WidgetTree.h"
 #include "Components/CanvasPanel.h"
@@ -43,9 +44,7 @@ TSharedRef<SWidget> URANDPhoneWidget::RebuildWidget()
 			UCanvasPanel::StaticClass(), TEXT("PhoneRoot"));
 		WidgetTree->RootWidget = Root;
 
-		UBorder* Frame = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("PhoneFrame"));
-		Frame->SetBrushColor(FLinearColor(0.05f, 0.07f, 0.06f, 0.96f));
-		Frame->SetPadding(FMargin(12.0f));
+		UBorder* Frame = RANDUI::Panel(WidgetTree, FMargin(18.0f, 22.0f), FLinearColor(0.012f, 0.016f, 0.014f, 0.97f), 26.0f);
 
 		UVerticalBox* Column = WidgetTree->ConstructWidget<UVerticalBox>(
 			UVerticalBox::StaticClass(), TEXT("PhoneColumn"));
@@ -74,8 +73,8 @@ TSharedRef<SWidget> URANDPhoneWidget::RebuildWidget()
 		UCanvasPanelSlot* FrameSlot = Root->AddChildToCanvas(Frame);
 		FrameSlot->SetAnchors(FAnchors(1.0f, 0.0f));
 		FrameSlot->SetAlignment(FVector2D(1.0f, 0.0f));
-		FrameSlot->SetPosition(FVector2D(0.0f, 0.0f));
-		FrameSlot->SetSize(FVector2D(380.0f, 720.0f));
+		FrameSlot->SetPosition(FVector2D(-36.0f, 30.0f));
+		FrameSlot->SetSize(FVector2D(390.0f, 650.0f));
 	}
 
 	SetVisibility(bIsOpen ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
@@ -103,19 +102,32 @@ void URANDPhoneWidget::AddMessage(const FString& Sender, const FText& Text,
 	Message.bIsRead = bIsOpen;
 	Message.Options = Options;
 
-	const int32 Index = Messages.Add(Message);
-	if (Options.Num() > 0)
-	{
-		PendingOptionMessage = Index;
-	}
+	Messages.Add(Message);
+	FindNextQuestion();
 
 	RebuildMessageList();
 	RebuildOptions();
 
-	if (!bIsOpen && HUDWidget.IsValid())
-	{
-		HUDWidget->SetPhoneNotification(true);
-	}
+	UpdateNotification();
+}
+
+void URANDPhoneWidget::FindNextQuestion()
+{
+	PendingOptionMessage = Messages.IndexOfByPredicate([](const FRANDMessage& M) { return M.Options.Num() > 0; });
+}
+
+void URANDPhoneWidget::ClearPendingChoices()
+{
+	for (FRANDMessage& Message : Messages) Message.Options.Reset();
+	FindNextQuestion();
+	RebuildOptions();
+	UpdateNotification();
+}
+
+void URANDPhoneWidget::UpdateNotification()
+{
+	// Stays up while someone is waiting for an answer, read or not.
+	if (HUDWidget.IsValid()) HUDWidget->SetPhoneNotification(!bIsOpen && (GetUnreadCount() > 0 || HasPendingChoice()), HasPendingChoice());
 }
 
 int32 URANDPhoneWidget::GetUnreadCount() const
@@ -149,13 +161,14 @@ void URANDPhoneWidget::OpenPhone()
 	MarkAllRead();
 	RebuildMessageList();
 	RebuildOptions();
-	if (HUDWidget.IsValid()) HUDWidget->SetPhoneNotification(false);
+	UpdateNotification();
 }
 
 void URANDPhoneWidget::ClosePhone()
 {
 	bIsOpen = false;
 	SetVisibility(ESlateVisibility::Collapsed);
+	UpdateNotification();
 }
 
 void URANDPhoneWidget::TogglePhone()
@@ -183,20 +196,14 @@ void URANDPhoneWidget::RebuildMessageList()
 	{
 		UVerticalBox* Bubble = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass());
 
-		UTextBlock* SenderLine = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass());
-		SenderLine->SetText(FText::FromString(Message.Sender));
-		SenderLine->SetColorAndOpacity(FSlateColor(FLinearColor(0.30f, 0.85f, 0.45f)));
+		UTextBlock* SenderLine = RANDUI::Text(WidgetTree, Message.Sender, 12.0f, Message.Sender == TEXT("You") ? RANDUI::Gold : FLinearColor(0.30f, 0.75f, 0.42f), true);
 		Bubble->AddChildToVerticalBox(SenderLine);
 
-		UTextBlock* Body = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass());
-		Body->SetText(Message.MessageText);
-		Body->SetColorAndOpacity(FSlateColor(FLinearColor(0.95f, 0.95f, 0.95f)));
+		UTextBlock* Body = RANDUI::Text(WidgetTree, Message.MessageText.ToString(), 13.0f, RANDUI::Paper);
 		Body->SetAutoWrapText(true);
 		Bubble->AddChildToVerticalBox(Body);
 
-		UTextBlock* Stamp = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass());
-		Stamp->SetText(FText::FromString(Message.GameTimestamp));
-		Stamp->SetColorAndOpacity(FSlateColor(FLinearColor(0.55f, 0.55f, 0.55f)));
+		UTextBlock* Stamp = RANDUI::Text(WidgetTree, Message.GameTimestamp, 9.0f, RANDUI::Dim);
 		Bubble->AddChildToVerticalBox(Stamp);
 
 		if (UPanelSlot* BubbleSlot = MessageList->AddChild(Bubble))
@@ -219,10 +226,20 @@ void URANDPhoneWidget::RebuildOptions()
 	if (!bIsOpen || !Messages.IsValidIndex(PendingOptionMessage)) return;
 
 	const TArray<FRANDMessageOption>& Options = Messages[PendingOptionMessage].Options;
+	UTextBlock* Who = RANDUI::Text(WidgetTree, FString::Printf(TEXT("Reply to %s: %s"),
+		*Messages[PendingOptionMessage].Sender, *Messages[PendingOptionMessage].MessageText.ToString()), 11.0f, RANDUI::Dim);
+	Who->SetAutoWrapText(true);
+	OptionBox->AddChildToVerticalBox(Who);
 	for (int32 i = 0; i < Options.Num() && i < 4; ++i)
 	{
 		UButton* Button = WidgetTree->ConstructWidget<UButton>(UButton::StaticClass());
-		UTextBlock* Label = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass());
+		UTextBlock* Label = RANDUI::Text(WidgetTree, TEXT(""), 13.0f, RANDUI::Paper, true);
+		FButtonStyle Style;
+		Style.SetNormal(FSlateRoundedBoxBrush(FLinearColor(0.02f, 0.12f, 0.06f, 1.0f), 10.0f));
+		Style.SetHovered(FSlateRoundedBoxBrush(FLinearColor(0.03f, 0.2f, 0.09f, 1.0f), 10.0f));
+		Style.SetPressed(FSlateRoundedBoxBrush(FLinearColor(0.02f, 0.09f, 0.05f, 1.0f), 10.0f));
+		Style.SetNormalPadding(FMargin(12.0f, 9.0f));
+		Button->SetStyle(Style);
 		Label->SetText(FText::Format(NSLOCTEXT("RANDPhone", "Opt", "{0}. {1}"), FText::AsNumber(i + 1), Options[i].Label));
 		Button->AddChild(Label);
 
@@ -253,7 +270,16 @@ void URANDPhoneWidget::SelectOption(int32 OptionIndex)
 	const TArray<FRANDMessageOption>& Options = Messages[PendingOptionMessage].Options;
 	if (!Options.IsValidIndex(OptionIndex)) return;
 	const FName ActionId = Options[OptionIndex].ActionId;
-	PendingOptionMessage = INDEX_NONE;
+	const FText Reply = Options[OptionIndex].Label;
+	Messages[PendingOptionMessage].Options.Reset();
+	FRANDMessage Mine;
+	Mine.Sender = TEXT("You");
+	Mine.MessageText = Reply;
+	Mine.GameTimestamp = CurrentTimestamp();
+	Mine.bIsRead = true;
+	Messages.Add(Mine);
+	FindNextQuestion();
+	RebuildMessageList();
 	RebuildOptions();
 	OnMessageOptionSelected.Broadcast(ActionId);
 }

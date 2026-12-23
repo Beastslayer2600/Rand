@@ -16,7 +16,8 @@ class RAND_API URANDSaveGame : public USaveGame
 	GENERATED_BODY()
 
 public:
-	static const FString SlotName;
+	/** Playtest runs (-RANDPlaytest) use their own slot, so the bot never touches a real save. */
+	static FString GetSlotName();
 
 	UPROPERTY() float Balance = 0.0f;
 	UPROPERTY() TArray<FRANDTransaction> TransactionLog;
@@ -36,4 +37,5 @@ public:
 	UPROPERTY() float InflationMultiplier = 1.0f;
 	UPROPERTY() bool bSARSInvestigation = false;
 	UPROPERTY() TArray<ERANDItem> Inventory;
+	UPROPERTY() FName ActiveMission;
 };

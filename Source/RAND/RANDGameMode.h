@@ -37,6 +37,7 @@ public:
 	UFUNCTION(BlueprintPure, Category = "SARS") URANDSARSComponent* GetSARSComponent() const { return SARSComponent; }
 	UFUNCTION(BlueprintPure, Category = "Debug") URANDCheatComponent* GetCheatComponent() const { return CheatComponent; }
 	UFUNCTION(BlueprintPure, Category = "Jobs") URANDSideHustleComponent* GetSideHustle() const { return SideHustle; }
+	URANDAct3Director* GetAct3Director() const { return Act3Director; }
 	UFUNCTION(BlueprintPure, Category = "Ambience") URANDAmbientSoundManager* GetAmbientSound() const { return AmbientSound; }
 
 private:

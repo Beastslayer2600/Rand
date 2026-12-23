@@ -38,7 +38,7 @@ void URANDWantedResponseComponent::EndPlay(const EEndPlayReason::Type EndPlayRea
 
 void URANDWantedResponseComponent::BindToPlayer()
 {
-	if (ARANDCharacter* Player = Cast<ARANDCharacter>(UGameplayStatics::GetPlayerCharacter(this, 0)))
+	if (ARANDCharacter* Player = ARANDCharacter::Get(this))
 	{
 		if (UWantedComponent* Wanted = Player->GetWantedComponent())
 		{
@@ -53,13 +53,13 @@ void URANDWantedResponseComponent::BindToPlayer()
 void URANDWantedResponseComponent::Pulse()
 {
 	BindToPlayer();
-	ARANDCharacter* Player = Cast<ARANDCharacter>(UGameplayStatics::GetPlayerCharacter(this, 0));
+	ARANDCharacter* Player = ARANDCharacter::Get(this);
 	if (!Player || !Player->GetWantedComponent())
 	{
 		return;
 	}
 
-	const EHeatLevel Peak = Player->GetWantedComponent()->GetPeakHeatLevel();
+	const EHeatLevel Peak = Player->GetWantedComponent()->GetHeatLevel(EAgency::SAPS);
 	int32 Desired = 0;
 	switch (Peak)
 	{
@@ -85,7 +85,7 @@ void URANDWantedResponseComponent::EnsureUnitCount(int32 Desired)
 		if (IsValid(Extra)) Extra->Destroy();
 	}
 
-	ARANDCharacter* Player = Cast<ARANDCharacter>(UGameplayStatics::GetPlayerCharacter(this, 0));
+	ARANDCharacter* Player = ARANDCharacter::Get(this);
 	if (!Player) return;
 
 	while (ActiveUnits.Num() < Desired)
@@ -103,13 +103,16 @@ ARANDCharacter_NPC* URANDWantedResponseComponent::SpawnUnit(const FVector& Aroun
 	UWorld* World = GetWorld();
 	if (!World) return nullptr;
 
+	// Reachable, but not on top of him.
 	FVector SpawnLoc = Around + FVector(SpawnRadius, 0.0f, 0.0f);
 	if (UNavigationSystemV1* Nav = UNavigationSystemV1::GetCurrent(World))
 	{
-		FNavLocation Result;
-		if (Nav->GetRandomReachablePointInRadius(Around, SpawnRadius, Result))
+		for (int32 Try = 0; Try < 10; ++Try)
 		{
-			SpawnLoc = Result.Location;
+			FNavLocation Result;
+			if (!Nav->GetRandomReachablePointInRadius(Around, SpawnRadius * 1.6f, Result)) break;
+			SpawnLoc = Result.Location + FVector(0.0f, 0.0f, 100.0f);
+			if (FVector::Dist2D(SpawnLoc, Around) > 1200.0f) break;
 		}
 	}
 
@@ -118,13 +121,8 @@ ARANDCharacter_NPC* URANDWantedResponseComponent::SpawnUnit(const FVector& Aroun
 	ARANDCharacter_NPC* Unit = World->SpawnActor<ARANDCharacter_NPC>(ARANDCharacter_NPC::StaticClass(), SpawnLoc, FRotator::ZeroRotator, Params);
 	if (!Unit) return nullptr;
 
-	Unit->NPCName = TEXT("SAPS Constable");
-	Unit->NPCType = ENPCType::Police;
+	Unit->SetIdentity(TEXT("SAPS Constable"), ENPCType::Police, FMath::RandBool());
 	Unit->LanguageGroup = ELanguageGroup::English;
-	if (ARANDNPCAIController* AI = Cast<ARANDNPCAIController>(Unit->GetController()))
-	{
-		AI->NotifyCrimeWitnessed();
-	}
 	return Unit;
 }
 

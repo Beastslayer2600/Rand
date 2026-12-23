@@ -92,7 +92,7 @@ void URANDSideHustleComponent::HandlePhoneOption(FName ActionId)
 void URANDSideHustleComponent::Resolve(FName ActionId)
 {
 	bOfferOpen = false;
-	ARANDCharacter* Player = Cast<ARANDCharacter>(UGameplayStatics::GetPlayerCharacter(this, 0));
+	ARANDCharacter* Player = ARANDCharacter::Get(this);
 	if (!Player) return;
 
 	float Payout = 0.f;

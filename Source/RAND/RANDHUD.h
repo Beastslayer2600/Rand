@@ -4,23 +4,22 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/HUD.h"
+#include "RANDCareerComponent.h"
 #include "RANDHUD.generated.h"
 
-class URANDHUDWidget;
-class URANDPhoneWidget;
-class UInputMappingContext;
 class UInputAction;
+class UInputMappingContext;
+class URANDDialogueComponent;
+class URANDDialogueWidget;
+class URANDHUDWidget;
+class URANDMenuWidget;
+class URANDPhoneWidget;
 
 /**
- * ARANDHUD — creates the UMG HUD widget on BeginPlay, adds it to the viewport,
- * and binds it to the local player's ARANDCharacter so the heat bars, health
- * bar, and interaction prompt track the player's components.
+ * ARANDHUD — owns every screen: the HUD, the phone, conversations and the
+ * title/pause/ending menus, and decides which of them a key press belongs to.
  *
- * Also owns the phone widget (URANDPhoneWidget): created hidden, toggled with
- * Tab and closed with Tab/Escape.
- *
- * The widget classes default to the C++ widgets but can be overridden with
- * designer WBP subclasses.
+ * Tab opens the phone. Esc closes the phone, or pauses if it is already closed.
  */
 UCLASS()
 class RAND_API ARANDHUD : public AHUD
@@ -30,43 +29,53 @@ class RAND_API ARANDHUD : public AHUD
 public:
 	ARANDHUD();
 
-	/** The owned phone widget (may be null before BeginPlay). */
+	static ARANDHUD* Get(const UObject* WorldContext);
+
+	/** R1,234,567 */
+	static FString Rand(float Amount);
+
 	URANDPhoneWidget* GetPhoneWidget() const { return PhoneWidget; }
+	URANDMenuWidget* GetMenuWidget() const { return MenuWidget; }
+
+	void ShowDialogue(URANDDialogueComponent* Dialogue);
+	bool IsInDialogue() const;
+
+	/** E: moves a conversation on. False when there isn't one. */
+	bool AdvanceDialogue();
+
+	/** 1-3: a reply, to whoever is asking (conversation first, then the phone). */
+	void ChooseOption(int32 Index);
+
+	void HandleMenuClosed(bool bWasTitle);
 
 protected:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
-	/** Widget class to instantiate. Defaults to URANDHUDWidget. */
 	UPROPERTY(EditDefaultsOnly, Category = "HUD")
 	TSubclassOf<URANDHUDWidget> HUDWidgetClass;
 
-	/** Phone widget class. Defaults to URANDPhoneWidget. */
 	UPROPERTY(EditDefaultsOnly, Category = "HUD")
 	TSubclassOf<URANDPhoneWidget> PhoneWidgetClass;
 
 private:
-	UPROPERTY()
-	TObjectPtr<URANDHUDWidget> HUDWidget;
+	UPROPERTY() TObjectPtr<URANDHUDWidget> HUDWidget;
+	UPROPERTY() TObjectPtr<URANDPhoneWidget> PhoneWidget;
+	UPROPERTY() TObjectPtr<URANDDialogueWidget> DialogueWidget;
+	UPROPERTY() TObjectPtr<URANDMenuWidget> MenuWidget;
 
-	UPROPERTY()
-	TObjectPtr<URANDPhoneWidget> PhoneWidget;
+	UPROPERTY() TObjectPtr<UInputMappingContext> PhoneMappingContext;
+	UPROPERTY() TObjectPtr<UInputAction> TogglePhoneAction;
+	UPROPERTY() TObjectPtr<UInputAction> BackAction;
 
-	// Phone toggle input (Tab open/close, Escape close).
-	UPROPERTY()
-	TObjectPtr<UInputMappingContext> PhoneMappingContext;
+	FTimerHandle SetupTimer;
+	FTimerHandle EndingTimer;
 
-	UPROPERTY()
-	TObjectPtr<UInputAction> TogglePhoneAction;
-
-	UPROPERTY()
-	TObjectPtr<UInputAction> ClosePhoneAction;
-
-	FTimerHandle InputSetupTimer;
-
-	/** Binds Tab/Escape on the local player (deferred until input exists). */
-	void SetupPhoneInput();
-
+	void SetupInput();
+	void OpenTitle();
 	void TogglePhone();
-	void ClosePhone();
+	void Back();
+
+	UFUNCTION()
+	void HandleCampaignEnded(ERANDEnding Ending);
 };

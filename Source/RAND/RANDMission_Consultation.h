@@ -53,6 +53,9 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Mission")
 	bool IsBribeOffered() const { return bBribeOffered; }
 
+	/** Stand down: a loaded save is already past this mission. */
+	void Retire();
+
 protected:
 	virtual void BeginPlay() override;
 

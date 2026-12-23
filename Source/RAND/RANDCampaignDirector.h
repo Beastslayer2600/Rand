@@ -30,6 +30,12 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Campaign")
 	int32 GetAct1Index() const { return ActIndex; }
 
+	/** Picks the campaign up at a mission from a save. False if it is not one of ours. */
+	bool ResumeMission(FName MissionID);
+
+	/** The opening beat has run (money seeded, phone bound), so a save can be applied over it. */
+	bool IsReady() const { return bSeeded; }
+
 protected:
 	virtual void BeginPlay() override;
 
@@ -61,10 +67,11 @@ private:
 	void StartMission8();
 	void FinishAct2();
 
-	void SpawnTalkObjective(const FString& NPCName, const FText& Line, FName CompleteAs);
+	/** Puts someone to talk to at a named place in the level (or near Andre if it is missing). */
+	void SpawnTalkObjective(const FString& NPCName, const FText& Line, FName Place);
+	void PayForTalk(int32 FinishedAct);
 
 	UFUNCTION() void CompleteActiveTalk();
-	UFUNCTION() void HandleDialogueStarted(const FRANDDialogueLine& Line);
 
 	void Send(const FString& Sender, const FText& Text);
 	void SendChoice(const FString& Sender, const FText& Text,

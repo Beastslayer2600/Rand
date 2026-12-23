@@ -20,6 +20,8 @@ class URANDCareerComponent;
 class URANDReputationComponent;
 class URANDCombatComponent;
 class URANDInventoryComponent;
+class UStaticMeshComponent;
+class ARANDVehicle;
 
 UCLASS()
 class RAND_API ARANDCharacter : public ACharacter
@@ -28,6 +30,16 @@ class RAND_API ARANDCharacter : public ACharacter
 
 public:
 	ARANDCharacter();
+
+	/**
+	 * The player's Andre, whether he is on foot or behind a wheel. Use this instead
+	 * of GetPlayerCharacter, which returns null while a car is possessed.
+	 */
+	static ARANDCharacter* Get(const UObject* WorldContext);
+
+	/** Seats Andre in (or, with null, takes him out of) a car: hides and carries him. */
+	void SetDriving(ARANDVehicle* Vehicle);
+	ARANDVehicle* GetVehicle() const { return DrivenVehicle; }
 
 	UFUNCTION(BlueprintPure, Category = "Wanted")
 	UWantedComponent* GetWantedComponent() const { return WantedComponent; }
@@ -61,6 +73,7 @@ public:
 
 protected:
 	virtual void BeginPlay() override;
+	virtual void Tick(float DeltaSeconds) override;
 	virtual void SetupPlayerInputComponent(UInputComponent* PlayerInputComponent) override;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Camera", meta = (AllowPrivateAccess = "true"))
@@ -86,6 +99,9 @@ protected:
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Input", meta = (AllowPrivateAccess = "true"))
 	TObjectPtr<UInputAction> FireAction;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Input", meta = (AllowPrivateAccess = "true"))
+	TObjectPtr<UInputAction> InteractAction;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Input", meta = (AllowPrivateAccess = "true"))
 	TObjectPtr<UInputAction> GoDarkAction;
@@ -130,6 +146,7 @@ protected:
 	void Look(const FInputActionValue& Value);
 	void StartSprint(const FInputActionValue& Value);
 	void StopSprint(const FInputActionValue& Value);
+	void HandleInteract(const FInputActionValue& Value);
 	void HandleFire(const FInputActionValue& Value);
 	void HandleGoDark(const FInputActionValue& Value);
 	void HandleFileTaxes(const FInputActionValue& Value);
@@ -138,6 +155,15 @@ protected:
 	void HandleDeath();
 
 private:
+	/** Placeholder sidearm in the right hand, shown while armed. */
+	UPROPERTY()
+	TObjectPtr<UStaticMeshComponent> SidearmMesh;
+
+	UPROPERTY()
+	TObjectPtr<ARANDVehicle> DrivenVehicle;
+
+	FTimerHandle ReviveTimer;
+	void Respawn();
 	void ConfigureInputMappings();
 	FVector RespawnLocation = FVector::ZeroVector;
 };

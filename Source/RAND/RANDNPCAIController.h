@@ -22,7 +22,7 @@ public:
 	TObjectPtr<UBehaviorTree> BehaviorTreeAsset;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "AI")
-	float PatrolRadius = 1200.0f;
+	float PatrolRadius = 2500.0f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "AI")
 	float GreetingRadius = 150.0f;
@@ -73,5 +73,9 @@ private:
 	void HandleCrimeReaction();
 	void UpdateWantedPursuit();
 	void AttackPlayer();
+	void SetRunning(bool bRunning);
+
+	float LastAttackTime = -100.0f;
+	float CrimeSeenTime = 0.0f;
 	void ShowLine(const FText& Line);
 };

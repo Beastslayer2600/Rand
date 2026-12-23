@@ -2,6 +2,8 @@
 
 #include "RANDMission_Consultation.h"
 #include "RANDMissionManager.h"
+#include "RANDVehicle.h"
+#include "HealthComponent.h"
 #include "RANDCharacter.h"
 #include "RANDCharacter_NPC.h"
 #include "RANDTenderDesk.h"
@@ -48,13 +50,14 @@ void ARANDMission_Consultation::BeginPlay()
 			Obj.ObjectiveText = Text;
 			Mission.Objectives.Add(Obj);
 		};
-		AddObjective(NSLOCTEXT("RANDMission", "Obj_Drive",   "Drive to the Marshalltown office"));
+		AddObjective(NSLOCTEXT("RANDMission", "Obj_Drive",   "Get to the Marshalltown office"));
 		AddObjective(NSLOCTEXT("RANDMission", "Obj_Thandi",  "Speak to Thandi"));
 		AddObjective(NSLOCTEXT("RANDMission", "Obj_Submit",  "Submit the tender"));
-		AddObjective(NSLOCTEXT("RANDMission", "Obj_Respond", "Respond to Thandi's offer"));
+		AddObjective(NSLOCTEXT("RANDMission", "Obj_Respond", "Answer Thandi on your phone  [Tab]"));
 
 		Missions->RegisterMission(Mission);
 		Missions->StartMission(MissionID);
+		Missions->SetObjectiveTarget(this);
 	}
 
 	UWorld* World = GetWorld();
@@ -79,8 +82,8 @@ void ARANDMission_Consultation::BeginPlay()
 		GetActorTransform().TransformPosition(ThandiSpawnOffset), FRotator::ZeroRotator, Params);
 	if (Thandi)
 	{
-		Thandi->NPCName = TEXT("Thandi");
-		Thandi->NPCType = ENPCType::Official;
+		Thandi->SetIdentity(TEXT("Thandi Mokoena"), ENPCType::Official, true);
+		if (Thandi->GetHealthComponent()) Thandi->GetHealthComponent()->bInvulnerable = true;
 		Thandi->LanguageGroup = ELanguageGroup::Afrikaans;
 		SetupThandiDialogue();
 		if (URANDDialogueComponent* Dialogue = Thandi->GetDialogueComponent())
@@ -99,6 +102,14 @@ void ARANDMission_Consultation::BeginPlay()
 		Desk->bAcceptingSubmission = false;
 		Desk->OnTenderSubmitted.AddDynamic(this, &ARANDMission_Consultation::HandleTenderSubmitted);
 	}
+}
+
+void ARANDMission_Consultation::Retire()
+{
+	bReachedOffice = bTalkedToThandi = bSubmittedTender = bResolved = true;
+	GetWorldTimerManager().ClearTimer(BriefingTimer);
+	if (Thandi) Thandi->Destroy();
+	if (Desk) Desk->bAcceptingSubmission = false;
 }
 
 void ARANDMission_Consultation::SetupThandiDialogue()
@@ -122,11 +133,11 @@ void ARANDMission_Consultation::SetupThandiDialogue()
 	};
 
 	Dialogue->DialogueLines.Empty();
-	Dialogue->DialogueLines.Add(MakeLine(TEXT("Thandi"),
-		NSLOCTEXT("RANDMission", "Thandi_1", "Meneer Venter. Welkom, sit gerus."),
+	Dialogue->DialogueLines.Add(MakeLine(TEXT("Thandi Mokoena"),
+		NSLOCTEXT("RANDMission", "Thandi_1", "Meneer Venter. Welkom, sit gerus. You found the building, so you are already ahead of the other bidders."),
 		NSLOCTEXT("RANDMission", "Thandi_1c", "Thank you."), 1));
-	Dialogue->DialogueLines.Add(MakeLine(TEXT("Thandi"),
-		NSLOCTEXT("RANDMission", "Thandi_2", "Ek het 'n tender wat jou sal interesseer. Vul net die vorm in by die lessenaar."),
+	Dialogue->DialogueLines.Add(MakeLine(TEXT("Thandi Mokoena"),
+		NSLOCTEXT("RANDMission", "Thandi_2", "Ek het 'n tender wat jou sal interesseer. Tshwane roads. The form is on the desk. Fill it in, and keep your phone on."),
 		NSLOCTEXT("RANDMission", "Thandi_2c", "I'll take care of it."), -1));
 }
 
@@ -134,7 +145,9 @@ void ARANDMission_Consultation::HandleOfficeOverlap(UPrimitiveComponent* /*Overl
 	AActor* OtherActor, UPrimitiveComponent* /*OtherComp*/, int32 /*OtherBodyIndex*/,
 	bool /*bFromSweep*/, const FHitResult& /*Sweep*/)
 {
-	if (bReachedOffice || !Cast<ARANDCharacter>(OtherActor))
+	// On foot, or pulling up in a car.
+	const ARANDVehicle* Car = Cast<ARANDVehicle>(OtherActor);
+	if (bReachedOffice || !(Cast<ARANDCharacter>(OtherActor) || (Car && Car->IsOccupied())))
 	{
 		return;
 	}
@@ -143,6 +156,7 @@ void ARANDMission_Consultation::HandleOfficeOverlap(UPrimitiveComponent* /*Overl
 	if (URANDMissionManager* Missions = URANDMissionManager::Get(this))
 	{
 		Missions->CompleteObjective(MissionID, 0);
+		Missions->SetObjectiveTarget(Thandi);
 	}
 }
 
@@ -163,7 +177,9 @@ void ARANDMission_Consultation::HandleThandiDialogueEnded()
 
 	if (URANDMissionManager* Missions = URANDMissionManager::Get(this))
 	{
+		Missions->CompleteObjective(MissionID, 0); // talked his way in without crossing the trigger
 		Missions->CompleteObjective(MissionID, 1);
+		Missions->SetObjectiveTarget(Desk);
 	}
 }
 
@@ -178,6 +194,7 @@ void ARANDMission_Consultation::HandleTenderSubmitted(AActor* /*Interactor*/)
 	if (URANDMissionManager* Missions = URANDMissionManager::Get(this))
 	{
 		Missions->CompleteObjective(MissionID, 2);
+		Missions->SetObjectiveTarget(nullptr); // the rest happens on the phone
 	}
 
 	// Thandi follows up with her offer.
@@ -188,7 +205,7 @@ void ARANDMission_Consultation::SendBriefing()
 {
 	if (URANDPhoneWidget* Phone = URANDPhoneWidget::GetPhone(this))
 	{
-		Phone->ReceiveMessage(TEXT("Sipho"),
+		Phone->ReceiveMessage(TEXT("Sipho Dlamini"),
 			NSLOCTEXT("RANDMission", "Brief_Consultation",
 				"Andre - the Marshalltown tender is ready. Get to the office and see Thandi."));
 	}
@@ -216,7 +233,7 @@ void ARANDMission_Consultation::OfferBribe()
 	Decline.Label = NSLOCTEXT("RANDMission", "Bribe_Decline", "Decline");
 	Decline.ActionId = FName(TEXT("bribe_decline"));
 
-	Phone->ReceiveMessageWithOptions(TEXT("Thandi"),
+	Phone->ReceiveMessageWithOptions(TEXT("Thandi Mokoena"),
 		NSLOCTEXT("RANDMission", "Bribe_Offer",
 			"Push this tender through and there's R85,000 in it for you. We never had this chat."),
 		{ Accept, Decline });
@@ -242,7 +259,7 @@ void ARANDMission_Consultation::AcceptBribe()
 	}
 	bResolved = true;
 
-	if (ARANDCharacter* Player = Cast<ARANDCharacter>(UGameplayStatics::GetPlayerCharacter(this, 0)))
+	if (ARANDCharacter* Player = ARANDCharacter::Get(this))
 	{
 		Player->bAcceptedBribe = true;
 		if (URANDEconomyComponent* Econ = Player->GetEconomyComponent())
@@ -269,7 +286,7 @@ void ARANDMission_Consultation::DeclineBribe()
 	}
 	bResolved = true;
 
-	if (ARANDCharacter* Player = Cast<ARANDCharacter>(UGameplayStatics::GetPlayerCharacter(this, 0)))
+	if (ARANDCharacter* Player = ARANDCharacter::Get(this))
 	{
 		Player->bAcceptedBribe = false;
 	}

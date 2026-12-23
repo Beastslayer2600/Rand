@@ -27,7 +27,7 @@ void URANDWorldSeeder::BeginPlay()
 void URANDWorldSeeder::Seed()
 {
 	UWorld* World = GetWorld();
-	ARANDCharacter* Player = Cast<ARANDCharacter>(UGameplayStatics::GetPlayerCharacter(this, 0));
+	ARANDCharacter* Player = ARANDCharacter::Get(this);
 	if (!World || !Player) return;
 
 	FActorSpawnParameters Params;

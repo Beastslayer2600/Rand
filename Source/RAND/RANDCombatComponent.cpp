@@ -83,6 +83,7 @@ void URANDCombatComponent::NotifyNearbyWitnesses(const FVector& ShotOrigin)
 	if (!World) return;
 	TArray<AActor*> NPCs;
 	UGameplayStatics::GetAllActorsOfClass(World, ARANDCharacter_NPC::StaticClass(), NPCs);
+	int32 Reports = 0;
 	for (AActor* Actor : NPCs)
 	{
 		if (!Actor || FVector::Dist(Actor->GetActorLocation(), ShotOrigin) > WitnessPingRadius) continue;
@@ -92,7 +93,7 @@ void URANDCombatComponent::NotifyNearbyWitnesses(const FVector& ShotOrigin)
 			{
 				AI->NotifyCrimeWitnessed();
 			}
-			NPC->WitnessCrime(8.0f);
+			if (Reports < 2 && NPC->WitnessCrime(4.0f)) ++Reports;
 		}
 	}
 }

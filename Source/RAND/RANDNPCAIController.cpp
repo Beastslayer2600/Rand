@@ -10,6 +10,7 @@
 #include "BehaviorTree/Blackboard/BlackboardKeyType_Vector.h"
 #include "BehaviorTree/Blackboard/BlackboardKeyType_Float.h"
 #include "BehaviorTree/Blackboard/BlackboardKeyType_Bool.h"
+#include "DialogueComponent.h"
 #include "NavigationSystem.h"
 #include "Navigation/PathFollowingComponent.h"
 #include "Kismet/GameplayStatics.h"
@@ -96,7 +97,7 @@ void ARANDNPCAIController::Tick(float DeltaSeconds)
 void ARANDNPCAIController::UpdateProximity()
 {
 	APawn* Self = GetPawn();
-	ACharacter* PlayerChar = UGameplayStatics::GetPlayerCharacter(this, 0);
+	ACharacter* PlayerChar = ARANDCharacter::Get(this);
 	if (!Self || !PlayerChar) return;
 	const float Distance = FVector::Dist(Self->GetActorLocation(), PlayerChar->GetActorLocation());
 	const bool bNearby = Distance <= GreetingRadius;
@@ -122,51 +123,78 @@ void ARANDNPCAIController::UpdateProximity()
 
 void ARANDNPCAIController::HandleCrimeReaction()
 {
+	// Nerves settle after a while, so the next shot frightens people again.
+	if (bReactedToCrime && GetWorld()->GetTimeSeconds() - CrimeSeenTime > 20.0f)
+	{
+		bReactedToCrime = false;
+		if (BlackboardComp) BlackboardComp->SetValueAsBool(Key_CrimeWitnessed, false);
+	}
 	if (bReactedToCrime || !BlackboardComp || !BlackboardComp->GetValueAsBool(Key_CrimeWitnessed)) return;
 	ARANDCharacter_NPC* NPC = Cast<ARANDCharacter_NPC>(GetPawn());
 	if (!NPC) return;
 	bReactedToCrime = true;
+	CrimeSeenTime = GetWorld()->GetTimeSeconds();
 	ShowLine(NPC->GetReactionLine(ESituationType::CrimeWitnessed));
-	if (NPC->NPCType == ENPCType::Police)
-	{
-		NPC->WitnessCrime(25.0f);
-	}
-	else if (NPC->NPCType == ENPCType::Civilian)
+	if (NPC->NPCType == ENPCType::Civilian)
 	{
 		if (UWorld* World = GetWorld()) World->GetTimerManager().ClearTimer(IdleTimer);
 		State = EAIState::Flee;
-		MoveToLocation(HomeLocation, 50.0f);
+		SetRunning(true);
+
+		// Away from Andre, not "home", which may well be where he is standing.
+		FVector Away = HomeLocation;
+		if (const ARANDCharacter* Player = ARANDCharacter::Get(this))
+		{
+			const FVector Dir = (NPC->GetActorLocation() - Player->GetActorLocation()).GetSafeNormal2D();
+			Away = NPC->GetActorLocation() + Dir * 2500.0f;
+		}
+		FNavLocation Spot;
+		UNavigationSystemV1* Nav = UNavigationSystemV1::GetCurrent(GetWorld());
+		if (Nav && Nav->ProjectPointToNavigation(Away, Spot, FVector(1500.0f, 1500.0f, 400.0f))) Away = Spot.Location;
+		MoveToLocation(Away, 100.0f);
 	}
+}
+
+void ARANDNPCAIController::SetRunning(bool bRunning)
+{
+	if (ARANDCharacter_NPC* NPC = Cast<ARANDCharacter_NPC>(GetPawn())) NPC->SetRunning(bRunning);
 }
 
 void ARANDNPCAIController::UpdateWantedPursuit()
 {
 	ARANDCharacter_NPC* NPC = Cast<ARANDCharacter_NPC>(GetPawn());
-	ARANDCharacter* Player = Cast<ARANDCharacter>(UGameplayStatics::GetPlayerCharacter(this, 0));
+	ARANDCharacter* Player = ARANDCharacter::Get(this);
 	if (!NPC || !Player || NPC->NPCType != ENPCType::Police || !Player->GetWantedComponent()) return;
-	const EHeatLevel Peak = Player->GetWantedComponent()->GetPeakHeatLevel();
+	// Uniformed police answer to street heat; Hawks files are not a foot chase.
+	const EHeatLevel Peak = Player->GetWantedComponent()->GetHeatLevel(EAgency::SAPS);
 	if (Peak < EHeatLevel::Wanted)
 	{
 		if (State == EAIState::Pursue) EnterIdle();
 		return;
 	}
 	State = EAIState::Pursue;
+	SetRunning(true);
 	const float Dist = FVector::Dist(NPC->GetActorLocation(), Player->GetActorLocation());
 	if (Dist <= 280.0f && Peak >= EHeatLevel::Manhunt) AttackPlayer();
-	else MoveToActor(Player, 120.0f);
+	else if (GetMoveStatus() != EPathFollowingStatus::Moving) MoveToActor(Player, 120.0f);
 }
 
 void ARANDNPCAIController::AttackPlayer()
 {
 	APawn* Self = GetPawn();
-	ACharacter* Player = UGameplayStatics::GetPlayerCharacter(this, 0);
+	ACharacter* Player = ARANDCharacter::Get(this);
 	if (!Self || !Player) return;
-	UGameplayStatics::ApplyDamage(Player, 8.0f, this, Self, UDamageType::StaticClass());
+	// One blow a second: enough to hurt, slow enough to run from.
+	const float Now = GetWorld()->GetTimeSeconds();
+	if (Now - LastAttackTime < 1.0f) return;
+	LastAttackTime = Now;
+	UGameplayStatics::ApplyDamage(Player, 12.0f, this, Self, UDamageType::StaticClass());
 }
 
 void ARANDNPCAIController::EnterIdle()
 {
 	State = EAIState::Idle;
+	SetRunning(false);
 	UWorld* World = GetWorld();
 	if (!World) return;
 	const float Wait = FMath::FRandRange(IdleMinSeconds, IdleMaxSeconds);
@@ -175,6 +203,13 @@ void ARANDNPCAIController::EnterIdle()
 
 void ARANDNPCAIController::BeginPatrol()
 {
+	// People with something to say stay where the objective marker says they are.
+	const ARANDCharacter_NPC* NPC = Cast<ARANDCharacter_NPC>(GetPawn());
+	if (NPC && NPC->GetDialogueComponent() && NPC->GetDialogueComponent()->HasDialogue())
+	{
+		EnterIdle();
+		return;
+	}
 	State = EAIState::Patrol;
 	GoToPatrolPoint();
 }
@@ -195,7 +230,7 @@ void ARANDNPCAIController::OnMoveCompleted(FAIRequestID RequestID, const FPathFo
 {
 	Super::OnMoveCompleted(RequestID, Result);
 	if (!bUsingCodeLogic) return;
-	if (State == EAIState::Pursue) { UpdateWantedPursuit(); return; }
+	if (State == EAIState::Pursue) return; // Tick re-issues the chase.
 	EnterIdle();
 }
 

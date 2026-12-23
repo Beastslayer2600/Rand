@@ -15,6 +15,7 @@
 #include "RANDSARSComponent.h"
 #include "RANDPhoneWidget.h"
 #include "DialogueComponent.h"
+#include "HealthComponent.h"
 #include "Kismet/GameplayStatics.h"
 #include "Engine/World.h"
 #include "TimerManager.h"
@@ -57,7 +58,7 @@ void URANDCampaignDirector::SeedStartingLife()
 {
 	if (bSeeded) return;
 	bSeeded = true;
-	ARANDCharacter* Player = Cast<ARANDCharacter>(UGameplayStatics::GetPlayerCharacter(this, 0));
+	ARANDCharacter* Player = ARANDCharacter::Get(this);
 	if (!Player) return;
 	if (URANDEconomyComponent* Econ = Player->GetEconomyComponent())
 	{
@@ -88,7 +89,7 @@ void URANDCampaignDirector::EnsureConsultationExists()
 {
 	if (UGameplayStatics::GetActorOfClass(this, ARANDMission_Consultation::StaticClass())) return;
 	UWorld* World = GetWorld();
-	ARANDCharacter* Player = Cast<ARANDCharacter>(UGameplayStatics::GetPlayerCharacter(this, 0));
+	ARANDCharacter* Player = ARANDCharacter::Get(this);
 	if (!World || !Player) return;
 	World->SpawnActor<ARANDMission_Consultation>(Player->GetActorLocation() + FVector(1200,0,0), FRotator::ZeroRotator);
 }
@@ -119,7 +120,11 @@ void URANDCampaignDirector::HandleMissionComplete(FName MissionID)
 
 void URANDCampaignDirector::StartMission2()
 {
-	ARANDCharacter* Player = Cast<ARANDCharacter>(UGameplayStatics::GetPlayerCharacter(this, 0));
+	// Thandi leaves the desk she held for mission 1; the next meeting is a new one.
+	if (ARANDMission_Consultation* First = Cast<ARANDMission_Consultation>(
+		UGameplayStatics::GetActorOfClass(this, ARANDMission_Consultation::StaticClass()))) First->Retire();
+
+	ARANDCharacter* Player = ARANDCharacter::Get(this);
 	const bool bGrey = Player && Player->bAcceptedBribe;
 	FRANDMission M;
 	M.MissionID = Mission2ID;
@@ -136,22 +141,22 @@ void URANDCampaignDirector::StartMission2()
 	{
 		if (Player && Player->GetCareerComponent()) Player->GetCareerComponent()->SetStage(ERANDCareerStage::Player);
 		Send(TEXT("Thandi Mokoena"), FText::FromString(TEXT("The next one is a R12m clinic upgrade. I can write the spec around your boy's plant. Come see me.")));
-		SpawnTalkObjective(TEXT("Thandi Mokoena"), FText::FromString(TEXT("I'll file the spec tonight. Don't text this number from your real SIM.")), Mission2ID);
+		SpawnTalkObjective(TEXT("Thandi Mokoena"), FText::FromString(TEXT("I'll file the spec tonight. Don't text this number from your real SIM.")), TEXT("Place_Office"));
 	}
 	else
 	{
 		Send(TEXT("Sipho Dlamini"), FText::FromString(TEXT("There's another road package in Tshwane. Same 8%. No funny business.")));
-		SpawnTalkObjective(TEXT("Sipho Dlamini"), FText::FromString(TEXT("Sharp. We stay clean, we stay small.")), Mission2ID);
+		SpawnTalkObjective(TEXT("Sipho Dlamini"), FText::FromString(TEXT("Sharp. We stay clean, we stay small.")), TEXT("Place_Office"));
 	}
 }
 
 void URANDCampaignDirector::StartMission3()
 {
 	FRANDMission M; M.MissionID = Mission3ID; M.MissionName = FText::FromString(TEXT("Park Station"));
-	FRANDObjective O; O.ObjectiveText = FText::FromString(TEXT("Talk to the rank marshal")); M.Objectives.Add(O);
+	FRANDObjective O; O.ObjectiveText = FText::FromString(TEXT("Talk to Bra Mike at the taxi rank")); M.Objectives.Add(O);
 	if (URANDMissionManager* Missions = URANDMissionManager::Get(this)) { Missions->RegisterMission(M); Missions->StartMission(Mission3ID); }
 	Send(TEXT("Sipho Dlamini"), FText::FromString(TEXT("If you want things to move between Joburg and Pretoria you talk to the rank. Ask for Bra Mike.")));
-	SpawnTalkObjective(TEXT("Bra Mike"), FText::FromString(TEXT("Taxis move what taxis move. Phone's in your pocket when you're ready.")), Mission3ID);
+	SpawnTalkObjective(TEXT("Bra Mike"), FText::FromString(TEXT("Taxis move what taxis move. Phone's in your pocket when you're ready.")), TEXT("Place_ParkStation"));
 	SendChoice(TEXT("Bra Mike"), FText::FromString(TEXT("R40k and you get a route. Or stay a consultant and walk.")),
 		FText::FromString(TEXT("Pay R40,000 — open the corridor")), TEXT("M3_PayRank"),
 		FText::FromString(TEXT("Walk away")), TEXT("M3_Walk"));
@@ -160,16 +165,16 @@ void URANDCampaignDirector::StartMission3()
 void URANDCampaignDirector::StartMission4()
 {
 	FRANDMission M; M.MissionID = Mission4ID; M.MissionName = FText::FromString(TEXT("The Braai"));
-	FRANDObjective O; O.ObjectiveText = FText::FromString(TEXT("Go to Sipho's braai")); M.Objectives.Add(O);
+	FRANDObjective O; O.ObjectiveText = FText::FromString(TEXT("Find Sipho at the braai")); M.Objectives.Add(O);
 	if (URANDMissionManager* Missions = URANDMissionManager::Get(this)) { Missions->RegisterMission(M); Missions->StartMission(Mission4ID); }
 	Send(TEXT("Sipho Dlamini"), FText::FromString(TEXT("Sunday. My place. We don't talk tenders at the fire — we talk who we trust.")));
-	SpawnTalkObjective(TEXT("Sipho Dlamini"), FText::FromString(TEXT("Lekker. Now they know your face.")), Mission4ID);
+	SpawnTalkObjective(TEXT("Sipho Dlamini"), FText::FromString(TEXT("Lekker. Now they know your face.")), TEXT("Place_Braai"));
 }
 
 void URANDCampaignDirector::StartMission5()
 {
 	FRANDMission M; M.MissionID = Mission5ID; M.MissionName = FText::FromString(TEXT("Hawks at the Door"));
-	FRANDObjective O; O.ObjectiveText = FText::FromString(TEXT("Answer Advocate Naidoo")); M.Objectives.Add(O);
+	FRANDObjective O; O.ObjectiveText = FText::FromString(TEXT("Answer Advocate Naidoo on your phone  [Tab]")); M.Objectives.Add(O);
 	if (URANDMissionManager* Missions = URANDMissionManager::Get(this)) { Missions->RegisterMission(M); Missions->StartMission(Mission5ID); }
 	SendChoice(TEXT("Advocate Naidoo"), FText::FromString(TEXT("DPCI opened a file. I can stall the NPA for R120k. Or you disappear for a week.")),
 		FText::FromString(TEXT("Pay R120,000 — stall the NPA")), TEXT("M5_Lawyer"),
@@ -178,7 +183,7 @@ void URANDCampaignDirector::StartMission5()
 
 void URANDCampaignDirector::FinishAct1()
 {
-	ARANDCharacter* Player = Cast<ARANDCharacter>(UGameplayStatics::GetPlayerCharacter(this, 0));
+	ARANDCharacter* Player = ARANDCharacter::Get(this);
 	if (!Player || !Player->GetCareerComponent()) return;
 	URANDCareerComponent* Career = Player->GetCareerComponent();
 	const bool bGrey = Player->bAcceptedBribe;
@@ -212,7 +217,7 @@ void URANDCampaignDirector::FinishAct1()
 void URANDCampaignDirector::StartMission6()
 {
 	FRANDMission M; M.MissionID = Mission6ID; M.MissionName = FText::FromString(TEXT("City Deep"));
-	FRANDObjective O; O.ObjectiveText = FText::FromString(TEXT("Decide on the warehouse")); M.Objectives.Add(O);
+	FRANDObjective O; O.ObjectiveText = FText::FromString(TEXT("Decide on the warehouse on your phone  [Tab]")); M.Objectives.Add(O);
 	if (URANDMissionManager* Missions = URANDMissionManager::Get(this)) { Missions->RegisterMission(M); Missions->StartMission(Mission6ID); }
 	SendChoice(TEXT("Bra Mike"), FText::FromString(TEXT("There's a unit in City Deep. R200k. You own the boxes that leave Pretoria. Or stay a passenger.")),
 		FText::FromString(TEXT("Buy the warehouse — R200,000")), TEXT("M6_Buy"),
@@ -225,13 +230,13 @@ void URANDCampaignDirector::StartMission7()
 	FRANDObjective O; O.ObjectiveText = FText::FromString(TEXT("Talk to Thandi about the fleet tender")); M.Objectives.Add(O);
 	if (URANDMissionManager* Missions = URANDMissionManager::Get(this)) { Missions->RegisterMission(M); Missions->StartMission(Mission7ID); }
 	Send(TEXT("Thandi Mokoena"), FText::FromString(TEXT("Tshwane is replacing eighty bakkies. I can write the engine spec around one supplier. Come.")));
-	SpawnTalkObjective(TEXT("Thandi Mokoena"), FText::FromString(TEXT("The fleet is yours if the paper looks boring. Boring is expensive." )), Mission7ID);
+	SpawnTalkObjective(TEXT("Thandi Mokoena"), FText::FromString(TEXT("The fleet is yours if the paper looks boring. Boring is expensive.")), TEXT("Place_Office"));
 }
 
 void URANDCampaignDirector::StartMission8()
 {
 	FRANDMission M; M.MissionID = Mission8ID; M.MissionName = FText::FromString(TEXT("The Docket"));
-	FRANDObjective O; O.ObjectiveText = FText::FromString(TEXT("Answer the NPA")); M.Objectives.Add(O);
+	FRANDObjective O; O.ObjectiveText = FText::FromString(TEXT("Answer the NPA on your phone  [Tab]")); M.Objectives.Add(O);
 	if (URANDMissionManager* Missions = URANDMissionManager::Get(this)) { Missions->RegisterMission(M); Missions->StartMission(Mission8ID); }
 	SendChoice(TEXT("Advocate Naidoo"), FText::FromString(TEXT("Pretoria wants a preservation order. R250k buys time. Or you fight it in the papers and on the street.")),
 		FText::FromString(TEXT("Pay R250,000 — bury the docket")), TEXT("M8_Pay"),
@@ -240,7 +245,7 @@ void URANDCampaignDirector::StartMission8()
 
 void URANDCampaignDirector::FinishAct2()
 {
-	ARANDCharacter* Player = Cast<ARANDCharacter>(UGameplayStatics::GetPlayerCharacter(this, 0));
+	ARANDCharacter* Player = ARANDCharacter::Get(this);
 	if (!Player || !Player->GetCareerComponent()) return;
 	const float Cash = Player->GetEconomyComponent() ? Player->GetEconomyComponent()->GetBalance() : 0.f;
 	const bool bOwnsYard = Player->GetInventoryComponent() && Player->GetInventoryComponent()->HasItem(ERANDItem::WarehouseKey);
@@ -262,76 +267,106 @@ void URANDCampaignDirector::FinishAct2()
 		Ending = ERANDEnding::Legitimate;
 		Send(TEXT("Sipho Dlamini"), FText::FromString(TEXT("Still standing. Still small enough to leave. That's not nothing.")));
 	}
-	Player->GetCareerComponent()->ResolveEnding(Ending);
+	// Only being Burned ends the story here; otherwise act 3 decides it.
+	if (Ending == ERANDEnding::Destroyed) Player->GetCareerComponent()->ResolveEnding(Ending);
 }
 
-void URANDCampaignDirector::SpawnTalkObjective(const FString& NPCName, const FText& Line, FName)
+void URANDCampaignDirector::SpawnTalkObjective(const FString& NPCName, const FText& Line, FName Place)
 {
 	UWorld* World = GetWorld();
-	ARANDCharacter* Player = Cast<ARANDCharacter>(UGameplayStatics::GetPlayerCharacter(this, 0));
+	ARANDCharacter* Player = ARANDCharacter::Get(this);
 	if (!World || !Player) return;
-	if (IsValid(ActiveNPC)) { ActiveNPC->Destroy(); ActiveNPC = nullptr; }
-	const FVector Loc = Player->GetActorLocation() + Player->GetActorForwardVector() * 450.f;
+	if (IsValid(ActiveNPC))
+	{
+		// Done talking: they linger a moment, then go about their day.
+		if (URANDDialogueComponent* Old = ActiveNPC->GetDialogueComponent()) Old->DialogueLines.Reset();
+		ActiveNPC->SetLifeSpan(8.0f);
+		ActiveNPC = nullptr;
+	}
+
+	FTransform Where(FRotator::ZeroRotator, Player->GetActorLocation() + Player->GetActorForwardVector() * 450.0f);
+	if (const AActor* Spot = URANDMissionManager::FindPlace(this, Place)) Where = FTransform(Spot->GetActorRotation(), Spot->GetActorLocation());
+
 	FActorSpawnParameters Params;
 	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn;
-	ActiveNPC = World->SpawnActor<ARANDCharacter_NPC>(ARANDCharacter_NPC::StaticClass(), Loc, FRotator::ZeroRotator, Params);
+	ActiveNPC = World->SpawnActor<ARANDCharacter_NPC>(ARANDCharacter_NPC::StaticClass(), Where, Params);
 	if (!ActiveNPC) return;
-	ActiveNPC->NPCName = NPCName;
-	ActiveNPC->NPCType = ENPCType::Contact;
+	ActiveNPC->SetIdentity(NPCName, ENPCType::Contact, NPCName.StartsWith(TEXT("Thandi")));
+	if (ActiveNPC->GetHealthComponent()) ActiveNPC->GetHealthComponent()->bInvulnerable = true;
 	if (URANDDialogueComponent* Dialogue = ActiveNPC->GetDialogueComponent())
 	{
 		FRANDDialogueLine L; L.Speaker = NPCName; L.Line = Line;
 		Dialogue->DialogueLines.Reset(); Dialogue->DialogueLines.Add(L);
-		Dialogue->OnDialogueStarted.AddDynamic(this, &URANDCampaignDirector::HandleDialogueStarted);
 		Dialogue->OnDialogueEnded.AddDynamic(this, &URANDCampaignDirector::CompleteActiveTalk);
 	}
-}
-
-void URANDCampaignDirector::HandleDialogueStarted(const FRANDDialogueLine&)
-{
-	if (UWorld* World = GetWorld())
-	{
-		World->GetTimerManager().SetTimer(MessageTimer, FTimerDelegate::CreateLambda([this]()
-		{
-			if (IsValid(ActiveNPC) && ActiveNPC->GetDialogueComponent())
-			{
-				ActiveNPC->GetDialogueComponent()->EndDialogue();
-			}
-		}), 4.0f, false);
-	}
+	if (URANDMissionManager* Missions = URANDMissionManager::Get(this)) Missions->SetObjectiveTarget(ActiveNPC);
 }
 
 void URANDCampaignDirector::CompleteActiveTalk()
 {
+	// Pay first: completing the objective immediately starts the next mission,
+	// which moves ActIndex on.
+	PayForTalk(ActIndex);
 	if (URANDMissionManager* Missions = URANDMissionManager::Get(this))
 	{
 		const FName Active = Missions->GetActiveMissionID();
 		if (Active != NAME_None) Missions->CompleteObjective(Active, 0);
 	}
-	ARANDCharacter* Player = Cast<ARANDCharacter>(UGameplayStatics::GetPlayerCharacter(this, 0));
+}
+
+void URANDCampaignDirector::PayForTalk(int32 FinishedAct)
+{
+	ARANDCharacter* Player = ARANDCharacter::Get(this);
 	if (!Player) return;
 	if (URANDReputationComponent* Rep = Player->GetReputationComponent())
 	{
-		Rep->AddStanding(ERANDContact::Sipho, ActIndex == 4 ? 28.f : 8.f);
+		Rep->AddStanding(ERANDContact::Sipho, FinishedAct == 4 ? 28.f : 8.f);
 	}
-	if (ActIndex == 2 && Player->GetEconomyComponent())
+	URANDEconomyComponent* Econ = Player->GetEconomyComponent();
+	URANDSARSComponent* SARS = URANDSARSComponent::Get(this);
+	auto Pay = [&](float Amount, const TCHAR* Source)
 	{
-		float Payout = Player->bAcceptedBribe ? 180000.f : 33600.f;
-		if (URANDSARSComponent* SARS = URANDSARSComponent::Get(this)) Payout = SARS->Adjust(Payout);
-		Player->GetEconomyComponent()->AddFunds(Payout, Player->bAcceptedBribe ? TEXT("Tender: Tshwane clinic upgrade") : TEXT("Facilitation fee: Tshwane roads"));
+		if (Econ) Econ->AddFunds(SARS ? SARS->Adjust(Amount) : Amount, Source);
+	};
+	if (FinishedAct == 2)
+	{
+		if (Player->bAcceptedBribe) Pay(180000.f, TEXT("Tender: Tshwane clinic upgrade"));
+		else Pay(33600.f, TEXT("Facilitation fee: Tshwane roads"));
 	}
-	if (ActIndex == 7 && Player->GetEconomyComponent())
+	else if (FinishedAct == 7)
 	{
-		float Payout = Player->bAcceptedBribe ? 320000.f : 64000.f;
-		if (URANDSARSComponent* SARS = URANDSARSComponent::Get(this)) Payout = SARS->Adjust(Payout);
-		Player->GetEconomyComponent()->AddFunds(Payout, TEXT("Municipal fleet facilitation"));
+		Pay(Player->bAcceptedBribe ? 320000.f : 64000.f, TEXT("Municipal fleet facilitation"));
 		if (Player->GetWantedComponent() && Player->bAcceptedBribe) Player->GetWantedComponent()->AddHeat(EAgency::Hawks, 14.f);
 	}
 }
 
+bool URANDCampaignDirector::ResumeMission(FName MissionID)
+{
+	const TPair<FName, int32> Order[] = {
+		{ Mission2ID, 2 }, { Mission3ID, 3 }, { Mission4ID, 4 }, { Mission5ID, 5 },
+		{ Mission6ID, 6 }, { Mission7ID, 7 }, { Mission8ID, 8 } };
+	for (const TPair<FName, int32>& Step : Order)
+	{
+		if (Step.Key != MissionID) continue;
+		ActIndex = Step.Value;
+		switch (Step.Value)
+		{
+		case 2: StartMission2(); break;
+		case 3: StartMission3(); break;
+		case 4: StartMission4(); break;
+		case 5: StartMission5(); break;
+		case 6: StartMission6(); break;
+		case 7: StartMission7(); break;
+		default: StartMission8(); break;
+		}
+		return true;
+	}
+	return false;
+}
+
 void URANDCampaignDirector::HandlePhoneOption(FName ActionId)
 {
-	ARANDCharacter* Player = Cast<ARANDCharacter>(UGameplayStatics::GetPlayerCharacter(this, 0));
+	ARANDCharacter* Player = ARANDCharacter::Get(this);
 	if (!Player) return;
 	if (ActionId == TEXT("M3_PayRank"))
 	{

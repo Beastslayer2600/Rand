@@ -16,8 +16,8 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnInteractionTargetChanged, AActor*
  * closest one that passes CanInteract becomes the active target and drives the
  * HUD prompt. E-key calls OnInteract on that target.
  *
- * The component owns the E key binding by adding IA_Interact to the character's
- * mapping context in BeginPlay, keeping the character class tidy.
+ * ARANDCharacter owns the E key and calls TryInteract, so the binding is rebuilt
+ * every time Andre is re-possessed (for example after getting out of a car).
  */
 UCLASS(ClassGroup = "RAND", meta = (BlueprintSpawnableComponent))
 class RAND_API UInteractionComponent : public UActorComponent
@@ -48,6 +48,10 @@ protected:
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType,
 		FActorComponentTickFunction* ThisTickFunction) override;
 
+public:
+	/** Performs the interaction with the current target (E, bound by the character). */
+	void TryInteract();
+
 private:
 	/** Sphere used to gather overlapping interactable actors each tick. */
 	UPROPERTY()
@@ -56,9 +60,6 @@ private:
 	/** The actor currently selected as the best interact candidate. */
 	UPROPERTY()
 	TWeakObjectPtr<AActor> CurrentTarget;
-
-	/** Performs the interaction with the current target. Bound to E key. */
-	void TryInteract();
 
 	/** Scans overlapping actors and returns the nearest valid IInteractable. */
 	AActor* FindBestTarget() const;

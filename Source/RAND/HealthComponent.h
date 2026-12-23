@@ -20,6 +20,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Health")
 	float MaxHealth = 100.0f;
 
+	/** Story characters: the campaign needs them alive. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Health")
+	bool bInvulnerable = false;
+
 	UFUNCTION(BlueprintPure, Category = "Health")
 	float GetHealth() const { return CurrentHealth; }
 

@@ -18,6 +18,9 @@ public:
 	static const FName Mission10ID;
 	static const FName Mission11ID;
 
+	/** Picks act 3 up at a mission from a save. */
+	bool ResumeMission(FName MissionID);
+
 protected:
 	virtual void BeginPlay() override;
 

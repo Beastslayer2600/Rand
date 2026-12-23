@@ -27,7 +27,7 @@ void URANDWorldBootstrap::BeginPlay()
 void URANDWorldBootstrap::SeedWorld()
 {
 	UWorld* World = GetWorld();
-	ARANDCharacter* Player = Cast<ARANDCharacter>(UGameplayStatics::GetPlayerCharacter(this, 0));
+	ARANDCharacter* Player = ARANDCharacter::Get(this);
 	if (!World || !Player) return;
 
 	const FVector Origin = Player->GetActorLocation();

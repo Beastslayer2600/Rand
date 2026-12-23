@@ -11,6 +11,12 @@
 #include "Engine/SkeletalMesh.h"
 #include "UObject/ConstructorHelpers.h"
 #include "Kismet/GameplayStatics.h"
+#include "Animation/AnimInstance.h"
+#include "Animation/AnimSequence.h"
+#include "Components/CapsuleComponent.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "RANDHUD.h"
 
 #if WITH_EDITOR
 #include "DrawDebugHelpers.h"
@@ -33,11 +39,26 @@ ARANDCharacter_NPC::ARANDCharacter_NPC()
 	GetMesh()->SetRelativeLocation(FVector(0.0f, 0.0f, -90.0f));
 	GetMesh()->SetRelativeRotation(FRotator(0.0f, -90.0f, 0.0f));
 	static ConstructorHelpers::FObjectFinder<USkeletalMesh> PlaceholderMesh(
-		TEXT("/MoverExamples/Characters/Mannequins/Meshes/SKM_Manny_Simple.SKM_Manny_Simple"));
-	if (PlaceholderMesh.Succeeded())
-	{
-		GetMesh()->SetSkeletalMeshAsset(PlaceholderMesh.Object);
-	}
+		TEXT("/Game/Characters/Mannequins/Meshes/SKM_Manny_Simple.SKM_Manny_Simple"));
+	static ConstructorHelpers::FObjectFinder<USkeletalMesh> SecondMesh(
+		TEXT("/Game/Characters/Mannequins/Meshes/SKM_Quinn_Simple.SKM_Quinn_Simple"));
+	static ConstructorHelpers::FClassFinder<UAnimInstance> Locomotion(
+		TEXT("/Game/Characters/Mannequins/Anims/Unarmed/ABP_Unarmed"));
+	MannyMesh = PlaceholderMesh.Object;
+	QuinnMesh = SecondMesh.Object;
+	if (MannyMesh) GetMesh()->SetSkeletalMeshAsset(MannyMesh);
+	if (Locomotion.Succeeded()) GetMesh()->SetAnimInstanceClass(Locomotion.Class);
+	GetMesh()->bEnableUpdateRateOptimizations = true;
+
+	bUseControllerRotationYaw = false;
+	UCharacterMovementComponent* Movement = GetCharacterMovement();
+	Movement->bOrientRotationToMovement = true;
+	Movement->RotationRate = FRotator(0.0f, 420.0f, 0.0f);
+	Movement->MaxWalkSpeed = 165.0f;
+	Movement->bUseRVOAvoidance = true;
+	Movement->AvoidanceConsiderationRadius = 160.0f;
+	// The walk blend reads acceleration, which path following only supplies when asked.
+	Movement->GetNavMovementProperties()->bUseAccelerationForPaths = true;
 }
 
 void ARANDCharacter_NPC::BeginPlay()
@@ -47,17 +68,72 @@ void ARANDCharacter_NPC::BeginPlay()
 	{
 		HealthComponent->OnDeath.AddDynamic(this, &ARANDCharacter_NPC::HandleDeath);
 	}
+	ApplyLook();
+}
+
+void ARANDCharacter_NPC::SetIdentity(const FString& InName, ENPCType InType, bool bFeminine)
+{
+	NPCName = InName;
+	NPCType = InType;
+	if (USkeletalMesh* Body = bFeminine ? QuinnMesh : MannyMesh) GetMesh()->SetSkeletalMeshAsset(Body);
+	ApplyLook();
+}
+
+void ARANDCharacter_NPC::SetRunning(bool bRunning)
+{
+	GetCharacterMovement()->MaxWalkSpeed = bRunning ? 520.0f : 165.0f;
+}
+
+void ARANDCharacter_NPC::ApplyLook()
+{
+	// Material 0 is head and legs, material 1 the torso.
+	static const FLinearColor Skins[] = {
+		{ 0.10f, 0.055f, 0.035f }, { 0.16f, 0.09f, 0.055f }, { 0.24f, 0.14f, 0.09f }, { 0.36f, 0.25f, 0.19f } };
+	static const FLinearColor Shirts[] = {
+		{ 0.45f, 0.08f, 0.06f }, { 0.55f, 0.36f, 0.05f }, { 0.07f, 0.22f, 0.12f }, { 0.35f, 0.35f, 0.33f },
+		{ 0.08f, 0.16f, 0.32f }, { 0.30f, 0.10f, 0.26f }, { 0.50f, 0.22f, 0.08f } };
+	FLinearColor Skin = Skins[FMath::RandRange(0, UE_ARRAY_COUNT(Skins) - 1)];
+	FLinearColor Shirt = Shirts[FMath::RandRange(0, UE_ARRAY_COUNT(Shirts) - 1)];
+	switch (NPCType)
+	{
+	case ENPCType::Police:   Shirt = FLinearColor(0.01f, 0.05f, 0.30f); break;
+	case ENPCType::Criminal: Shirt = FLinearColor(0.015f, 0.015f, 0.015f); break;
+	case ENPCType::Official: Shirt = FLinearColor(0.62f, 0.60f, 0.55f); break;
+	default: break;
+	}
+	for (int32 i = 0; i < GetMesh()->GetNumMaterials(); ++i)
+	{
+		GetMesh()->SetMaterial(i, nullptr); // drop the previous body's instance
+		if (UMaterialInstanceDynamic* Look = GetMesh()->CreateAndSetMaterialInstanceDynamic(i))
+		{
+			Look->SetVectorParameterValue(TEXT("Paint Tint"), i == 0 ? Skin : Shirt);
+			Look->SetVectorParameterValue(TEXT("LogoTint"), i == 0 ? Skin : Shirt);
+			Look->SetScalarParameterValue(TEXT("MetalPaintMetallic"), 0.0f);
+			Look->SetScalarParameterValue(TEXT("MetalPaintRoughness"), 0.8f);
+			Look->SetScalarParameterValue(TEXT("EmissivePower"), 0.0f);
+		}
+	}
 }
 
 void ARANDCharacter_NPC::HandleDeath()
 {
-	SetLifeSpan(1.5f);
+	if (AController* Brain = GetController()) Brain->UnPossess();
+	GetCharacterMovement()->DisableMovement();
+	GetCapsuleComponent()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	if (UAnimSequence* Fall = LoadObject<UAnimSequence>(nullptr, TEXT("/Game/Characters/Mannequins/Anims/Death/MM_Death_Front_01.MM_Death_Front_01")))
+	{
+		GetMesh()->PlayAnimation(Fall, false);
+	}
+	SetLifeSpan(12.0f);
 }
 
 #if WITH_EDITOR
 void ARANDCharacter_NPC::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+	// Only people close by, or the labels bury the street.
+	const ARANDCharacter* Player = ARANDCharacter::Get(this);
+	if (!Player || FVector::Dist(Player->GetActorLocation(), GetActorLocation()) > 700.0f) return;
 	const FString DisplayName = NPCName.IsEmpty() ? FString(TEXT("(unnamed)")) : NPCName;
 	const FString LangName = StaticEnum<ELanguageGroup>()
 		->GetDisplayNameTextByValue(static_cast<int64>(LanguageGroup)).ToString();
@@ -69,20 +145,25 @@ void ARANDCharacter_NPC::Tick(float DeltaSeconds)
 
 FText ARANDCharacter_NPC::GetInteractionPrompt_Implementation() const
 {
-	return FText::Format(NSLOCTEXT("RANDNPC", "TalkTo", "Talk to {0}"), FText::FromString(NPCName));
+	return FText::Format(NSLOCTEXT("RANDNPC", "TalkTo", "[E]  Talk to {0}"), FText::FromString(NPCName));
 }
 
-void ARANDCharacter_NPC::OnInteract_Implementation(AActor* /*Interactor*/)
+void ARANDCharacter_NPC::OnInteract_Implementation(AActor* Interactor)
 {
-	if (DialogueComponent)
+	if (!DialogueComponent) return;
+	if (Interactor)
 	{
-		DialogueComponent->StartDialogue();
+		const FVector To = Interactor->GetActorLocation() - GetActorLocation();
+		SetActorRotation(FRotator(0.0f, To.Rotation().Yaw, 0.0f));
 	}
+	DialogueComponent->StartDialogue();
+	if (ARANDHUD* HUD = ARANDHUD::Get(this)) HUD->ShowDialogue(DialogueComponent);
 }
 
 bool ARANDCharacter_NPC::CanInteract_Implementation(const AActor* /*Interactor*/) const
 {
-	return DialogueComponent && DialogueComponent->HasDialogue() && !DialogueComponent->IsDialogueActive();
+	return DialogueComponent && DialogueComponent->HasDialogue() && !DialogueComponent->IsDialogueActive()
+		&& !(HealthComponent && HealthComponent->IsDead());
 }
 
 void ARANDCharacter_NPC::AssignLanguageFromDistrict(EDistrict District)
@@ -98,7 +179,7 @@ FText ARANDCharacter_NPC::GetReactionLine(ESituationType Situation) const
 bool ARANDCharacter_NPC::ReportCrime(EAgency Agency, float HeatAmount)
 {
 	if (HeatAmount <= 0.0f) return false;
-	ARANDCharacter* Player = Cast<ARANDCharacter>(UGameplayStatics::GetPlayerCharacter(this, 0));
+	ARANDCharacter* Player = ARANDCharacter::Get(this);
 	if (!Player) return false;
 	const float DistSq = FVector::DistSquared(GetActorLocation(), Player->GetActorLocation());
 	if (DistSq > FMath::Square(WitnessRadius)) return false;

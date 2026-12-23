@@ -5,7 +5,12 @@
 #include "Camera/CameraComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
+#include "Engine/StaticMesh.h"
+#include "Animation/AnimSequence.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Kismet/GameplayStatics.h"
 #include "Animation/AnimInstance.h"
 #include "GameFramework/SpringArmComponent.h"
 #include "UObject/ConstructorHelpers.h"
@@ -24,6 +29,7 @@
 #include "RANDCombatComponent.h"
 #include "RANDInventoryComponent.h"
 #include "RANDSARSComponent.h"
+#include "RANDVehicle.h"
 
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
@@ -34,7 +40,8 @@
 
 ARANDCharacter::ARANDCharacter()
 {
-	PrimaryActorTick.bCanEverTick = false;
+	PrimaryActorTick.bCanEverTick = true;
+	PrimaryActorTick.TickInterval = 0.1f;
 
 	GetCapsuleComponent()->InitCapsuleSize(42.0f, 96.0f);
 
@@ -54,19 +61,28 @@ ARANDCharacter::ARANDCharacter()
 	GetMesh()->SetRelativeLocation(FVector(0.0f, 0.0f, -90.0f));
 	GetMesh()->SetRelativeRotation(FRotator(0.0f, -90.0f, 0.0f));
 	static ConstructorHelpers::FObjectFinder<USkeletalMesh> PlaceholderMesh(
-		TEXT("/MoverExamples/Characters/Mannequins/Meshes/SKM_Manny_Simple.SKM_Manny_Simple"));
+		TEXT("/Game/Characters/Mannequins/Meshes/SKM_Manny_Simple.SKM_Manny_Simple"));
 	if (PlaceholderMesh.Succeeded())
 	{
 		GetMesh()->SetSkeletalMeshAsset(PlaceholderMesh.Object);
 	}
 
 	static ConstructorHelpers::FClassFinder<UAnimInstance> LocomotionABP(
-		TEXT("/Game/Characters/ABP_Andre.ABP_Andre_C"));
+		TEXT("/Game/Characters/Mannequins/Anims/Unarmed/ABP_Unarmed.ABP_Unarmed_C"));
 	if (LocomotionABP.Succeeded())
 	{
 		GetMesh()->SetAnimationMode(EAnimationMode::AnimationBlueprint);
 		GetMesh()->SetAnimInstanceClass(LocomotionABP.Class);
 	}
+
+	SidearmMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("SidearmMesh"));
+	SidearmMesh->SetupAttachment(GetMesh(), TEXT("hand_r"));
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> GunMesh(TEXT("/Engine/BasicShapes/Cube.Cube"));
+	if (GunMesh.Succeeded()) SidearmMesh->SetStaticMesh(GunMesh.Object);
+	SidearmMesh->SetRelativeLocation(FVector(-11.0f, 4.0f, 0.0f));
+	SidearmMesh->SetRelativeScale3D(FVector(0.05f, 0.20f, 0.03f));
+	SidearmMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	SidearmMesh->SetVisibility(false);
 
 	CameraBoom = CreateDefaultSubobject<USpringArmComponent>(TEXT("CameraBoom"));
 	CameraBoom->SetupAttachment(RootComponent);
@@ -93,6 +109,9 @@ ARANDCharacter::ARANDCharacter()
 
 	FireAction = CreateDefaultSubobject<UInputAction>(TEXT("IA_Fire"));
 	FireAction->ValueType = EInputActionValueType::Boolean;
+
+	InteractAction = CreateDefaultSubobject<UInputAction>(TEXT("IA_Interact"));
+	InteractAction->ValueType = EInputActionValueType::Boolean;
 
 	GoDarkAction = CreateDefaultSubobject<UInputAction>(TEXT("IA_GoDark"));
 	GoDarkAction->ValueType = EInputActionValueType::Boolean;
@@ -132,6 +151,7 @@ void ARANDCharacter::ConfigureInputMappings()
 	DefaultMappingContext->MapKey(JumpAction, EKeys::SpaceBar);
 	DefaultMappingContext->MapKey(SprintAction, EKeys::LeftShift);
 	DefaultMappingContext->MapKey(FireAction, EKeys::LeftMouseButton);
+	DefaultMappingContext->MapKey(InteractAction, EKeys::E);
 	DefaultMappingContext->MapKey(GoDarkAction, EKeys::F6);
 	DefaultMappingContext->MapKey(FileTaxesAction, EKeys::F7);
 }
@@ -140,6 +160,19 @@ void ARANDCharacter::BeginPlay()
 {
 	Super::BeginPlay();
 	RespawnLocation = GetActorLocation();
+
+	// Charcoal suit rather than bare mannequin.
+	for (int32 i = 0; i < GetMesh()->GetNumMaterials(); ++i)
+	{
+		if (UMaterialInstanceDynamic* Suit = GetMesh()->CreateAndSetMaterialInstanceDynamic(i))
+		{
+			Suit->SetVectorParameterValue(TEXT("Paint Tint"), i == 0 ? FLinearColor(0.35f, 0.24f, 0.18f) : FLinearColor(0.03f, 0.035f, 0.05f));
+			Suit->SetVectorParameterValue(TEXT("LogoTint"), FLinearColor(0.03f, 0.035f, 0.05f));
+			Suit->SetScalarParameterValue(TEXT("MetalPaintMetallic"), 0.0f);
+			Suit->SetScalarParameterValue(TEXT("MetalPaintRoughness"), 0.75f);
+			Suit->SetScalarParameterValue(TEXT("EmissivePower"), 0.0f);
+		}
+	}
 	ConfigureInputMappings();
 	if (HealthComponent)
 	{
@@ -155,25 +188,70 @@ void ARANDCharacter::BeginPlay()
 	}
 }
 
+ARANDCharacter* ARANDCharacter::Get(const UObject* WorldContext)
+{
+	APawn* Pawn = UGameplayStatics::GetPlayerPawn(WorldContext, 0);
+	if (ARANDCharacter* OnFoot = Cast<ARANDCharacter>(Pawn)) return OnFoot;
+	if (const ARANDVehicle* Car = Cast<ARANDVehicle>(Pawn)) return Car->GetDriver();
+	return nullptr;
+}
+
+void ARANDCharacter::SetDriving(ARANDVehicle* Vehicle)
+{
+	DrivenVehicle = Vehicle;
+	const bool bDriving = Vehicle != nullptr;
+	GetMesh()->SetVisibility(!bDriving, true);
+	SetActorEnableCollision(!bDriving);
+	GetCharacterMovement()->StopMovementImmediately();
+	if (bDriving)
+	{
+		GetCharacterMovement()->DisableMovement();
+		// Ride along, so heat, witnesses, the minimap and saves see where he really is.
+		AttachToActor(Vehicle, FAttachmentTransformRules::KeepWorldTransform);
+		SetActorRelativeLocation(FVector(0.0f, 0.0f, 100.0f));
+	}
+	else
+	{
+		DetachFromActor(FDetachmentTransformRules::KeepWorldTransform);
+		GetCharacterMovement()->SetMovementMode(MOVE_Falling);
+	}
+}
+
+void ARANDCharacter::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+	if (SidearmMesh) SidearmMesh->SetVisibility(!DrivenVehicle && CombatComponent && CombatComponent->IsArmed());
+
+	// Fell out of the world: put him back rather than ending the session.
+	if (!DrivenVehicle && GetActorLocation().Z < -1000.0f) Respawn();
+}
+
 void ARANDCharacter::HandleDeath()
 {
+	if (DrivenVehicle) DrivenVehicle->ExitVehicle();
 	if (EconomyComponent)
 	{
 		EconomyComponent->DeductFunds(FMath::Min(5000.0f, EconomyComponent->GetBalance()), TEXT("Hospital / fixer"));
 	}
-	if (WantedComponent)
+	// The docket is written up while he is on the ground: the street chase ends here.
+	if (WantedComponent) WantedComponent->ClearHeat(EAgency::SAPS);
+
+	GetCharacterMovement()->StopMovementImmediately();
+	GetCharacterMovement()->DisableMovement();
+	if (UAnimSequence* Fall = LoadObject<UAnimSequence>(nullptr, TEXT("/Game/Characters/Mannequins/Anims/Death/MM_Death_Back_01.MM_Death_Back_01")))
 	{
-		WantedComponent->AddHeat(EAgency::SAPS, 10.0f);
+		GetMesh()->PlayAnimation(Fall, false);
 	}
-	if (UWorld* World = GetWorld())
-	{
-		FTimerHandle ReviveTimer;
-		World->GetTimerManager().SetTimer(ReviveTimer, [this]()
-		{
-			SetActorLocation(RespawnLocation);
-			if (HealthComponent) HealthComponent->Revive();
-		}, 2.5f, false);
-	}
+	GetWorldTimerManager().SetTimer(ReviveTimer, this, &ARANDCharacter::Respawn, 3.0f, false);
+}
+
+void ARANDCharacter::Respawn()
+{
+	TeleportTo(RespawnLocation, GetActorRotation(), false, true);
+	GetCharacterMovement()->StopMovementImmediately();
+	GetCharacterMovement()->SetMovementMode(MOVE_Falling);
+	GetMesh()->SetAnimationMode(EAnimationMode::AnimationBlueprint);
+	if (HealthComponent) HealthComponent->Revive();
 }
 
 void ARANDCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputComponent)
@@ -187,6 +265,7 @@ void ARANDCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputCompo
 		EnhancedInput->BindAction(JumpAction, ETriggerEvent::Completed, this, &ACharacter::StopJumping);
 		EnhancedInput->BindAction(SprintAction, ETriggerEvent::Started, this, &ARANDCharacter::StartSprint);
 		EnhancedInput->BindAction(SprintAction, ETriggerEvent::Completed, this, &ARANDCharacter::StopSprint);
+		EnhancedInput->BindAction(InteractAction, ETriggerEvent::Started, this, &ARANDCharacter::HandleInteract);
 		EnhancedInput->BindAction(FireAction, ETriggerEvent::Started, this, &ARANDCharacter::HandleFire);
 		EnhancedInput->BindAction(GoDarkAction, ETriggerEvent::Started, this, &ARANDCharacter::HandleGoDark);
 		EnhancedInput->BindAction(FileTaxesAction, ETriggerEvent::Started, this, &ARANDCharacter::HandleFileTaxes);
@@ -212,6 +291,13 @@ void ARANDCharacter::Look(const FInputActionValue& Value)
 
 void ARANDCharacter::StartSprint(const FInputActionValue&) { GetCharacterMovement()->MaxWalkSpeed = SprintSpeed; }
 void ARANDCharacter::StopSprint(const FInputActionValue&) { GetCharacterMovement()->MaxWalkSpeed = WalkSpeed; }
-void ARANDCharacter::HandleFire(const FInputActionValue&) { if (CombatComponent) CombatComponent->Fire(); }
+void ARANDCharacter::HandleInteract(const FInputActionValue&) { if (InteractionComponent) InteractionComponent->TryInteract(); }
+
+void ARANDCharacter::HandleFire(const FInputActionValue&)
+{
+	if (!CombatComponent || !CombatComponent->IsArmed() || (HealthComponent && HealthComponent->IsDead())) return;
+	if (Controller) SetActorRotation(FRotator(0.0f, Controller->GetControlRotation().Yaw, 0.0f));
+	CombatComponent->Fire();
+}
 void ARANDCharacter::HandleGoDark(const FInputActionValue&) { if (CareerComponent) CareerComponent->GoDark(); }
 void ARANDCharacter::HandleFileTaxes(const FInputActionValue&) { if (URANDSARSComponent* SARS = URANDSARSComponent::Get(this)) SARS->FileReturn(); }

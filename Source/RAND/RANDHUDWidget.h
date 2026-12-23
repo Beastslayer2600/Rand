@@ -16,6 +16,7 @@ class URANDMinimapWidget;
 class UProgressBar;
 class UTextBlock;
 class UVerticalBox;
+class UImage;
 
 UCLASS()
 class RAND_API URANDHUDWidget : public UUserWidget
@@ -26,7 +27,10 @@ public:
 	URANDHUDWidget(const FObjectInitializer& ObjectInitializer);
 
 	void BindToCharacter(ARANDCharacter* Character);
-	void SetPhoneNotification(bool bHasUnread);
+
+	/** Re-reads every value; the HUD is bound before components have begun play. */
+	void RefreshAll();
+	void SetPhoneNotification(bool bShow, bool bReplyWaiting = false);
 	static FText HeatLevelToText(EHeatLevel Level);
 
 protected:
@@ -42,6 +46,12 @@ protected:
 	UPROPERTY() TObjectPtr<UVerticalBox> MissionBox;
 	UPROPERTY() TObjectPtr<UTextBlock> PhoneNotificationText;
 	UPROPERTY() TObjectPtr<URANDMinimapWidget> Minimap;
+	UPROPERTY() TObjectPtr<UImage> MarkerIcon;
+	UPROPERTY() TObjectPtr<UTextBlock> MarkerText;
+	UPROPERTY() TObjectPtr<UImage> Crosshair;
+	UPROPERTY() TObjectPtr<UTextBlock> GearText;
+	UPROPERTY() TObjectPtr<UVerticalBox> ToastBox;
+	TArray<double> ToastExpiry;
 	UPROPERTY() TArray<TObjectPtr<UProgressBar>> HeatBars;
 	UPROPERTY() TArray<TObjectPtr<UTextBlock>> HeatLevelTexts;
 
@@ -72,7 +82,14 @@ private:
 	/** While driving, the prompt line shows the radio instead of interactions. */
 	void UpdateRadioLine();
 
-	void RefreshAll();
+
+	/** Gold diamond and distance over wherever the current objective is. */
+	void UpdateObjectiveMarker();
+	/** Crosshair and ammo on foot, speed in a car. */
+	void UpdateGear();
+	void AddToast(const FString& Message, const FLinearColor& Color);
+
+	UFUNCTION() void HandleBalanceChanged(float NewBalance, float Delta);
 
 	/** True on the frame the radio line owns the prompt, so it isn't fought over. */
 	bool bRadioLineActive = false;

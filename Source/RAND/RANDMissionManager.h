@@ -96,6 +96,18 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Mission")
 	bool FailMission(FName MissionID);
 
+	/** Clears the active mission without completing it (a save is taking over). */
+	void AbandonActive() { ActiveMissionID = NAME_None; ObjectiveTarget = nullptr; }
+
+	// --- Where to go --------------------------------------------------------
+
+	/** Actor the HUD marker and minimap point at; null for "check your phone" steps. */
+	void SetObjectiveTarget(AActor* Target) { ObjectiveTarget = Target; }
+	AActor* GetObjectiveTarget() const { return ObjectiveTarget.Get(); }
+
+	/** A named spot in the level (TargetPoint tagged Tag), or null. */
+	static AActor* FindPlace(const UObject* WorldContext, FName Tag);
+
 	// --- Queries ------------------------------------------------------------
 
 	UFUNCTION(BlueprintPure, Category = "Mission")
@@ -126,6 +138,7 @@ private:
 	TMap<FName, FRANDMission> Missions;
 
 	FName ActiveMissionID = NAME_None;
+	TWeakObjectPtr<AActor> ObjectiveTarget;
 
 	/** True when every non-optional objective of the mission is complete. */
 	static bool AreRequiredObjectivesComplete(const FRANDMission& Mission);

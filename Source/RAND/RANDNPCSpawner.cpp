@@ -3,6 +3,7 @@
 #include "RANDNPCSpawner.h"
 #include "RANDCharacter_NPC.h"
 #include "Engine/World.h"
+#include "NavigationSystem.h"
 
 namespace
 {
@@ -18,6 +19,8 @@ namespace
 ARANDNPCSpawner::ARANDNPCSpawner()
 {
 	PrimaryActorTick.bCanEverTick = false;
+	// Without a root an actor has no location, and every crowd spawned at the map origin.
+	SetRootComponent(CreateDefaultSubobject<USceneComponent>(TEXT("Root")));
 	NPCClass = ARANDCharacter_NPC::StaticClass();
 }
 
@@ -53,7 +56,13 @@ ARANDCharacter_NPC* ARANDNPCSpawner::SpawnOne(const FVector& Origin, uint8 TypeI
 
 	const float Angle = FMath::FRandRange(0.0f, 2.0f * PI);
 	const float Dist = SpawnRadius * FMath::Sqrt(FMath::FRand());
-	const FVector Location = Origin + FVector(Dist * FMath::Cos(Angle), Dist * FMath::Sin(Angle), 0.0f);
+	FVector Location = Origin + FVector(Dist * FMath::Cos(Angle), Dist * FMath::Sin(Angle), 0.0f);
+	if (UNavigationSystemV1* Nav = UNavigationSystemV1::GetCurrent(World))
+	{
+		// Keeps people on the pavement instead of inside a building.
+		FNavLocation Spot;
+		if (Nav->GetRandomReachablePointInRadius(Origin, SpawnRadius, Spot)) Location = Spot.Location + FVector(0.0f, 0.0f, 100.0f);
+	}
 	const FRotator Rotation(0.0f, FMath::FRandRange(0.0f, 360.0f), 0.0f);
 
 	FActorSpawnParameters Params;
@@ -66,18 +75,9 @@ ARANDCharacter_NPC* ARANDNPCSpawner::SpawnOne(const FVector& Origin, uint8 TypeI
 	NPC->AssignLanguageFromDistrict(District);
 	switch (TypeIndex)
 	{
-	case 1:
-		NPC->NPCType = ENPCType::Police;
-		NPC->NPCName = PoliceNames[FMath::RandRange(0, 2)];
-		break;
-	case 2:
-		NPC->NPCType = ENPCType::Criminal;
-		NPC->NPCName = CriminalNames[FMath::RandRange(0, 2)];
-		break;
-	default:
-		NPC->NPCType = ENPCType::Civilian;
-		NPC->NPCName = CivilianNames[FMath::RandRange(0, 11)];
-		break;
+	case 1:  NPC->SetIdentity(PoliceNames[FMath::RandRange(0, 2)], ENPCType::Police, FMath::RandBool()); break;
+	case 2:  NPC->SetIdentity(CriminalNames[FMath::RandRange(0, 2)], ENPCType::Criminal, false); break;
+	default: NPC->SetIdentity(CivilianNames[FMath::RandRange(0, 11)], ENPCType::Civilian, FMath::RandBool()); break;
 	}
 	return NPC;
 }

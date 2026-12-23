@@ -59,5 +59,6 @@ private:
 	int32 CurrentMag = 12;
 	int32 ReserveAmmo = 24;
 
+	/** Everyone in earshot reacts; at most two of them actually phone it in. */
 	void NotifyNearbyWitnesses(const FVector& ShotOrigin);
 };

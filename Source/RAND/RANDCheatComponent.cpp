@@ -7,7 +7,7 @@
 #include "RANDCombatComponent.h"
 #include "RANDInventoryComponent.h"
 #include "RANDMissionManager.h"
-#include "RANDPhoneWidget.h"
+#include "RANDHUD.h"
 #include "Kismet/GameplayStatics.h"
 #include "GameFramework/PlayerController.h"
 #include "Engine/World.h"
@@ -81,7 +81,7 @@ void URANDCheatComponent::SetupInput()
 
 void URANDCheatComponent::GiveCash()
 {
-	if (ARANDCharacter* Player = Cast<ARANDCharacter>(UGameplayStatics::GetPlayerCharacter(this, 0)))
+	if (ARANDCharacter* Player = ARANDCharacter::Get(this))
 	{
 		if (URANDEconomyComponent* Econ = Player->GetEconomyComponent()) Econ->AddFunds(50000.0f, TEXT("Playtest float"));
 	}
@@ -89,7 +89,7 @@ void URANDCheatComponent::GiveCash()
 
 void URANDCheatComponent::ArmPlayer()
 {
-	if (ARANDCharacter* Player = Cast<ARANDCharacter>(UGameplayStatics::GetPlayerCharacter(this, 0)))
+	if (ARANDCharacter* Player = ARANDCharacter::Get(this))
 	{
 		if (URANDCombatComponent* Combat = Player->GetCombatComponent())
 		{
@@ -102,7 +102,7 @@ void URANDCheatComponent::ArmPlayer()
 
 void URANDCheatComponent::ReloadWeapon()
 {
-	if (ARANDCharacter* Player = Cast<ARANDCharacter>(UGameplayStatics::GetPlayerCharacter(this, 0)))
+	if (ARANDCharacter* Player = ARANDCharacter::Get(this))
 	{
 		if (URANDCombatComponent* Combat = Player->GetCombatComponent()) Combat->Reload();
 	}
@@ -113,13 +113,16 @@ void URANDCheatComponent::SkipObjective()
 	if (URANDMissionManager* Missions = URANDMissionManager::Get(this))
 	{
 		const FName Active = Missions->GetActiveMissionID();
-		if (Active != NAME_None) Missions->CompleteObjective(Active, 0);
+		FRANDMission Mission;
+		if (!Missions->GetActiveMission(Mission)) return;
+		const int32 Next = Mission.Objectives.IndexOfByPredicate([](const FRANDObjective& O) { return !O.bIsComplete; });
+		if (Next != INDEX_NONE) Missions->CompleteObjective(Active, Next);
 	}
 }
 
 void URANDCheatComponent::ClearHeat()
 {
-	if (ARANDCharacter* Player = Cast<ARANDCharacter>(UGameplayStatics::GetPlayerCharacter(this, 0)))
+	if (ARANDCharacter* Player = ARANDCharacter::Get(this))
 	{
 		if (UWantedComponent* Wanted = Player->GetWantedComponent()) Wanted->ClearAllHeat();
 	}
@@ -130,5 +133,5 @@ void URANDCheatComponent::PhoneChoice2() { PickPhoneOption(1); }
 
 void URANDCheatComponent::PickPhoneOption(int32 Index)
 {
-	if (URANDPhoneWidget* Phone = URANDPhoneWidget::GetPhone(this)) Phone->ChooseOptionByIndex(Index);
+	if (ARANDHUD* HUD = ARANDHUD::Get(this)) HUD->ChooseOption(Index);
 }

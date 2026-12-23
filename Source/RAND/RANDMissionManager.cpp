@@ -3,6 +3,8 @@
 #include "RANDMissionManager.h"
 
 #include "Engine/World.h"
+#include "Engine/TargetPoint.h"
+#include "EngineUtils.h"
 #include "GameFramework/GameModeBase.h"
 
 URANDMissionManager::URANDMissionManager()
@@ -28,6 +30,15 @@ URANDMissionManager* URANDMissionManager::Get(const UObject* WorldContext)
 	return nullptr;
 }
 
+AActor* URANDMissionManager::FindPlace(const UObject* WorldContext, FName Tag)
+{
+	for (TActorIterator<ATargetPoint> It(WorldContext->GetWorld()); It; ++It)
+	{
+		if (It->ActorHasTag(Tag)) return *It;
+	}
+	return nullptr;
+}
+
 void URANDMissionManager::RegisterMission(const FRANDMission& Mission)
 {
 	Missions.Add(Mission.MissionID, Mission);
@@ -43,6 +54,7 @@ bool URANDMissionManager::StartMission(FName MissionID)
 
 	Mission->Status = EMissionStatus::Active;
 	ActiveMissionID = MissionID;
+	ObjectiveTarget = nullptr;
 	OnMissionStarted.Broadcast(MissionID);
 	return true;
 }
@@ -83,6 +95,7 @@ bool URANDMissionManager::CompleteMission(FName MissionID)
 	}
 
 	Mission->Status = EMissionStatus::Complete;
+	ObjectiveTarget = nullptr;
 	if (ActiveMissionID == MissionID)
 	{
 		ActiveMissionID = NAME_None;

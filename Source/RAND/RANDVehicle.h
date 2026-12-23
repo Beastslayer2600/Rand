@@ -7,20 +7,27 @@
 #include "IInteractable.h"
 #include "RANDVehicle.generated.h"
 
-class UWantedComponent;
 class ARANDCharacter;
+class UCameraComponent;
+class UChaosWheeledVehicleMovementComponent;
+class UInputAction;
+class UInputMappingContext;
 class URANDRadioComponent;
+class USpringArmComponent;
+class UStaticMeshComponent;
+class UWantedComponent;
+struct FInputActionValue;
 
 /**
- * ARANDVehicle — base class for every drivable vehicle in RAND.
+ * ARANDVehicle — a drivable car on Chaos wheeled physics.
  *
- * Built on Chaos AWheeledVehiclePawn and implements IInteractable so André can
- * walk up and press E to get in. Mounting possesses the vehicle with André's
- * player controller, hides André's character, and remembers him so he can be
- * re-spawned on exit (F).
+ * Walk up and press E to get in, F to get out. The player controller possesses
+ * the car; Andre is hidden and carried along by ARANDCharacter::SetDriving, so
+ * every system that asks ARANDCharacter::Get still finds him. Setup follows
+ * Epic's sports car template and needs no Blueprint.
  *
- * Theft heat: if bOwned is false, entering the vehicle is grand theft auto —
- * the driver's UWantedComponent gets a SAPS heat bump on entry.
+ * Theft heat: if bOwned is false, the first time Andre takes the car it is grand
+ * theft auto and his UWantedComponent gets a SAPS heat bump.
  */
 UCLASS()
 class RAND_API ARANDVehicle : public AWheeledVehiclePawn, public IInteractable
@@ -30,69 +37,98 @@ class RAND_API ARANDVehicle : public AWheeledVehiclePawn, public IInteractable
 public:
 	ARANDVehicle();
 
-	// --- IInteractable ------------------------------------------------------
-
 	virtual FText GetInteractionPrompt_Implementation() const override;
 	virtual void OnInteract_Implementation(AActor* Interactor) override;
 	virtual bool CanInteract_Implementation(const AActor* Interactor) const override;
 
-	// --- Ownership / theft --------------------------------------------------
-
-	/** When false, entering this vehicle is treated as theft (adds SAPS heat). */
+	/** When false, taking this vehicle is theft (adds SAPS heat, once). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vehicle")
 	bool bOwned = false;
 
-	/** SAPS heat applied to the driver on theft (entry while !bOwned). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vehicle")
 	float TheftHeat = 15.0f;
 
-	/** True while André is currently driving this vehicle. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vehicle")
+	FString DisplayName = TEXT("car");
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vehicle")
+	FLinearColor PaintColor = FLinearColor(0.02f, 0.02f, 0.025f);
+
 	UFUNCTION(BlueprintPure, Category = "Vehicle")
 	bool IsOccupied() const { return DriverCharacter != nullptr; }
 
-	/** The car radio; plays only while occupied. */
+	UFUNCTION(BlueprintPure, Category = "Vehicle")
+	ARANDCharacter* GetDriver() const { return DriverCharacter; }
+
+	UFUNCTION(BlueprintPure, Category = "Vehicle")
+	float GetSpeedKmh() const;
+
 	UFUNCTION(BlueprintPure, Category = "Radio")
 	URANDRadioComponent* GetRadioComponent() const { return RadioComponent; }
 
+	/** Drops Andre out at the driver door and gives him back control. */
+	void ExitVehicle();
+
 protected:
+	virtual void BeginPlay() override;
+	virtual void Tick(float DeltaSeconds) override;
+	virtual void SetupPlayerInputComponent(UInputComponent* PlayerInputComponent) override;
+
 	/** Heat layer for the vehicle itself (e.g. plates flagged after a chase). */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Wanted")
 	TObjectPtr<UWantedComponent> WantedComponent;
 
-	/** In-car radio (stations cycle on R while driving). */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Radio")
 	TObjectPtr<URANDRadioComponent> RadioComponent;
 
-	/** Local offset from the vehicle origin to the driver-door drop point. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vehicle")
-	FVector DriverDoorOffset = FVector(0.0f, -120.0f, 0.0f);
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Vehicle")
+	TObjectPtr<UStaticMeshComponent> Chassis;
 
-	/** Exit (F) is bound here while the vehicle is possessed. */
-	virtual void SetupPlayerInputComponent(UInputComponent* PlayerInputComponent) override;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Vehicle")
+	TObjectPtr<UStaticMeshComponent> Glass;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Vehicle")
+	TArray<TObjectPtr<UStaticMeshComponent>> WheelMeshes;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Camera")
+	TObjectPtr<USpringArmComponent> CameraBoom;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Camera")
+	TObjectPtr<UCameraComponent> ChaseCamera;
 
 private:
-	/** André while he is driving; null when the vehicle is empty. */
-	UPROPERTY()
-	TObjectPtr<ARANDCharacter> DriverCharacter;
+	UPROPERTY() TObjectPtr<ARANDCharacter> DriverCharacter;
+	UPROPERTY() TObjectPtr<AController> SavedController;
 
-	/** The controller that possessed André before he entered — restored on exit. */
-	UPROPERTY()
-	TObjectPtr<AController> SavedController;
+	UPROPERTY() TObjectPtr<UInputMappingContext> VehicleMappingContext;
+	UPROPERTY() TObjectPtr<UInputAction> ThrottleAction;
+	UPROPERTY() TObjectPtr<UInputAction> BrakeAction;
+	UPROPERTY() TObjectPtr<UInputAction> SteerAction;
+	UPROPERTY() TObjectPtr<UInputAction> HandbrakeAction;
+	UPROPERTY() TObjectPtr<UInputAction> LookAction;
+	UPROPERTY() TObjectPtr<UInputAction> ExitAction;
+	/** R while driving cycles the radio (reload keeps R on foot). */
+	UPROPERTY() TObjectPtr<UInputAction> RadioAction;
 
-	/** Mapping context + action that bind the exit key while driving. */
-	UPROPERTY()
-	TObjectPtr<class UInputMappingContext> VehicleMappingContext;
+	float LastLookTime = -100.0f;
+	float UpsideDownSeconds = 0.0f;
 
-	UPROPERTY()
-	TObjectPtr<class UInputAction> ExitAction;
+	UChaosWheeledVehicleMovementComponent* Wheels() const;
+	void ConfigurePhysics();
+	void ConfigureInputMappings();
+	void SetParkedState(bool bParked);
 
-	/** R while driving — cycles radio stations (reload keeps R on foot). */
-	UPROPERTY()
-	TObjectPtr<class UInputAction> RadioAction;
+	void Throttle(const FInputActionValue& Value);
+	void Brake(const FInputActionValue& Value);
+	void Steer(const FInputActionValue& Value);
+	void HandbrakeOn(const FInputActionValue& Value);
+	void HandbrakeOff(const FInputActionValue& Value);
+	void Look(const FInputActionValue& Value);
+	void HandleExit(const FInputActionValue& Value);
+	void HandleRadio(const FInputActionValue& Value);
 
-	/** Drops André out of the vehicle at the driver door and restores control. */
-	void ExitVehicle();
-
-	/** Bound to R in the vehicle context. */
-	void CycleRadioStation();
+	/** Hitting someone at speed hurts them, and people notice. */
+	UFUNCTION()
+	void HandleCarHit(UPrimitiveComponent* HitComponent, AActor* OtherActor, UPrimitiveComponent* OtherComp,
+		FVector NormalImpulse, const FHitResult& Hit);
 };

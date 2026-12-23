@@ -77,6 +77,13 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Phone")
 	bool IsOpen() const { return bIsOpen; }
 
+	/** True while a message is still waiting on a reply. */
+	UFUNCTION(BlueprintPure, Category = "Phone")
+	bool HasPendingChoice() const { return Messages.IsValidIndex(PendingOptionMessage); }
+
+	/** Drops every unanswered question (the save being loaded has its own). */
+	void ClearPendingChoices();
+
 	/** Keyboard path for reply buttons (1 / 2). */
 	UFUNCTION(BlueprintCallable, Category = "Phone")
 	void ChooseOptionByIndex(int32 OptionIndex);
@@ -114,4 +121,8 @@ private:
 	UFUNCTION() void HandleOption2();
 	UFUNCTION() void HandleOption3();
 	void SelectOption(int32 OptionIndex);
+	void UpdateNotification();
+
+	/** Oldest question first, so a later offer never buries a campaign choice. */
+	void FindNextQuestion();
 };

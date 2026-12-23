@@ -7,10 +7,7 @@
 #include "GameFramework/Character.h"
 #include "GameFramework/PlayerController.h"
 
-#include "EnhancedInputComponent.h"
-#include "EnhancedInputSubsystems.h"
-#include "InputMappingContext.h"
-#include "InputAction.h"
+#include "RANDHUD.h"
 
 UInteractionComponent::UInteractionComponent()
 {
@@ -30,40 +27,6 @@ void UInteractionComponent::BeginPlay()
 	ProximitySphere->RegisterComponent();
 	ProximitySphere->AttachToComponent(GetOwner()->GetRootComponent(),
 		FAttachmentTransformRules::SnapToTargetNotIncludingScale);
-
-	// Wire IA_Interact (E key) through the character's Enhanced Input setup.
-	ACharacter* OwnerChar = Cast<ACharacter>(GetOwner());
-	if (!OwnerChar)
-	{
-		return;
-	}
-
-	if (APlayerController* PC = Cast<APlayerController>(OwnerChar->GetController()))
-	{
-		if (UEnhancedInputLocalPlayerSubsystem* Subsystem =
-			ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(PC->GetLocalPlayer()))
-		{
-			// Create a dedicated mapping context for interaction so it can be
-			// pushed/popped independently (e.g. suppressed during cutscenes).
-			UInputMappingContext* InteractContext =
-				NewObject<UInputMappingContext>(this, TEXT("InteractMappingContext"));
-
-			UInputAction* InteractAction =
-				NewObject<UInputAction>(this, TEXT("IA_Interact"));
-			InteractAction->ValueType = EInputActionValueType::Boolean;
-
-			InteractContext->MapKey(InteractAction, EKeys::E);
-
-			Subsystem->AddMappingContext(InteractContext, 1); // Priority 1 — above character movement.
-
-			if (UEnhancedInputComponent* EIC =
-				Cast<UEnhancedInputComponent>(OwnerChar->InputComponent))
-			{
-				EIC->BindAction(InteractAction, ETriggerEvent::Started, this,
-					&UInteractionComponent::TryInteract);
-			}
-		}
-	}
 }
 
 void UInteractionComponent::TickComponent(float DeltaTime, ELevelTick TickType,
@@ -93,6 +56,12 @@ FText UInteractionComponent::GetPromptText() const
 
 void UInteractionComponent::TryInteract()
 {
+	// Mid-conversation, E moves the conversation on.
+	if (ARANDHUD* HUD = ARANDHUD::Get(this))
+	{
+		if (HUD->AdvanceDialogue()) return;
+	}
+
 	AActor* Target = CurrentTarget.Get();
 	if (!Target)
 	{

@@ -74,6 +74,15 @@ public:
 protected:
 	virtual void BeginPlay() override;
 
+public:
+	/** Pace: strolling, or running away / running someone down. */
+	void SetRunning(bool bRunning);
+
+	/** Set who this is and dress them for it. */
+	void SetIdentity(const FString& InName, ENPCType InType, bool bFeminine);
+
+protected:
+
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "NPC", meta = (AllowPrivateAccess = "true"))
 	TObjectPtr<URANDDialogueComponent> DialogueComponent;
 
@@ -82,4 +91,11 @@ protected:
 
 	UFUNCTION()
 	void HandleDeath();
+
+private:
+	/** Body and clothing colours by role: police blue, everyone else varied. */
+	void ApplyLook();
+
+	UPROPERTY() TObjectPtr<class USkeletalMesh> MannyMesh;
+	UPROPERTY() TObjectPtr<class USkeletalMesh> QuinnMesh;
 };

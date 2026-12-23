@@ -43,7 +43,7 @@ void URANDSARSComponent::BeginPlay()
 
 bool URANDSARSComponent::FileReturn()
 {
-	ARANDCharacter* Player = Cast<ARANDCharacter>(UGameplayStatics::GetPlayerCharacter(this, 0));
+	ARANDCharacter* Player = ARANDCharacter::Get(this);
 	if (!Player)
 	{
 		return false;
@@ -77,7 +77,7 @@ bool URANDSARSComponent::FileReturn()
 
 void URANDSARSComponent::HandleHourPassed(int32 /*Day*/, int32 /*Hour*/)
 {
-	ARANDCharacter* Player = Cast<ARANDCharacter>(UGameplayStatics::GetPlayerCharacter(this, 0));
+	ARANDCharacter* Player = ARANDCharacter::Get(this);
 	if (!Player)
 	{
 		return;

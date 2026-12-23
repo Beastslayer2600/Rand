@@ -6,12 +6,23 @@
 #include "EconomyComponent.h"
 #include "BusinessManager.h"
 #include "WantedComponent.h"
+#include "HealthComponent.h"
 #include "TimeComponent.h"
 #include "RANDCareerComponent.h"
 #include "RANDReputationComponent.h"
 #include "RANDCombatComponent.h"
 #include "RANDInventoryComponent.h"
 #include "RANDSARSComponent.h"
+#include "RANDVehicle.h"
+#include "RANDProperty.h"
+#include "RANDMissionManager.h"
+#include "RANDMission_Consultation.h"
+#include "RANDCampaignDirector.h"
+#include "RANDAct3Director.h"
+#include "RANDGameMode.h"
+#include "RANDPhoneWidget.h"
+#include "EngineUtils.h"
+#include "Misc/CommandLine.h"
 #include "Kismet/GameplayStatics.h"
 #include "GameFramework/PlayerController.h"
 #include "Engine/World.h"
@@ -21,7 +32,11 @@
 #include "InputMappingContext.h"
 #include "InputAction.h"
 
-const FString URANDSaveGame::SlotName = TEXT("RANDSave_Slot0");
+FString URANDSaveGame::GetSlotName()
+{
+	const bool bPlaytest = FString(FCommandLine::Get()).Contains(TEXT("-RANDPlaytest"));
+	return bPlaytest ? TEXT("RANDSave_Playtest") : TEXT("RANDSave_Slot0");
+}
 
 URANDSaveGameManager::URANDSaveGameManager()
 {
@@ -73,9 +88,10 @@ void URANDSaveGameManager::HandleHourPassed(int32, int32) { SaveGame(); }
 void URANDSaveGameManager::SaveGame()
 {
 	URANDSaveGame* Save = Cast<URANDSaveGame>(UGameplayStatics::CreateSaveGameObject(URANDSaveGame::StaticClass()));
-	if (!Save) return;
+	ARANDCharacter* Player = ARANDCharacter::Get(this);
+	// Never overwrite a good save with an empty one.
+	if (!Save || !Player || (Player->GetHealthComponent() && Player->GetHealthComponent()->IsDead())) return;
 
-	if (ARANDCharacter* Player = Cast<ARANDCharacter>(UGameplayStatics::GetPlayerCharacter(this, 0)))
 	{
 		if (URANDEconomyComponent* Econ = Player->GetEconomyComponent())
 		{
@@ -113,17 +129,19 @@ void URANDSaveGameManager::SaveGame()
 		Save->Hour = Clock->GetCurrentHour();
 		Save->Minute = Clock->GetCurrentMinute();
 	}
-	UGameplayStatics::SaveGameToSlot(Save, URANDSaveGame::SlotName, 0);
+	if (URANDMissionManager* Missions = URANDMissionManager::Get(this)) Save->ActiveMission = Missions->GetActiveMissionID();
+	UGameplayStatics::SaveGameToSlot(Save, URANDSaveGame::GetSlotName(), 0);
 }
 
 void URANDSaveGameManager::LoadGame()
 {
-	if (!UGameplayStatics::DoesSaveGameExist(URANDSaveGame::SlotName, 0)) return;
-	URANDSaveGame* Save = Cast<URANDSaveGame>(UGameplayStatics::LoadGameFromSlot(URANDSaveGame::SlotName, 0));
+	if (!UGameplayStatics::DoesSaveGameExist(URANDSaveGame::GetSlotName(), 0)) return;
+	URANDSaveGame* Save = Cast<URANDSaveGame>(UGameplayStatics::LoadGameFromSlot(URANDSaveGame::GetSlotName(), 0));
 	if (!Save) return;
 
-	if (ARANDCharacter* Player = Cast<ARANDCharacter>(UGameplayStatics::GetPlayerCharacter(this, 0)))
+	if (ARANDCharacter* Player = ARANDCharacter::Get(this))
 	{
+		if (Player->GetVehicle()) Player->GetVehicle()->ExitVehicle();
 		if (URANDEconomyComponent* Econ = Player->GetEconomyComponent()) Econ->LoadState(Save->Balance, Save->TransactionLog);
 		if (URANDBusinessManager* Biz = Player->GetBusinessManager()) Biz->SetBusinesses(Save->OwnedBusinesses);
 		if (UWantedComponent* Wanted = Player->GetWantedComponent())
@@ -132,7 +150,7 @@ void URANDSaveGameManager::LoadGame()
 			Wanted->SetHeat(EAgency::Hawks, Save->HeatHawks);
 			Wanted->SetHeat(EAgency::Rivals, Save->HeatRivals);
 		}
-		Player->SetActorLocation(Save->PlayerLocation);
+		Player->TeleportTo(Save->PlayerLocation + FVector(0.0f, 0.0f, 20.0f), Player->GetActorRotation());
 		Player->bAcceptedBribe = Save->bAcceptedBribe;
 		if (URANDCareerComponent* Career = Player->GetCareerComponent()) Career->LoadState(Save->CareerStage, Save->Ending);
 		if (URANDReputationComponent* Rep = Player->GetReputationComponent()) Rep->LoadStandings(Save->ContactStandings);
@@ -147,4 +165,39 @@ void URANDSaveGameManager::LoadGame()
 	{
 		Clock->SetTime(Save->Day, Save->Hour, Save->Minute);
 	}
+
+	// Buildings he already owns are not for sale again.
+	for (TActorIterator<ARANDProperty> It(GetWorld()); It; ++It)
+	{
+		It->bIsOwned = Save->OwnedBusinesses.ContainsByPredicate(
+			[&It](const FRANDBusiness& B) { return B.BusinessName == It->PropertyName; });
+	}
+
+	RestoreCampaign(Save->ActiveMission);
+}
+
+void URANDSaveGameManager::RestoreCampaign(FName MissionID)
+{
+	URANDMissionManager* Missions = URANDMissionManager::Get(this);
+	ARANDGameMode* GM = GetWorld()->GetAuthGameMode<ARANDGameMode>();
+	// Mission 1 restarts from its first step, which is where a new session already is.
+	if (!Missions || !GM || MissionID == ARANDMission_Consultation::MissionID) return;
+
+	if (ARANDMission_Consultation* First = Cast<ARANDMission_Consultation>(
+		UGameplayStatics::GetActorOfClass(this, ARANDMission_Consultation::StaticClass()))) First->Retire();
+	if (URANDPhoneWidget* Phone = URANDPhoneWidget::GetPhone(this)) Phone->ClearPendingChoices();
+	Missions->AbandonActive();
+	if (MissionID.IsNone()) return; // campaign already finished
+	if (!GM->GetCampaignDirector()->ResumeMission(MissionID)) GM->GetAct3Director()->ResumeMission(MissionID);
+}
+
+void URANDSaveGameManager::LoadWhenReady()
+{
+	const ARANDGameMode* GM = GetWorld()->GetAuthGameMode<ARANDGameMode>();
+	if (GM && GM->GetCampaignDirector()->IsReady())
+	{
+		LoadGame();
+		return;
+	}
+	GetWorld()->GetTimerManager().SetTimer(LoadTimer, this, &URANDSaveGameManager::LoadWhenReady, 0.2f, false);
 }

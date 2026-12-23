@@ -62,10 +62,19 @@ void URANDAct3Director::HandleMissionComplete(FName MissionID)
 	else if (MissionID == Mission11ID) Finish();
 }
 
+bool URANDAct3Director::ResumeMission(FName MissionID)
+{
+	if (MissionID == Mission9ID) StartMission9();
+	else if (MissionID == Mission10ID) StartMission10();
+	else if (MissionID == Mission11ID) StartMission11();
+	else return false;
+	return true;
+}
+
 void URANDAct3Director::StartMission9()
 {
 	FRANDMission M; M.MissionID = Mission9ID; M.MissionName = FText::FromString(TEXT("Ponte"));
-	FRANDObjective O; O.ObjectiveText = FText::FromString(TEXT("Take or refuse the Berea floor")); M.Objectives.Add(O);
+	FRANDObjective O; O.ObjectiveText = FText::FromString(TEXT("Take or refuse the Berea floor on your phone  [Tab]")); M.Objectives.Add(O);
 	if (URANDMissionManager* Missions = URANDMissionManager::Get(this)) { Missions->RegisterMission(M); Missions->StartMission(Mission9ID); }
 	SendChoice(TEXT("Unknown number"),
 		FText::FromString(TEXT("Ponte. Whole floor. R350k. You see the CBD from the window and nobody sees you.")),
@@ -76,7 +85,7 @@ void URANDAct3Director::StartMission9()
 void URANDAct3Director::StartMission10()
 {
 	FRANDMission M; M.MissionID = Mission10ID; M.MissionName = FText::FromString(TEXT("Red notice"));
-	FRANDObjective O; O.ObjectiveText = FText::FromString(TEXT("Answer Interpol through Naidoo")); M.Objectives.Add(O);
+	FRANDObjective O; O.ObjectiveText = FText::FromString(TEXT("Answer Interpol on your phone  [Tab]")); M.Objectives.Add(O);
 	if (URANDMissionManager* Missions = URANDMissionManager::Get(this)) { Missions->RegisterMission(M); Missions->StartMission(Mission10ID); }
 	SendChoice(TEXT("Advocate Naidoo"),
 		FText::FromString(TEXT("Lyon asked Pretoria for a file. I can lose the request for R300k. Or we let it land.")),
@@ -87,7 +96,7 @@ void URANDAct3Director::StartMission10()
 void URANDAct3Director::StartMission11()
 {
 	FRANDMission M; M.MissionID = Mission11ID; M.MissionName = FText::FromString(TEXT("Cabinet"));
-	FRANDObjective O; O.ObjectiveText = FText::FromString(TEXT("Take the appointment or walk")); M.Objectives.Add(O);
+	FRANDObjective O; O.ObjectiveText = FText::FromString(TEXT("Answer Thandi on your phone  [Tab]")); M.Objectives.Add(O);
 	if (URANDMissionManager* Missions = URANDMissionManager::Get(this)) { Missions->RegisterMission(M); Missions->StartMission(Mission11ID); }
 	SendChoice(TEXT("Thandi Mokoena"),
 		FText::FromString(TEXT("There is a seat on the procurement council. You don't apply. You are appointed. Or you stay a contractor.")),
@@ -97,7 +106,7 @@ void URANDAct3Director::StartMission11()
 
 void URANDAct3Director::Finish()
 {
-	ARANDCharacter* Player = Cast<ARANDCharacter>(UGameplayStatics::GetPlayerCharacter(this, 0));
+	ARANDCharacter* Player = ARANDCharacter::Get(this);
 	if (!Player || !Player->GetCareerComponent()) return;
 	const EHeatLevel Peak = Player->GetWantedComponent() ? Player->GetWantedComponent()->GetPeakHeatLevel() : EHeatLevel::None;
 	if (Peak >= EHeatLevel::Burned)
@@ -120,7 +129,7 @@ void URANDAct3Director::Finish()
 
 void URANDAct3Director::HandlePhoneOption(FName ActionId)
 {
-	ARANDCharacter* Player = Cast<ARANDCharacter>(UGameplayStatics::GetPlayerCharacter(this, 0));
+	ARANDCharacter* Player = ARANDCharacter::Get(this);
 	if (!Player) return;
 
 	if (ActionId == TEXT("M9_Buy"))

@@ -23,11 +23,15 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Save")
 	void LoadGame();
 
+	/** Loads as soon as the campaign has finished its opening beat ("Continue" on the title). */
+	void LoadWhenReady();
+
 protected:
 	virtual void BeginPlay() override;
 
 private:
 	void SetupInput();
+	void RestoreCampaign(FName MissionID);
 
 	UFUNCTION()
 	void HandleManualSave();
@@ -48,4 +52,5 @@ private:
 	TObjectPtr<UInputAction> LoadAction;
 
 	FTimerHandle InputSetupTimer;
+	FTimerHandle LoadTimer;
 };
