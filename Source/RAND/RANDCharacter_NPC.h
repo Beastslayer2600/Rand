@@ -78,6 +78,9 @@ public:
 	/** Pace: strolling, or running away / running someone down. */
 	void SetRunning(bool bRunning);
 
+	/** Hit by a car. A fatal hit throws a ragdoll; returns false if he cannot be hurt. */
+	bool Strike(const FVector& CarVelocity, float Damage, AController* Driver, AActor* CarActor);
+
 	/** Set who this is and dress them for it. */
 	void SetIdentity(const FString& InName, ENPCType InType, bool bFeminine);
 
@@ -98,4 +101,7 @@ private:
 
 	UPROPERTY() TObjectPtr<class USkeletalMesh> MannyMesh;
 	UPROPERTY() TObjectPtr<class USkeletalMesh> QuinnMesh;
+
+	float LastStrike = -10.0f;
+	FVector StrikeVelocity = FVector::ZeroVector;
 };

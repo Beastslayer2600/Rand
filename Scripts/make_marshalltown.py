@@ -23,6 +23,14 @@ V, C = unreal.Vector, unreal.LinearColor
 SHAPES = {n: unreal.load_asset("/Engine/BasicShapes/" + n) for n in ("Cube", "Cylinder", "Sphere", "Cone", "Plane")}
 
 
+# Crash deformation reads the car body's vertices; packaged games strip them unless told not to.
+for part in ("SM_SportsCar", "SM_SportsCar_Glass"):
+    body = unreal.load_asset("/Game/Vehicles/SportsCar/" + part)
+    if body and not body.get_editor_property("allow_cpu_access"):
+        body.set_editor_property("allow_cpu_access", True)
+        print("CITY cpu access", part, EAL.save_loaded_asset(body))
+
+
 # --- materials ---------------------------------------------------------------
 def fresh(name, cls, factory):
     path = MATS + "/" + name

@@ -13,6 +13,9 @@
  *   -RANDPlaytest          drive, shoot, then play the whole campaign to an ending
  *   -RANDPlaytest=clean    same, refusing every bribe
  *   -RANDPlaytest=resume   press Continue on the title and check the last save comes back
+ *   -RANDPlaytest=drive    crash lab: acceleration, braking, cornering
+ *   -RANDPlaytest=walls    crash lab: full-width and offset barriers from 8 to 100 km/h
+ *   -RANDPlaytest=hits     crash lab: a pole, another car, a pedestrian, then repair
  *   -RANDShots             also save a screenshot at each step
  *
  * Results are logged as "PLAYTEST PASS/FAIL ..." and the game exits when done.
@@ -47,6 +50,13 @@ private:
 	void Check(bool bOk, const FString& What);
 	void Snap(const FString& Name);
 	void PlayCampaign();
+	void CrashLab();
+
+	int32 Lab = 0;
+	float LabTime = 0.0f, LabSpeed = 0.0f, LabPeak = 0.0f, LabDelta = 0.0f;
+	bool bLabHit = false;
+	FTransform LabStart;
+	TWeakObjectPtr<AActor> LabProp, LabCamera;
 	bool IsMode(const TCHAR* Name) const;
 
 	int32 SaveTest = 0;

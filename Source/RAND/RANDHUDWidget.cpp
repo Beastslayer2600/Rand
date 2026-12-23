@@ -360,7 +360,12 @@ void URANDHUDWidget::UpdateGear()
 	const URANDCombatComponent* Combat = Player->GetCombatComponent();
 	const bool bArmedOnFoot = !Player->GetVehicle() && Combat && Combat->IsArmed();
 	FString Line;
-	if (const ARANDVehicle* Car = Player->GetVehicle()) Line = FString::Printf(TEXT("%.0f km/h"), Car->GetSpeedKmh());
+	if (const ARANDVehicle* Car = Player->GetVehicle()) 
+	{
+		Line = FString::Printf(TEXT("%.0f km/h"), Car->GetSpeedKmh());
+		if (Car->GetEngineHealth() <= 0.0f) Line += TEXT("   Engine dead  [Backspace] repair");
+		else if (Car->GetEngineHealth() < 0.99f) Line += FString::Printf(TEXT("   Engine %.0f%%"), Car->GetEngineHealth() * 100.0f);
+	}
 	else if (bArmedOnFoot) Line = Combat->GetMag() > 0 ? FString::Printf(TEXT("%d / %d"), Combat->GetMag(), Combat->GetReserve()) : FString::Printf(TEXT("0 / %d   [R] reload"), Combat->GetReserve());
 	GearText->SetText(FText::FromString(Line));
 	Crosshair->SetVisibility(bArmedOnFoot ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);

@@ -8,10 +8,12 @@
 #include "RANDVehicle.generated.h"
 
 class ARANDCharacter;
+class UBoxComponent;
 class UCameraComponent;
 class UChaosWheeledVehicleMovementComponent;
 class UInputAction;
 class UInputMappingContext;
+class URANDCrashComponent;
 class URANDRadioComponent;
 class USpringArmComponent;
 class UStaticMeshComponent;
@@ -25,6 +27,11 @@ struct FInputActionValue;
  * the car; Andre is hidden and carried along by ARANDCharacter::SetDriving, so
  * every system that asks ARANDCharacter::Get still finds him. Setup follows
  * Epic's sports car template and needs no Blueprint.
+ *
+ * Crashes: URANDCrashComponent carries the bodywork on a node-and-beam lattice
+ * that meets the world and crumples. Chaos only collides the cabin inside it; the
+ * Hull box is what people bump into. Bent structure costs engine power, steering
+ * and grip, and hard stops hurt the driver. Backspace repairs.
  *
  * Theft heat: if bOwned is false, the first time Andre takes the car it is grand
  * theft auto and his UWantedComponent gets a SAPS heat bump.
@@ -66,10 +73,22 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Radio")
 	URANDRadioComponent* GetRadioComponent() const { return RadioComponent; }
 
+	UFUNCTION(BlueprintPure, Category = "Crash")
+	URANDCrashComponent* GetCrashComponent() const { return Crash; }
+
+	/** 1 = factory fresh, 0 = dead engine. */
+	UFUNCTION(BlueprintPure, Category = "Crash")
+	float GetEngineHealth() const { return EngineHealth; }
+
+	/** Panel-beaters: straight body, full power, back on its wheels. */
+	UFUNCTION(BlueprintCallable, Category = "Crash")
+	void Repair();
+
 	/** Drops Andre out at the driver door and gives him back control. */
 	void ExitVehicle();
 
 protected:
+	virtual void PreRegisterAllComponents() override;
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaSeconds) override;
 	virtual void SetupPlayerInputComponent(UInputComponent* PlayerInputComponent) override;
@@ -89,6 +108,13 @@ protected:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Vehicle")
 	TArray<TObjectPtr<UStaticMeshComponent>> WheelMeshes;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Crash")
+	TObjectPtr<URANDCrashComponent> Crash;
+
+	/** The car's outline for people, bullets and the interaction prompt. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Crash")
+	TObjectPtr<UBoxComponent> Hull;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Camera")
 	TObjectPtr<USpringArmComponent> CameraBoom;
@@ -110,7 +136,16 @@ private:
 	/** R while driving cycles the radio (reload keeps R on foot). */
 	UPROPERTY() TObjectPtr<UInputAction> RadioAction;
 
+	UPROPERTY() TObjectPtr<UInputAction> RepairAction;
+
 	float LastLookTime = -100.0f;
+	float EngineHealth = 1.0f;
+	float SteerPull = 0.0f;
+	float SteerInput = 0.0f;
+	float SteerWheel = 0.0f;
+	FVector WheelShift[4] = { FVector::ZeroVector, FVector::ZeroVector, FVector::ZeroVector, FVector::ZeroVector };
+	bool bWheelBent[4] = {};
+	FVector LastVelocity = FVector::ZeroVector;
 	float UpsideDownSeconds = 0.0f;
 
 	UChaosWheeledVehicleMovementComponent* Wheels() const;
@@ -127,8 +162,14 @@ private:
 	void HandleExit(const FInputActionValue& Value);
 	void HandleRadio(const FInputActionValue& Value);
 
+	void HandleRepair(const FInputActionValue& Value);
+
 	/** Hitting someone at speed hurts them, and people notice. */
-	UFUNCTION()
-	void HandleCarHit(UPrimitiveComponent* HitComponent, AActor* OtherActor, UPrimitiveComponent* OtherComp,
-		FVector NormalImpulse, const FHitResult& Hit);
+	void StrikePedestrians();
+
+	void HandleCrash(float DeltaVKmh, float PeakG);
+
+	/** Reads the bent structure back into engine, steering and wheels. */
+	void ApplyMechanicalDamage();
+	void PoseWheels();
 };

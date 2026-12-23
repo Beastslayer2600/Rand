@@ -37,3 +37,6 @@ Thumbs.db
 # (not redistributable in a public repo)
 /Content/Characters/Mannequins/
 /Content/Vehicles/
+
+# Packaged game (Scripts/build_and_package.ps1)
+Packaged/

@@ -1,6 +1,8 @@
 // Copyright Fortitudo Studio. All Rights Reserved.
 
 #include "RANDCharacter_NPC.h"
+#include "Engine/World.h"
+#include "GameFramework/DamageType.h"
 #include "RANDCharacter.h"
 #include "DialogueComponent.h"
 #include "HealthComponent.h"
@@ -115,12 +117,31 @@ void ARANDCharacter_NPC::ApplyLook()
 	}
 }
 
+bool ARANDCharacter_NPC::Strike(const FVector& CarVelocity, float Damage, AController* Driver, AActor* CarActor)
+{
+	if (!HealthComponent || HealthComponent->IsDead() || HealthComponent->bInvulnerable) return false;
+	const float Now = GetWorld()->GetTimeSeconds();
+	if (Now - LastStrike < 1.0f) return false;
+	LastStrike = Now;
+	StrikeVelocity = CarVelocity + FVector(0.0f, 0.0f, CarVelocity.Size() * 0.25f);
+	UGameplayStatics::ApplyDamage(this, Damage, Driver, CarActor, UDamageType::StaticClass());
+	if (!HealthComponent->IsDead()) LaunchCharacter(StrikeVelocity * 0.6f, true, true);
+	StrikeVelocity = FVector::ZeroVector;
+	return true;
+}
+
 void ARANDCharacter_NPC::HandleDeath()
 {
 	if (AController* Brain = GetController()) Brain->UnPossess();
 	GetCharacterMovement()->DisableMovement();
 	GetCapsuleComponent()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	if (UAnimSequence* Fall = LoadObject<UAnimSequence>(nullptr, TEXT("/Game/Characters/Mannequins/Anims/Death/MM_Death_Front_01.MM_Death_Front_01")))
+	if (!StrikeVelocity.IsZero())
+	{
+		GetMesh()->SetCollisionProfileName(TEXT("Ragdoll"));
+		GetMesh()->SetSimulatePhysics(true);
+		GetMesh()->SetAllPhysicsLinearVelocity(StrikeVelocity);
+	}
+	else if (UAnimSequence* Fall = LoadObject<UAnimSequence>(nullptr, TEXT("/Game/Characters/Mannequins/Anims/Death/MM_Death_Front_01.MM_Death_Front_01")))
 	{
 		GetMesh()->PlayAnimation(Fall, false);
 	}

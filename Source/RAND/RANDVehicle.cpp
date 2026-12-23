@@ -4,6 +4,7 @@
 #include "RANDVehicleWheels.h"
 #include "RANDCharacter.h"
 #include "RANDCharacter_NPC.h"
+#include "RANDCrashSim.h"
 #include "HealthComponent.h"
 #include "WantedComponent.h"
 #include "RANDRadioComponent.h"
@@ -11,14 +12,19 @@
 #include "Animation/AnimInstance.h"
 #include "Camera/CameraComponent.h"
 #include "ChaosWheeledVehicleMovementComponent.h"
+#include "Components/BoxComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Engine/OverlapResult.h"
 #include "Engine/SkeletalMesh.h"
+#include "Engine/World.h"
 #include "Engine/StaticMesh.h"
 #include "GameFramework/DamageType.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/SpringArmComponent.h"
 #include "Kismet/GameplayStatics.h"
+#include "PhysicsEngine/PhysicsAsset.h"
+#include "PhysicsEngine/SkeletalBodySetup.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "UObject/ConstructorHelpers.h"
 
@@ -28,6 +34,14 @@
 #include "InputActionValue.h"
 #include "InputMappingContext.h"
 #include "InputModifiers.h"
+
+namespace
+{
+	const FName WheelBones[] = { TEXT("Phys_Wheel_FL"), TEXT("Phys_Wheel_FR"), TEXT("Phys_Wheel_BL"), TEXT("Phys_Wheel_BR") };
+	const FVector WheelSpots[] = { FVector(135, -90, 30), FVector(135, 90, 30), FVector(-129, -90, 30), FVector(-129, 90, 30) };
+	constexpr float EngineTorque = 420.0f;
+	constexpr float TyreGrip[] = { 1.7f, 1.7f, 1.8f, 1.8f };
+}
 
 ARANDVehicle::ARANDVehicle()
 {
@@ -44,7 +58,22 @@ ARANDVehicle::ARANDVehicle()
 	GetMesh()->SetSimulatePhysics(true);
 	GetMesh()->SetCollisionProfileName(TEXT("Vehicle"));
 	GetMesh()->SetGenerateOverlapEvents(true); // so Andre's interaction sphere sees it
-	GetMesh()->SetNotifyRigidBodyCollision(true);
+	GetMesh()->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore); // people meet the Hull instead
+
+	Hull = CreateDefaultSubobject<UBoxComponent>(TEXT("Hull"));
+	Hull->SetupAttachment(GetMesh());
+	Hull->SetRelativeLocation(FVector(12.0f, 0.0f, 58.0f));
+	Hull->SetBoxExtent(FVector(228.0f, 104.0f, 54.0f));
+	Hull->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+	Hull->SetCollisionObjectType(ECC_Vehicle);
+	Hull->SetCollisionResponseToAllChannels(ECR_Ignore);
+	Hull->SetCollisionResponseToChannel(ECC_Pawn, ECR_Block);
+	Hull->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
+	Hull->SetCollisionResponseToChannel(ECC_WorldDynamic, ECR_Overlap);
+	Hull->SetGenerateOverlapEvents(true);
+	Hull->SetCanEverAffectNavigation(false);
+
+	Crash = CreateDefaultSubobject<URANDCrashComponent>(TEXT("Crash"));
 
 	Chassis = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Chassis"));
 	Chassis->SetupAttachment(GetMesh());
@@ -56,12 +85,11 @@ ARANDVehicle::ARANDVehicle()
 	Glass->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	if (GlassMesh.Succeeded()) Glass->SetStaticMesh(GlassMesh.Object);
 
-	const FName Bones[] = { TEXT("Phys_Wheel_FL"), TEXT("Phys_Wheel_FR"), TEXT("Phys_Wheel_BL"), TEXT("Phys_Wheel_BR") };
 	const TCHAR* Names[] = { TEXT("WheelFL"), TEXT("WheelFR"), TEXT("WheelBL"), TEXT("WheelBR") };
 	for (int32 i = 0; i < 4; ++i)
 	{
 		UStaticMeshComponent* Wheel = CreateDefaultSubobject<UStaticMeshComponent>(Names[i]);
-		Wheel->SetupAttachment(GetMesh(), Bones[i]);
+		Wheel->SetupAttachment(GetMesh(), WheelBones[i]);
 		Wheel->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		if (WheelMesh.Succeeded()) Wheel->SetStaticMesh(WheelMesh.Object);
 		if (i % 2 == 0) Wheel->SetRelativeRotation(FRotator(0.0f, 180.0f, 0.0f));
@@ -97,6 +125,7 @@ ARANDVehicle::ARANDVehicle()
 	SteerAction = MakeAction(TEXT("IA_Steer"), EInputActionValueType::Axis1D);
 	HandbrakeAction = MakeAction(TEXT("IA_Handbrake"), EInputActionValueType::Boolean);
 	LookAction = MakeAction(TEXT("IA_CarLook"), EInputActionValueType::Axis1D);
+	RepairAction = MakeAction(TEXT("IA_RepairCar"), EInputActionValueType::Boolean);
 	ExitAction = MakeAction(TEXT("IA_ExitVehicle"), EInputActionValueType::Boolean);
 	RadioAction = MakeAction(TEXT("IA_CycleRadio"), EInputActionValueType::Boolean);
 
@@ -115,17 +144,22 @@ void ARANDVehicle::ConfigurePhysics()
 	Move->DragCoefficient = 0.31f;
 	Move->bLegacyWheelFrictionPosition = true;
 
-	const FName Bones[] = { TEXT("Phys_Wheel_FL"), TEXT("Phys_Wheel_FR"), TEXT("Phys_Wheel_BL"), TEXT("Phys_Wheel_BR") };
 	Move->WheelSetups.SetNum(4);
 	for (int32 i = 0; i < 4; ++i)
 	{
 		Move->WheelSetups[i].WheelClass = i < 2 ? URANDWheelFront::StaticClass() : URANDWheelRear::StaticClass();
-		Move->WheelSetups[i].BoneName = Bones[i];
+		Move->WheelSetups[i].BoneName = WheelBones[i];
 		Move->WheelSetups[i].AdditionalOffset = FVector::ZeroVector;
 	}
 
-	// Tamer than the template's 750 Nm: these are city blocks, not a race track.
-	Move->EngineSetup.MaxTorque = 520.0f;
+	// A real coupe's mass, balance and rotational inertia (the inertia factors undo
+	// Chaos deriving it from the cabin box instead of the whole car).
+	Move->Mass = 1500.0f;
+	Move->bEnableCenterOfMassOverride = true;
+	Move->CenterOfMassOverride = FVector(5.0f, 0.0f, 42.0f);
+	Move->InertiaTensorScale = FVector(1.7f, 4.6f, 3.6f);
+
+	Move->EngineSetup.MaxTorque = EngineTorque;
 	Move->EngineSetup.MaxRPM = 7000.0f;
 	Move->EngineSetup.EngineIdleRPM = 900.0f;
 	Move->EngineSetup.EngineBrakeEffect = 0.25f;
@@ -152,9 +186,34 @@ void ARANDVehicle::ConfigurePhysics()
 	Move->SteeringSetup.AngleRatio = 0.7f;
 	FRichCurve* Steering = Move->SteeringSetup.SteeringCurve.GetRichCurve();
 	Steering->Reset();
+	// A key is all or nothing, so cap the wheel near the tyres' best slip angle for the speed.
 	Steering->AddKey(0.0f, 1.0f);
-	Steering->AddKey(40.0f, 0.75f);
-	Steering->AddKey(100.0f, 0.4f);
+	Steering->AddKey(20.0f, 0.85f);
+	Steering->AddKey(40.0f, 0.5f);
+	Steering->AddKey(60.0f, 0.35f);
+	Steering->AddKey(100.0f, 0.2f);
+	Steering->AddKey(160.0f, 0.14f);
+}
+
+void ARANDVehicle::PreRegisterAllComponents()
+{
+	Super::PreRegisterAllComponents();
+	// Chaos gets only the rigid cabin; everything outside it is the crumple zone.
+	// In-memory change to Epic's physics asset, shared by every car.
+	UPhysicsAsset* Physics = GetMesh()->GetPhysicsAsset();
+	const USkeletalMesh* Rig = GetMesh()->GetSkeletalMeshAsset();
+	if (!Physics || !Rig) return;
+	const int32 Root = Physics->FindBodyIndex(Rig->GetRefSkeleton().GetBoneName(0));
+	if (!Physics->SkeletalBodySetups.IsValidIndex(Root)) return;
+	FKAggregateGeom& Shape = Physics->SkeletalBodySetups[Root]->AggGeom;
+	const FBox& Cell = URANDCrashComponent::CabinCell;
+	if (Shape.GetElementCount() == 1 && Shape.BoxElems.Num() == 1 && FMath::IsNearlyEqual(Shape.BoxElems[0].X, Cell.GetSize().X, 0.1f)) return;
+	Shape.EmptyElements();
+	FKBoxElem Cabin(Cell.GetSize().X, Cell.GetSize().Y, Cell.GetSize().Z);
+	Cabin.Center = Cell.GetCenter();
+	Shape.BoxElems.Add(Cabin);
+	Physics->SkeletalBodySetups[Root]->InvalidatePhysicsData();
+	Physics->SkeletalBodySetups[Root]->CreatePhysicsMeshes();
 }
 
 void ARANDVehicle::BeginPlay()
@@ -168,7 +227,8 @@ void ARANDVehicle::BeginPlay()
 			Paint->SetVectorParameterValue(TEXT("Paint Tint"), PaintColor);
 		}
 	}
-	GetMesh()->OnComponentHit.AddDynamic(this, &ARANDVehicle::HandleCarHit);
+	Crash->Initialise(GetMesh(), { Chassis, Glass });
+	Crash->OnCrash.AddUObject(this, &ARANDVehicle::HandleCrash);
 	SetParkedState(true);
 }
 
@@ -187,6 +247,7 @@ void ARANDVehicle::ConfigureInputMappings()
 	VehicleMappingContext->MapKey(LookAction, EKeys::MouseX);
 	VehicleMappingContext->MapKey(ExitAction, EKeys::F);
 	VehicleMappingContext->MapKey(RadioAction, EKeys::R);
+	VehicleMappingContext->MapKey(RepairAction, EKeys::BackSpace);
 }
 
 void ARANDVehicle::SetParkedState(bool bParked)
@@ -194,6 +255,7 @@ void ARANDVehicle::SetParkedState(bool bParked)
 	UChaosWheeledVehicleMovementComponent* Move = Wheels();
 	Move->SetThrottleInput(0.0f);
 	Move->SetSteeringInput(0.0f);
+	SteerInput = SteerWheel = 0.0f;
 	Move->SetBrakeInput(0.0f);
 	Move->SetHandbrakeInput(bParked);
 	Move->SetParked(bParked);
@@ -207,7 +269,14 @@ float ARANDVehicle::GetSpeedKmh() const
 void ARANDVehicle::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+	PoseWheels();
+	StrikePedestrians();
+	LastVelocity = GetVelocity();
 	if (!DriverCharacter) return;
+
+	// Hands, not a switch: about a third of a second lock to lock, and bent suspension pulls.
+	SteerWheel = FMath::FInterpConstantTo(SteerWheel, SteerInput, DeltaSeconds, FMath::Abs(SteerInput) < 0.1f ? 5.0f : 3.0f);
+	Wheels()->SetSteeringInput(FMath::Clamp(SteerWheel + SteerPull, -1.0f, 1.0f));
 
 	GetMesh()->SetAngularDamping(Wheels()->IsMovingOnGround() ? 0.0f : 3.0f);
 
@@ -316,15 +385,17 @@ void ARANDVehicle::SetupPlayerInputComponent(UInputComponent* PlayerInputCompone
 		EIC->BindAction(HandbrakeAction, ETriggerEvent::Completed, this, &ARANDVehicle::HandbrakeOff);
 		EIC->BindAction(LookAction, ETriggerEvent::Triggered, this, &ARANDVehicle::Look);
 		EIC->BindAction(ExitAction, ETriggerEvent::Started, this, &ARANDVehicle::HandleExit);
+		EIC->BindAction(RepairAction, ETriggerEvent::Started, this, &ARANDVehicle::HandleRepair);
 		EIC->BindAction(RadioAction, ETriggerEvent::Started, this, &ARANDVehicle::HandleRadio);
 	}
 }
 
 void ARANDVehicle::Throttle(const FInputActionValue& Value) { Wheels()->SetThrottleInput(Value.Get<float>()); }
 void ARANDVehicle::Brake(const FInputActionValue& Value) { Wheels()->SetBrakeInput(Value.Get<float>()); }
-void ARANDVehicle::Steer(const FInputActionValue& Value) { Wheels()->SetSteeringInput(Value.Get<float>()); }
+void ARANDVehicle::Steer(const FInputActionValue& Value) { SteerInput = Value.Get<float>(); }
 void ARANDVehicle::HandbrakeOn(const FInputActionValue&) { Wheels()->SetHandbrakeInput(true); }
 void ARANDVehicle::HandbrakeOff(const FInputActionValue&) { Wheels()->SetHandbrakeInput(false); }
+void ARANDVehicle::HandleRepair(const FInputActionValue&) { Repair(); }
 void ARANDVehicle::HandleExit(const FInputActionValue&) { ExitVehicle(); }
 void ARANDVehicle::HandleRadio(const FInputActionValue&) { RadioComponent->CycleStation(); }
 
@@ -334,11 +405,86 @@ void ARANDVehicle::Look(const FInputActionValue& Value)
 	CameraBoom->AddLocalRotation(FRotator(0.0f, Value.Get<float>() * 1.5f, 0.0f));
 }
 
-void ARANDVehicle::HandleCarHit(UPrimitiveComponent*, AActor* OtherActor, UPrimitiveComponent*, FVector, const FHitResult&)
+// --- Crashes ----------------------------------------------------------------
+
+void ARANDVehicle::StrikePedestrians()
 {
-	ARANDCharacter_NPC* Victim = Cast<ARANDCharacter_NPC>(OtherActor);
-	if (!DriverCharacter || !Victim || GetSpeedKmh() < 20.0f) return;
-	if (!Victim->GetHealthComponent() || Victim->GetHealthComponent()->IsDead()) return;
-	UGameplayStatics::ApplyDamage(Victim, 100.0f, GetController(), this, UDamageType::StaticClass());
-	if (UWantedComponent* Heat = DriverCharacter->GetWantedComponent()) Heat->AddHeat(EAgency::SAPS, 20.0f);
+	const float Speed = LastVelocity.Size() * 0.036f;
+	if (Speed < 10.0f) return;
+	TArray<FOverlapResult> Hits;
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(CarStrike), false, this);
+	GetWorld()->OverlapMultiByObjectType(Hits, Hull->GetComponentLocation(), Hull->GetComponentQuat(),
+		FCollisionObjectQueryParams(ECC_Pawn), FCollisionShape::MakeBox(Hull->GetScaledBoxExtent() + FVector(12.0f)), Params);
+	for (const FOverlapResult& Hit : Hits)
+	{
+		ARANDCharacter_NPC* Victim = Cast<ARANDCharacter_NPC>(Hit.GetActor());
+		if (!Victim || !Victim->GetHealthComponent() || Victim->GetHealthComponent()->IsDead()) continue;
+		// Only people in its path: brushing past a parked-in pedestrian is not a collision.
+		if (((Victim->GetActorLocation() - GetActorLocation()) | LastVelocity) <= 0.0f) continue;
+		// About 40 km/h upward is usually fatal.
+		if (!Victim->Strike(LastVelocity, (Speed - 5.0f) * 3.0f, GetController(), this)) continue;
+		if (!DriverCharacter) continue;
+		if (UWantedComponent* Heat = DriverCharacter->GetWantedComponent()) Heat->AddHeat(EAgency::SAPS, 20.0f);
+	}
+}
+
+void ARANDVehicle::HandleCrash(float DeltaVKmh, float PeakG)
+{
+	ApplyMechanicalDamage();
+	if (!DriverCharacter) return;
+	// Belted driver: bruised past 25 km/h of speed change, unlikely to walk away past 90.
+	const float Hurt = (DeltaVKmh - 25.0f) * 1.5f;
+	if (Hurt > 0.0f) UGameplayStatics::ApplyDamage(DriverCharacter, Hurt, nullptr, this, UDamageType::StaticClass());
+}
+
+void ARANDVehicle::ApplyMechanicalDamage()
+{
+	UChaosWheeledVehicleMovementComponent* Move = Wheels();
+	const float Radiator = Crash->GetDisplacement(FVector(215.0f, 0.0f, 50.0f)).Size();
+	EngineHealth = 1.0f - FMath::Clamp((Radiator - 15.0f) / 45.0f, 0.0f, 1.0f);
+	Move->SetMaxEngineTorque(EngineTorque * EngineHealth);
+
+	for (int32 i = 0; i < 4; ++i)
+	{
+		WheelShift[i] = Crash->GetDisplacement(WheelSpots[i]).GetClampedToMaxSize(45.0f);
+		const float Bent = WheelShift[i].Size();
+		bWheelBent[i] = Bent > 18.0f;
+		Move->SetWheelFrictionMultiplier(i, TyreGrip[i] * (1.0f - 0.6f * FMath::Clamp(Bent / 35.0f, 0.0f, 1.0f)));
+		// Bodywork folded onto the tyre drags it.
+		Move->SetTorqueCombineMethod(bWheelBent[i] ? ETorqueCombineMethod::Additive : ETorqueCombineMethod::None, i);
+	}
+	// One front wheel pushed back, or both shoved sideways, and it no longer tracks straight.
+	SteerPull = FMath::Clamp((WheelShift[0].X - WheelShift[1].X) * -0.008f + (WheelShift[0].Y + WheelShift[1].Y) * 0.006f, -0.45f, 0.45f);
+}
+
+void ARANDVehicle::PoseWheels()
+{
+	if (Crash->GetMaxCrush() <= 0.0f) return;
+	const FQuat Car = GetMesh()->GetComponentQuat();
+	for (int32 i = 0; i < 4; ++i)
+	{
+		if (Crash->IsSimulating()) WheelShift[i] = Crash->GetDisplacement(WheelSpots[i]).GetClampedToMaxSize(45.0f);
+		if (bWheelBent[i]) Wheels()->SetBrakeTorque((WheelShift[i].Size() - 18.0f) * 25.0f, i);
+		if (WheelShift[i].IsNearlyZero(0.5f)) continue;
+		// The bone spins, so work out the bent pose in car space and hand back a local one.
+		const FTransform Bone = GetMesh()->GetSocketTransform(WheelBones[i]);
+		const FQuat Factory(FRotator(0.0f, i % 2 == 0 ? 180.0f : 0.0f, 0.0f));
+		const FQuat Bend = Car * FQuat(FRotator(0.0f, (WheelShift[i].X * (i % 2 ? 1 : -1)) * 0.5f, WheelShift[i].Y * 0.6f)) * Car.Inverse();
+		const FTransform Bent(Bend * Bone.GetRotation() * Factory, Bone.GetLocation() + Car.RotateVector(WheelShift[i]));
+		WheelMeshes[i]->SetRelativeTransform(Bent.GetRelativeTransform(Bone));
+	}
+}
+
+void ARANDVehicle::Repair()
+{
+	Crash->Repair();
+	for (int32 i = 0; i < 4; ++i)
+	{
+		WheelMeshes[i]->SetRelativeTransform(FTransform(FRotator(0.0f, i % 2 == 0 ? 180.0f : 0.0f, 0.0f)));
+	}
+	ApplyMechanicalDamage(); // reads zero displacement: restores power, grip and tracking
+	SetActorTransform(FTransform(FRotator(0.0f, GetActorRotation().Yaw, 0.0f), GetActorLocation() + FVector(0.0f, 0.0f, 25.0f)),
+		false, nullptr, ETeleportType::TeleportPhysics);
+	GetMesh()->SetPhysicsLinearVelocity(FVector::ZeroVector);
+	GetMesh()->SetPhysicsAngularVelocityInDegrees(FVector::ZeroVector);
 }

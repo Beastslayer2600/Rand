@@ -11,7 +11,13 @@
 #include "RANDPhoneWidget.h"
 #include "RANDRadioComponent.h"
 #include "RANDSaveGame.h"
+#include "RANDCrashSim.h"
 #include "RANDVehicle.h"
+#include "Camera/CameraActor.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/StaticMeshActor.h"
 #include "EconomyComponent.h"
 #include "HealthComponent.h"
 #include "WantedComponent.h"
@@ -116,6 +122,7 @@ void URANDPlaytest::Tick(float DeltaTime)
 		else Check(true, TEXT("Enter starts the game"));
 		Next();
 		if (IsMode(TEXT("resume"))) Step = 20;
+		if (IsMode(TEXT("drive")) || IsMode(TEXT("walls")) || IsMode(TEXT("hits"))) Step = 30;
 		break;
 	case 2: // walk
 		if (StepTime < 3.5f) break;
@@ -234,6 +241,9 @@ void URANDPlaytest::Tick(float DeltaTime)
 		Check(URANDMissionManager::Get(this)->GetObjectiveTarget() != nullptr, TEXT("and its objective is marked"));
 		Step = 11; StepTime = 0.0f;
 		break;
+	case 30:
+		CrashLab();
+		break;
 	case 9:
 		PlayCampaign();
 		break;
@@ -245,6 +255,250 @@ void URANDPlaytest::Tick(float DeltaTime)
 		break;
 	case 11:
 		if (StepTime > 1.0f) Finish();
+		break;
+	default:
+		break;
+	}
+}
+
+void URANDPlaytest::CrashLab()
+{
+	ARANDCharacter* Andre = ARANDCharacter::Get(this);
+	UWorld* World = GetWorld();
+	APlayerController* PC = World->GetFirstPlayerController();
+	LabTime += FApp::GetDeltaTime();
+	const float T = LabTime;
+
+	auto Phase = [this](int32 To) { Lab = To; LabTime = 0.0f; bLabHit = false; };
+	auto Prop = [&](const TCHAR* Shape, FVector Ahead, FVector Scale)
+	{
+		if (LabProp.IsValid()) LabProp->Destroy();
+		AStaticMeshActor* A = World->SpawnActor<AStaticMeshActor>(LabStart.TransformPosition(Ahead), LabStart.Rotator());
+		A->SetMobility(EComponentMobility::Movable);
+		A->GetStaticMeshComponent()->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, Shape));
+		A->SetActorScale3D(Scale);
+		A->GetStaticMeshComponent()->SetCollisionProfileName(TEXT("BlockAll"));
+		LabProp = A;
+	};
+	auto Launch = [&](float Kmh)
+	{
+		Car->Repair();
+		Car->SetActorTransform(LabStart, false, nullptr, ETeleportType::TeleportPhysics);
+		Car->GetMesh()->SetPhysicsLinearVelocity(LabStart.GetRotation().GetForwardVector() * Kmh / 0.036f);
+		LabSpeed = Kmh;
+		LabDelta = LabPeak = 0.0f;
+		Andre->GetHealthComponent()->Revive();
+		Andre->GetWantedComponent()->ClearAllHeat();
+	};
+	auto Look = [&](FVector Eye, FVector At)
+	{
+		if (!LabCamera.IsValid()) LabCamera = World->SpawnActor<ACameraActor>();
+		const FVector From = LabStart.TransformPosition(Eye);
+		LabCamera->SetActorLocationAndRotation(From, (LabStart.TransformPosition(At) - From).Rotation());
+		PC->SetViewTarget(LabCamera.Get());
+	};
+	const FVector Local = Car.IsValid() ? LabStart.InverseTransformPosition(Car->GetActorLocation()) : FVector::ZeroVector;
+	const FVector LocalVel = Car.IsValid() ? LabStart.InverseTransformVectorNoScale(Car->GetVelocity()) * 0.036f : FVector::ZeroVector;
+	// What a crash lab quotes: how much shorter the car got at the bumper, not the worst single node.
+	float Crush = 0.0f;
+	for (const float Side : { -60.0f, -30.0f, 0.0f, 30.0f, 60.0f })
+	{
+		if (Car.IsValid()) Crush = FMath::Max(Crush, -Car->GetCrashComponent()->GetDisplacement(FVector(235.0f, Side, 50.0f)).X);
+	}
+	auto Report = [&](const FString& Name)
+	{
+		return FString::Printf(TEXT("%s: speed change %.0f km/h, peak %.0f g, crush %.0f cm, leaves at %.0f km/h, turned %.0f deg, engine %.0f%%, Andre %.0f hp"), *Name, LabDelta, LabPeak, Crush,
+			LocalVel.X, FRotator::NormalizeAxis(Car->GetActorRotation().Yaw - LabStart.Rotator().Yaw), Car->GetEngineHealth() * 100.0f, Andre->GetHealthComponent()->GetHealth());
+	};
+
+	switch (Lab)
+	{
+	case 0:
+		if (T < 2.0f) break; // let it settle on its springs
+		for (TActorIterator<ARANDVehicle> It(World); It; ++It) if (It->bOwned) Car = *It;
+		if (!Car.IsValid()) { Check(false, TEXT("lab car")); Finish(); return; }
+		LabStart = FTransform(FRotator(0.0f, Car->GetActorRotation().Yaw, 0.0f), Car->GetActorLocation());
+		IInteractable::Execute_OnInteract(Car.Get(), Andre);
+		Car->GetCrashComponent()->OnCrash.AddWeakLambda(this, [this](float DeltaV, float G) { if (DeltaV > LabDelta) { LabDelta = DeltaV; LabPeak = G; } });
+		{
+			const FBodyInstance* Rigid = Car->GetMesh()->GetBodyInstance();
+			const FVector I = Rigid->GetBodyInertiaTensor() / 10000.0f;
+			UE_LOG(LogRANDPlaytest, Display, TEXT("PLAYTEST ....  mass %.0f kg, inertia roll %.0f pitch %.0f yaw %.0f kg m2, height %.0f"), Rigid->GetBodyMass(), I.X, I.Y, I.Z, Car->GetActorLocation().Z);
+		}
+		Phase(IsMode(TEXT("walls")) ? 35 : IsMode(TEXT("hits")) ? 70 : 1);
+		break;
+	case 99:
+		UE_LOG(LogRANDPlaytest, Display, TEXT("PLAYTEST ....  crash solver: worst frame %.1f ms, %.0f us per step per car, bodywork %.2f ms a frame"), World->GetSubsystem<URANDCrashSubsystem>()->WorstMs,
+			(World->GetSubsystem<URANDCrashSubsystem>()->TotalMs - World->GetSubsystem<URANDCrashSubsystem>()->SkinMs) * 1000.0 / FMath::Max<int64>(1, World->GetSubsystem<URANDCrashSubsystem>()->TotalSteps),
+			World->GetSubsystem<URANDCrashSubsystem>()->SkinMs / FMath::Max<int64>(1, World->GetSubsystem<URANDCrashSubsystem>()->SkinFrames));
+		Step = 11;
+		StepTime = 0.0f;
+		break;
+	case 1: // full throttle, then brakes
+		if (!bLabHit) { bLabHit = true; Mark = FVector::ZeroVector; Key(EKeys::W, true); LabSpeed = 0.0f; }
+		if (LabSpeed == 0.0f && Car->GetSpeedKmh() >= 80.0f) LabSpeed = T;
+		if (Car->GetSpeedKmh() < 80.0f && T < 12.0f) break;
+		Check(LabSpeed > 3.0f && LabSpeed < 8.0f, FString::Printf(TEXT("0 to 80 km/h in %.1f s over %.0f m (a quick road car: 4 to 6 s)"), T, Local.X / 100.0f));
+		Key(EKeys::W, false);
+		Key(EKeys::S, true);
+		Mark = Car->GetActorLocation();
+		Phase(2);
+		break;
+	case 2:
+		if (Car->GetSpeedKmh() > 2.0f && T < 8.0f) break;
+		{
+			const float Distance = FVector::Dist2D(Mark, Car->GetActorLocation()) / 100.0f;
+			// v^2 / 2d: 80 km/h is 22.2 m/s.
+			Check(Distance > 20.0f && Distance < 36.0f, FString::Printf(TEXT("80 to 0 km/h in %.0f m, %.2f g (dry road: 25 to 30 m)"), Distance, 22.2f * 22.2f / (2.0f * Distance * 9.81f)));
+		}
+		Key(EKeys::S, false);
+		Launch(55.0f);
+		MarkValue = 0.0f;
+		Key(EKeys::D, true);
+		Phase(3);
+		break;
+	case 3: // steady turn
+		if (T > 0.8f)
+		{
+			// Average turn rate of the path itself times speed, from here to the end of the phase.
+			const FVector Now = Car->GetVelocity();
+			if (!bLabHit) { bLabHit = true; Mark = Now; LabSpeed = T; }
+			else if (T > LabSpeed + 0.3f) LabPeak = FMath::Acos(FMath::Clamp(Now.GetSafeNormal2D() | Mark.GetSafeNormal2D(), -1.0, 1.0)) / (T - LabSpeed) * (Now.Size2D() + Mark.Size2D()) / 2.0f / 981.0f;
+			MarkValue = FMath::Max(MarkValue, FMath::Abs(Car->GetActorRotation().Roll));
+		}
+		if (T < 1.6f) break;
+		Key(EKeys::D, false);
+		Check(LabPeak > 0.6f && LabPeak < 1.5f && Car->GetActorUpVector().Z > 0.9f, FString::Printf(TEXT("hard corner pulls %.2f g with %.1f deg of body roll (road car: 0.8 to 1.0 g)"), LabPeak, MarkValue));
+		Phase(99);
+		break;
+	case 35:
+		Prop(TEXT("/Engine/BasicShapes/Cube.Cube"), FVector(1500, 0, 100), FVector(2, 8, 4));
+		Look(FVector(850, -620, 230), FVector(1230, 0, 40));
+		Launch(8.0f);
+		Car->SetActorLocation(LabStart.TransformPosition(FVector(1100, 0, 0)), false, nullptr, ETeleportType::TeleportPhysics);
+		Phase(4);
+		break;
+	case 4:
+		if (T < 2.0f) break;
+		Check(Crush < 12.0f, Report(TEXT("8 km/h bump")));
+		Launch(56.0f);
+		Phase(5);
+		break;
+	case 5: // the standard full-width barrier test
+		if (!bLabHit && Crush > 30.0f) { bLabHit = true; Snap(TEXT("crash_wall_during")); }
+		if (T < 2.5f) break;
+		Snap(TEXT("crash_wall56"));
+		Check(Crush > 35.0f && Crush < 95.0f && LabPeak > 20.0f && LabPeak < 70.0f && LocalVel.X > -12.0f, Report(TEXT("56 km/h wall (real: 45 to 70 cm, 30 to 50 g, small rebound)")));
+		Phase(50);
+		break;
+	case 50:
+		if (T < 0.3f) break;
+		Launch(100.0f);
+		Phase(6);
+		break;
+	case 6:
+		if (T < 2.0f) break;
+		Snap(TEXT("crash_wall100"));
+		Check(Crush > 60.0f && Local.X < 1420.0f && Car->GetEngineHealth() <= 0.0f, Report(TEXT("100 km/h wall")));
+		Phase(60);
+		break;
+	case 60:
+		if (T < 0.3f) break;
+		Prop(TEXT("/Engine/BasicShapes/Cube.Cube"), FVector(1500, 110, 100), FVector(2, 1.6f, 4));
+		Launch(64.0f);
+		Phase(7);
+		break;
+	case 7: // overlap test: must swing round the corner it caught
+		if (T < 2.5f) break;
+		Snap(TEXT("crash_offset64"));
+		Check(FMath::Abs(Car->GetActorRotation().Yaw - LabStart.Rotator().Yaw) > 5.0f, Report(TEXT("64 km/h offset wall")));
+		Phase(99);
+		break;
+	case 70:
+		if (T < 0.3f) break;
+		Look(FVector(850, -620, 230), FVector(1230, 0, 40));
+		Prop(TEXT("/Engine/BasicShapes/Cylinder.Cylinder"), FVector(1500, 0, 150), FVector(0.3f, 0.3f, 5));
+		Launch(50.0f);
+		Phase(8);
+		break;
+	case 8: // pole: deep and narrow
+	{
+		if (T < 2.5f) break;
+		Snap(TEXT("crash_pole50"));
+		const float Middle = Car->GetCrashComponent()->GetDisplacement(FVector(225, 0, 50)).Size();
+		const float Corner = Car->GetCrashComponent()->GetDisplacement(FVector(215, 85, 50)).Size();
+		Check(Middle > 30.0f && Middle > Corner * 1.4f && Local.X < 1420.0f, Report(FString::Printf(TEXT("50 km/h pole, centre %.0f cm vs corner %.0f cm"), Middle, Corner)));
+		Phase(80);
+		break;
+	}
+	case 80: // into a parked car, off centre
+		if (T < 0.3f) break;
+		if (LabProp.IsValid()) LabProp->Destroy();
+		for (TActorIterator<ARANDVehicle> It(World); It; ++It)
+		{
+			if (*It == Car.Get()) continue;
+			LabProp = *It;
+			It->SetActorTransform(FTransform(LabStart.GetRotation() * FQuat(FRotator(0, 180, 0)), LabStart.TransformPosition(FVector(1500, 60, 0))), false, nullptr, ETeleportType::TeleportPhysics);
+			break;
+		}
+		Launch(60.0f);
+		MarkValue = 0.0f;
+		Phase(9);
+		break;
+	case 9:
+	{
+		ARANDVehicle* Other = Cast<ARANDVehicle>(LabProp.Get());
+		const float OtherSpeed = LabStart.InverseTransformVectorNoScale(Other->GetVelocity()).X * 0.036f;
+		if (!bLabHit)
+		{
+			LabSpeed = LocalVel.X + 0.0f > 0.0f && !Car->GetCrashComponent()->IsSimulating() ? LocalVel.X : LabSpeed;
+			if (MarkValue == 0.0f && Car->GetCrashComponent()->IsSimulating()) MarkValue = T;
+			if ((MarkValue > 0.0f && T > MarkValue + 0.2f) || T > 2.5f)
+			{
+				bLabHit = true;
+				Check(FMath::Abs(LocalVel.X + OtherSpeed - LabSpeed) < LabSpeed * 0.3f && OtherSpeed > 10.0f, FString::Printf(
+					TEXT("car into car: %.0f + 0 km/h before, %.0f + %.0f after (momentum kept)"), LabSpeed, LocalVel.X, OtherSpeed));
+				Check(Crush > 10.0f && Other->GetCrashComponent()->GetMaxCrush() > 10.0f, FString::Printf(TEXT("both crumple: %.0f cm and %.0f cm"), Crush, Other->GetCrashComponent()->GetMaxCrush()));
+			}
+		}
+		if (T < 3.0f) break;
+		Snap(TEXT("crash_cars"));
+		Phase(90);
+		break;
+	}
+	case 90: // a pedestrian
+		if (T < 0.3f) break;
+		LabProp->SetActorLocation(LabStart.TransformPosition(FVector(6000, 0, 0)), false, nullptr, ETeleportType::TeleportPhysics);
+		for (TActorIterator<ARANDCharacter_NPC> It(World); It; ++It)
+		{
+			if (It->GetHealthComponent()->bInvulnerable || It->GetHealthComponent()->IsDead()) continue;
+			LabProp = *It;
+			if (AController* Brain = It->GetController()) Brain->UnPossess();
+			It->TeleportTo(LabStart.TransformPosition(FVector(1000, 0, 100)), FRotator::ZeroRotator, false, true);
+			break;
+		}
+		Launch(50.0f);
+		Phase(10);
+		break;
+	case 10:
+	{
+		ARANDCharacter_NPC* Person = Cast<ARANDCharacter_NPC>(LabProp.Get());
+		if (!bLabHit && Person && Person->GetHealthComponent()->IsDead()) { bLabHit = true; LabTime = 10.0f; }
+		if (T < 3.0f || (bLabHit && T < 10.35f)) break;
+		Snap(TEXT("crash_person"));
+		Check(bLabHit && Person->GetMesh()->IsSimulatingPhysics(), TEXT("50 km/h pedestrian: thrown as a ragdoll"));
+		Phase(11);
+		break;
+	}
+	case 11:
+		if (T < 0.5f) break;
+		Tap(EKeys::BackSpace);
+		Phase(12);
+		break;
+	case 12:
+		if (T < 0.5f) break;
+		Check(Crush == 0.0f && Car->GetEngineHealth() == 1.0f, TEXT("Backspace repairs the car"));
+		Phase(99);
 		break;
 	default:
 		break;

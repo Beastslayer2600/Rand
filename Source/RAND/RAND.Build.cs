@@ -16,6 +16,8 @@ public class RAND : ModuleRules
 			"InputCore",
 			"EnhancedInput",
 			"ChaosVehicles",
+			"PhysicsCore",
+			"ProceduralMeshComponent",
 			"UMG",
 			"Slate",
 			"SlateCore",
