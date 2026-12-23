@@ -17,6 +17,7 @@
  *   -RANDPlaytest=walls    crash lab: full-width and offset barriers from 8 to 100 km/h
  *   -RANDPlaytest=hits     crash lab: a pole, another car, a pedestrian, then repair
  *   -RANDPlaytest=traffic head on into a coupe and a minibus that are being driven
+ *   -RANDPlaytest=jobs     play every side job, then check load shedding
  *   -RANDPlaytest=sound    write every sound to Saved/Playtest/sound.wav
  *   -RANDPlaytest=look     two screenshots of the street, for -RANDHour=19 and the like
  *   -RANDShots             also save a screenshot at each step
@@ -55,6 +56,7 @@ private:
 	void PlayCampaign();
 	void CrashLab();
 	void TrafficLab();
+	void SideJobLab();
 	FString LastQuestion;
 	int32 Pick = 0;
 	float AskedAt = 0.0f;

@@ -1,4 +1,4 @@
-// Copyright Fortitudo Studio. All Rights Reserved.
+﻿// Copyright Fortitudo Studio. All Rights Reserved.
 
 #pragma once
 
@@ -26,6 +26,11 @@ public:
 	/** A save is being loaded: whatever was on offer or under way is gone. */
 	void ResetOffer();
 
+	/** Texts him a job now: a given one, or any of them. False while the phone is waiting for another answer. */
+	bool OfferJob(int32 Which = INDEX_NONE);
+	bool IsBusy() const { return Offered != INDEX_NONE || Running != INDEX_NONE; }
+	static int32 NumJobs();
+
 protected:
 	virtual void BeginPlay() override;
 
@@ -40,7 +45,6 @@ private:
 	UFUNCTION() void HandleHourPassed(int32 Day, int32 Hour);
 	UFUNCTION() void HandlePhoneOption(FName ActionId);
 	void BindPhone();
-	void OfferJob();
 	void NextLeg();
 	void Reached();
 

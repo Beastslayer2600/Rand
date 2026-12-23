@@ -180,7 +180,7 @@ void URANDWeatherComponent::UpdatePower(int32 Day, int32 Hour)
 		OnLoadSheddingChanged.Broadcast(EskomStage);
 		ARANDHUD::Notify(this, bOut ? TEXT("The power is off. So are the cameras.") : TEXT("The power is back."), bOut ? RANDUI::Gold : RANDUI::Paper);
 	}
-	else if (!bOut && Phone && Hour % 2 == 1 && IsOutageAt(Day, Hour + 1))
+	else if (!bOut && Phone && Hour % 2 == 1 && Hour != 23 && IsOutageAt(Day, Hour + 1))
 	{
 		Phone->ReceiveMessage(TEXT("City Power"), FText::FromString(FString::Printf(TEXT("Stage %d load shedding. Marshalltown is off from %02d:00 to %02d:00."), EskomStage, (Hour + 1) % 24, (Hour + 3) % 24)));
 	}

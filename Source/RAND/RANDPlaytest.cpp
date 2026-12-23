@@ -13,6 +13,11 @@
 #include "RANDSaveGame.h"
 #include "RANDCrashSim.h"
 #include "RANDVehicle.h"
+#include "RANDGameMode.h"
+#include "RANDSideHustleComponent.h"
+#include "RANDSkyComponent.h"
+#include "RANDWeatherComponent.h"
+#include "TimeComponent.h"
 #include "RANDAudio.h"
 #include "RANDTraffic.h"
 #include "RANDProperty.h"
@@ -132,6 +137,7 @@ void URANDPlaytest::Tick(float DeltaTime)
 		if (IsMode(TEXT("resume"))) Step = 20;
 		if (IsMode(TEXT("traffic"))) Step = 31;
 		if (IsMode(TEXT("look"))) Step = 32;
+		if (IsMode(TEXT("jobs"))) Step = 33;
 		if (IsMode(TEXT("sound")))
 		{
 			Check(URANDAudio::WriteDemo(FPaths::ProjectSavedDir() / TEXT("Playtest/sound.wav")), TEXT("sound demo written"));
@@ -291,6 +297,10 @@ void URANDPlaytest::Tick(float DeltaTime)
 			for (TActorIterator<ARANDTaxi> It(GetWorld()); It; ++It) if (!It->ActorHasTag(TEXT("Parked"))) It->Destroy();
 		}
 		CrashLab();
+		break;
+	case 33:
+		if (StepTime < 3.0f) break; // after the starting money has arrived
+		SideJobLab();
 		break;
 	case 31:
 		TrafficLab();
@@ -602,6 +612,78 @@ void URANDPlaytest::CrashLab()
 	default:
 		break;
 	}
+}
+
+void URANDPlaytest::SideJobLab()
+{
+	ARANDCharacter* Andre = ARANDCharacter::Get(this);
+	URANDSideHustleComponent* Jobs = URANDSideHustleComponent::Get(this);
+	URANDPhoneWidget* Phone = URANDPhoneWidget::GetPhone(this);
+	URANDTimeComponent* Clock = URANDTimeComponent::Get(this);
+	URANDWeatherComponent* Weather = GetWorld()->GetAuthGameMode<ARANDGameMode>()->GetWeatherComponent();
+	LabTime += FApp::GetDeltaTime();
+	if (Total < NextTap) return;
+	NextTap = Total + 0.6f;
+
+	if (Lab < URANDSideHustleComponent::NumJobs())
+	{
+		if (LabTime < 2.0f && !LastSide.IsValid() && !Jobs->IsBusy() && SideJobs == 0)
+		{
+			MarkValue = Andre->GetEconomyComponent()->GetBalance();
+			Jobs->OfferJob(Lab);
+			return;
+		}
+		AActor* Target = URANDMissionManager::Get(this)->GetSideTarget();
+		if (!Jobs->IsBusy() && SideJobs > 0)
+		{
+			const float Paid = Andre->GetEconomyComponent()->GetBalance() - MarkValue;
+			Check(SideJobs == 2 && Paid > 7000.0f, FString::Printf(TEXT("side job %d: %d legs, paid %s, SAPS %.0f Hawks %.0f rivals %.0f"), Lab + 1, SideJobs, *ARANDHUD::Rand(Paid),
+				Andre->GetWantedComponent()->GetRawHeat(EAgency::SAPS), Andre->GetWantedComponent()->GetRawHeat(EAgency::Hawks), Andre->GetWantedComponent()->GetRawHeat(EAgency::Rivals)));
+			Andre->GetWantedComponent()->ClearAllHeat();
+			++Lab; SideJobs = 0; LastSide = nullptr; LabTime = 0.0f;
+			return;
+		}
+		if (LabTime > 25.0f)
+		{
+			Check(false, FString::Printf(TEXT("side job %d stuck: %d legs, busy %d, question '%s'"), Lab + 1, SideJobs, Jobs->IsBusy(), *Phone->GetPendingText()));
+			Jobs->ResetOffer();
+			++Lab; SideJobs = 0; LastSide = nullptr; LabTime = 0.0f;
+			return;
+		}
+		if (!Target)
+		{
+			if (Phone->HasPendingChoice() && !Phone->IsOpen()) { Tap(EKeys::Tab); NextTap = Total + 1.2f; }
+			else if (Phone->HasPendingChoice()) Tap(EKeys::One);
+			return;
+		}
+		if (Phone->IsOpen()) { Tap(EKeys::Tab); return; }
+		if (LastSide != Target)
+		{
+			LastSide = Target;
+			++SideJobs;
+			Andre->TeleportTo(Target->GetActorLocation() - Target->GetActorForwardVector() * 100.0f + FVector(0, 0, 30), Target->GetActorRotation(), false, true);
+		}
+		else Tap(EKeys::E);
+		return;
+	}
+	if (Lab == URANDSideHustleComponent::NumJobs()) // jump to a minute before the next outage
+	{
+		Weather->SetEskomStage(8);
+		const int32 Day = Clock->GetCurrentDay();
+		int32 Hour = 19;
+		while (Hour < 23 && !(Weather->IsOutageAt(Day, Hour) && !Weather->IsOutageAt(Day, Hour - 1))) ++Hour;
+		if (Hour == 23) { Hour = 1; while (Hour < 19 && !(Weather->IsOutageAt(Day, Hour) && !Weather->IsOutageAt(Day, Hour - 1))) ++Hour; }
+		Clock->SetTime(Day, Hour - 1, 59);
+		SideJobs = Hour;
+		++Lab;
+		LabTime = 0.0f;
+		return;
+	}
+	if (LabTime < 4.0f) return;
+	Check(Weather->IsLoadShedding() && Clock->GetCurrentHour() == SideJobs, FString::Printf(TEXT("stage 8: the power goes off on schedule at %02d:00"), SideJobs));
+	Snap(TEXT("loadshedding"));
+	Step = 11;
+	StepTime = 0.0f;
 }
 
 void URANDPlaytest::TrafficLab()

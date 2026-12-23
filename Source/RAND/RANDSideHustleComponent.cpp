@@ -94,12 +94,14 @@ void URANDSideHustleComponent::HandleHourPassed(int32, int32)
 	if (++HoursSinceOffer >= 3) OfferJob();
 }
 
-void URANDSideHustleComponent::OfferJob()
+int32 URANDSideHustleComponent::NumJobs() { return static_cast<int32>(UE_ARRAY_COUNT(SideJobs)); }
+
+bool URANDSideHustleComponent::OfferJob(int32 Which)
 {
 	URANDPhoneWidget* Phone = URANDPhoneWidget::GetPhone(this);
-	if (!Phone || Phone->HasPendingChoice()) return; // the story is talking
+	if (!Phone || Phone->HasPendingChoice()) return false; // the story is talking
 	HoursSinceOffer = 0;
-	Offered = FMath::RandRange(0, static_cast<int32>(UE_ARRAY_COUNT(SideJobs)) - 1);
+	Offered = Which >= 0 && Which < NumJobs() ? Which : FMath::RandRange(0, NumJobs() - 1);
 
 	FRANDMessageOption Yes, No;
 	Yes.Label = FText::FromString(SideJobs[Offered].Accept);
@@ -107,6 +109,7 @@ void URANDSideHustleComponent::OfferJob()
 	No.Label = FText::FromString(TEXT("Not today"));
 	No.ActionId = TEXT("Hustle_No");
 	Phone->ReceiveMessageWithOptions(SideJobs[Offered].Sender, FText::FromString(SideJobs[Offered].Offer), { Yes, No });
+	return true;
 }
 
 void URANDSideHustleComponent::HandlePhoneOption(FName ActionId)
