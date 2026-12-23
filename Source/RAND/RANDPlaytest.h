@@ -21,7 +21,7 @@
  *   -RANDPlaytest=soak     five minutes of traffic, with wrecks left in the road
  *   -RANDPlaytest=jobs     play every side job, then check load shedding
  *   -RANDPlaytest=sound    write every sound to Saved/Playtest/sound.wav
- *   -RANDPlaytest=look     two screenshots of the street, for -RANDHour=19 and the like
+ *   -RANDPlaytest=look     screenshots of the street and buildings (with -RANDShots), for -RANDHour=19 and the like
  *   -RANDShots             also save a screenshot at each step
  *
  * Results are logged as "PLAYTEST PASS/FAIL ..." and the game exits when done.

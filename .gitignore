@@ -38,5 +38,10 @@ Thumbs.db
 /Content/Characters/Mannequins/
 /Content/Vehicles/
 
+# Made by Scripts/make_textures.py and make_city_assets.py (build_and_package.ps1 runs both)
+/SourceArt/Textures/
+/Content/RAND/City/
+__pycache__/
+
 # Packaged game (Scripts/build_and_package.ps1)
 Packaged/

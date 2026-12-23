@@ -332,7 +332,24 @@ void URANDPlaytest::Tick(float DeltaTime)
 		if (StepTime > 4.0f && Shot == 1) Snap(TEXT("look_street"));
 		if (StepTime > 5.0f && Shot == 2 && Car.IsValid() && !Andre->GetVehicle()) IInteractable::Execute_OnInteract(Car.Get(), Andre);
 		if (StepTime > 7.0f && Shot == 2) Snap(TEXT("look_car"));
-		if (StepTime > 8.0f) Step = 11;
+		if (Shot >= 3 && StepTime > 8.0f)
+		{
+			// Postcards: a shopfront, a street corner, down a street, over the roofs.
+			static const struct { const TCHAR* Name; FVector At, Look; } Views[] = {
+				{ TEXT("look_shops"), FVector(8900.0f, 4100.0f, 170.0f), FVector(8300.0f, 5000.0f, 230.0f) },
+				{ TEXT("look_corner"), FVector(3000.0f, 3000.0f, 200.0f), FVector(6000.0f, 6400.0f, 1300.0f) },
+				{ TEXT("look_avenue"), FVector(-3400.0f, -9500.0f, 260.0f), FVector(-3500.0f, 9000.0f, 1100.0f) },
+				{ TEXT("look_walls"), FVector(-5200.0f, 3700.0f, 1500.0f), FVector(-6100.0f, 5100.0f, 1600.0f) },
+				{ TEXT("look_roofs"), FVector(-9000.0f, -9000.0f, 7500.0f), FVector(2000.0f, 2000.0f, 1500.0f) },
+			};
+			const int32 View = Shot - 3;
+			if (View >= UE_ARRAY_COUNT(Views)) { Step = 11; break; }
+			if (!LabCamera.IsValid()) LabCamera = GetWorld()->SpawnActor<ACameraActor>();
+			LabCamera->SetActorLocationAndRotation(Views[View].At, (Views[View].Look - Views[View].At).Rotation());
+			PC->SetViewTarget(LabCamera.Get());
+			if (StepTime > 11.0f) { Snap(Views[View].Name); StepTime = 8.0f; }
+		}
+		else if (StepTime > 8.0f) Step = 11;
 		break;
 	case 9:
 		PlayCampaign();

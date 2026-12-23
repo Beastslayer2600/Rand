@@ -1,5 +1,6 @@
-# Builds /Game/Maps/L_Marshalltown: the playable Marshalltown district, from engine
-# primitives and two code-made materials, so it needs no downloaded assets.
+# Builds /Game/Maps/L_Marshalltown: the playable Marshalltown district. The buildings and
+# street surfaces come from make_city_assets.py (run that first); the rest is engine
+# primitives. All of it is made by code, so it needs no downloaded assets.
 #
 #   UnrealEditor-Cmd.exe C:\RAND\RAND.uproject -RenderOffscreen -ExecCmds="py C:/RAND/Scripts/make_marshalltown.py"
 #
@@ -104,24 +105,7 @@ MEL.connect_material_expressions(glow, "", mul, "B")
 MEL.connect_material_property(mul, "", P.MP_EMISSIVE_COLOR)
 MEL.recompile_material(flat)
 
-# Asphalt with a dashed centre line and solid edges, from the plane's own UVs.
-road = fresh("M_Road", unreal.Material, unreal.MaterialFactoryNew())
-uv = MEL.create_material_expression(road, unreal.MaterialExpressionTextureCoordinate, -900, 0)
-wp = MEL.create_material_expression(road, unreal.MaterialExpressionWorldPosition, -900, 200)
-ln = scalar_param(road, "Length", 23200.0, 400)
-base = custom(road, """
-float along = UV.x * Len, v = UV.y;
-float n = frac(sin(dot(floor(WP.xy / 12.0), float2(12.9898, 78.233))) * 43758.5453);
-float3 c = lerp(float3(0.030, 0.030, 0.032), float3(0.050, 0.049, 0.048), n);
-float dash = step(abs(v - 0.5), 0.0055) * step(frac(along / 700.0), 0.5);
-float edge = step(abs(abs(v - 0.5) - 0.455), 0.004);
-return lerp(c, float3(0.62, 0.60, 0.52), saturate(dash + edge) * 0.8);
-""", [("UV", uv, ""), ("WP", wp, ""), ("Len", ln, "")], 0, F3)
-MEL.connect_material_property(base, "", P.MP_BASE_COLOR)
-MEL.connect_material_property(scalar_param(road, "Roughness", 0.9, 500), "", P.MP_ROUGHNESS)
-MEL.recompile_material(road)
-
-# Facades: window grid, shopfront band and the odd lit office, all from world position.
+# Ponte, seen only from afar: a window grid drawn from world position.
 bld = fresh("M_Building", unreal.Material, unreal.MaterialFactoryNew())
 wp = MEL.create_material_expression(bld, unreal.MaterialExpressionWorldPosition, -900, 0)
 nrm = MEL.create_material_expression(bld, unreal.MaterialExpressionVertexNormalWS, -900, 100)
@@ -178,11 +162,6 @@ def instance(name, parent, vectors=None, scalars=None):
 
 
 M = {
-    "ground": instance("MI_Ground", flat, {"Color": (0.17, 0.125, 0.065)}),
-    "asphalt": instance("MI_Asphalt", flat, {"Color": (0.040, 0.040, 0.041)}),
-    "pave": instance("MI_Pavement", flat, {"Color": (0.235, 0.215, 0.185)}),
-    "plaza": instance("MI_Plaza", flat, {"Color": (0.27, 0.17, 0.115)}),
-    "grass": instance("MI_Grass", flat, {"Color": (0.085, 0.115, 0.035)}),
     "white": instance("MI_White", flat, {"Color": (0.72, 0.70, 0.66)}, {"Roughness": 0.4}),
     "dark": instance("MI_Dark", flat, {"Color": (0.022, 0.022, 0.024)}, {"Roughness": 0.5}),
     "yellow": instance("MI_Yellow", flat, {"Color": (0.72, 0.42, 0.03)}, {"Roughness": 0.5}),
@@ -193,13 +172,14 @@ M = {
     "mine": instance("MI_MineDump", flat, {"Color": (0.52, 0.38, 0.15)}),
     "concrete": instance("MI_Concrete", flat, {"Color": (0.30, 0.285, 0.26)}),
     "coal": instance("MI_Coals", flat, {"Color": (1.0, 0.18, 0.02)}, {"Glow": 6.0}),
-    "road": instance("MI_Road", road),
 }
-FACADES = [instance("MI_Facade%d" % i, bld, {"Wall": w, "Shop": s}, {"Bay": b}) for i, (w, s, b) in enumerate([
-    ((0.33, 0.23, 0.15), (0.42, 0.05, 0.03), 300), ((0.42, 0.37, 0.29), (0.03, 0.14, 0.30), 260),
-    ((0.19, 0.20, 0.21), (0.48, 0.28, 0.02), 340), ((0.36, 0.15, 0.10), (0.04, 0.20, 0.09), 280),
-    ((0.48, 0.44, 0.36), (0.25, 0.04, 0.20), 380), ((0.13, 0.16, 0.19), (0.05, 0.05, 0.05), 240),
-    ((0.40, 0.30, 0.16), (0.40, 0.12, 0.02), 320)])]
+CITY = "/Game/RAND/City"
+for key, asset in {"ground": "MI_Veld", "asphalt": "MI_Junction", "pave": "MI_Paving", "plaza": "MI_PlazaBrick", "grass": "MI_ParkGrass", "road": "MI_Road", "kerb": "MI_Kerb"}.items():
+    M[key] = unreal.load_asset("%s/Materials/%s" % (CITY, asset))
+# Which paint suits which kind of building.
+PAINT = {"Deco": ["Cream", "White", "Ochre", "Mint", "Pink", "Blue"], "Brick": ["Red", "Brown", "Yellow"], "Grid": ["Pale", "Raw", "White", "Blue"],
+         "Ribbon": ["Raw", "Pale", "Brown", "Ochre"], "Glass": ["Slate"], "Office": ["Pale"]}
+KIND = {"Row7": "Deco", "Row9": "Brick", "Row5": "Brick", "Row15": "Grid", "Row12": "Ribbon", "Row19": "Glass", "Row24": "Grid"}
 
 # --- level -------------------------------------------------------------------
 # A blank map saved over the old one: the editor may already have MAP open.
@@ -298,10 +278,28 @@ def lamp(x, y, lit):
         light.attach_to_actor(post, "", keep, keep, keep, False)
 
 
-def tower(x, y, sx, sy, h, mat=None):
-    box(x, y, KERB, sx, sy, h, mat or random.choice(FACADES), label="Building")
-    if h > 1500:
-        box(x + random.uniform(-0.2, 0.2) * sx, y + random.uniform(-0.2, 0.2) * sy, KERB + h, sx * 0.3, sy * 0.3, 280, M["concrete"], collide=False)
+last_paint = {}
+
+
+def building(name, x, y, z, yaw, label="Building", scale=(1, 1, 1), collide=True, shadow=True):
+    """One of make_city_assets.py's buildings. Its shops face south and east before turning."""
+    a = actors.spawn_actor_from_object(unreal.load_asset("%s/Meshes/SM_%s" % (CITY, name)), V(x, y, z), unreal.Rotator(roll=0, pitch=0, yaw=yaw))
+    a.set_actor_scale3d(V(*scale))
+    a.set_actor_label(label)
+    kind = KIND.get(name) or name.rstrip("0123456789")
+    coat = random.choice([p_ for p_ in PAINT[kind] if p_ != last_paint.get(kind)] or PAINT[kind])
+    last_paint[kind] = coat
+    c = a.static_mesh_component
+    c.set_material(0, unreal.load_asset("%s/Materials/MI_Wall_%s" % (CITY, coat)))
+    if not collide:
+        c.set_collision_enabled(unreal.CollisionEnabled.NO_COLLISION)
+    if not shadow:
+        c.set_editor_property("cast_shadow", False)
+    return a
+
+
+CORNERS = {(1, -1): 0, (1, 1): 90, (-1, 1): 180, (-1, -1): 270}  # turn each one's shops to the two streets it stands on
+deck = []
 
 
 SPECIAL = {(1, 1): "office", (0, 2): "rank", (2, 0): "park"}
@@ -313,6 +311,10 @@ for ix, cx in enumerate(CENTRES):
         if surface != "pave":
             box(cx, cy, KERB - 6, BLOCK - 700, BLOCK - 700, 10, M[surface])
         half = BLOCK / 2.0
+        for s_ in (-1, 1):
+            box(cx, cy + s_ * (half - 13), 0, BLOCK + 4, 30, KERB + 1, M["kerb"], collide=False)
+            box(cx + s_ * (half - 13), cy, 0, 30, BLOCK - 56, KERB + 1, M["kerb"], collide=False)
+            lamp(cx + s_ * (half - 90), cy, True)
         for k in (-0.62, 0.0, 0.62):
             lamp(cx + k * half, cy - half + 90, k == 0.0)
             lamp(cx + k * half, cy + half - 90, k == 0.0)
@@ -322,12 +324,13 @@ for ix, cx in enumerate(CENTRES):
         if kind is None:
             for qx in (-1, 1):
                 for qy in (-1, 1):
-                    sx, sy = random.uniform(1700, 2150), random.uniform(1700, 2150)
-                    storeys = random.choice([4, 5, 6, 8, 10, 13, 16])
-                    tower(cx + qx * 1140, cy + qy * 1140, sx, sy, 460 + storeys * 340)
+                    if not deck:
+                        deck = ["Deco4", "Deco6", "Deco10", "Brick5", "Brick8", "Grid8", "Grid13", "Ribbon6", "Ribbon10", "Glass16", "Brick5", "Deco6"]
+                        random.shuffle(deck)
+                    building(deck.pop(), cx + qx * 1140, cy + qy * 1140, KERB, CORNERS[(qx, qy)])
 
 # The municipal office (mission 1, 2 and 7), facing south onto the street.
-box(0, 900, KERB, 3800, 1900, 460 + 7 * 340, FACADES[4], label="MunicipalOffice")
+building("Office", 0, 900, KERB, 0, "MunicipalOffice")
 box(0, -130, KERB + 430, 1500, 420, 50, M["concrete"])
 for x in (-650, 650):
     shape("Cylinder", (x, -280, KERB + 215), (70, 70, 430), M["concrete"])
@@ -343,7 +346,7 @@ m.set_editor_property("office_trigger_radius", 900.0)
 
 # Park Station taxi rank.
 rx, ry = CENTRES[0], CENTRES[2]
-box(rx, ry, KERB + 430, 4300, 1700, 40, M["red"], label="RankRoof")
+box(rx, ry, KERB + 430, 4300, 1700, 40, unreal.load_asset(CITY + "/Materials/MI_RankRoof"), label="RankRoof")
 for x in range(-2, 3):
     for y in (-700, 700):
         shape("Cylinder", (rx + x * 950, ry + y, KERB + 215), (45, 45, 430), M["concrete"])
@@ -376,8 +379,9 @@ place("Place_Braai", (gx - 60, gy + 260, 120), 90)
 for tag, px, py in [("Place_CityDeep", 7700, 4650), ("Place_Court", 500, 4650), ("Place_Drop1", -6600, 2550),
                     ("Place_Drop2", 6700, -2550), ("Place_Ponte", 9750, 500), ("Place_Kiosk", -7900, 5700)]:
     place(tag, (px, py, 120), -90)
-sign("CITY DEEP  BONDED STORE", (7700, 4965, KERB + 250), -90, 60, (230, 220, 200))
-sign("ADV. NAIDOO SC  CHAMBERS", (500, 4965, KERB + 250), -90, 50, (240, 225, 190))
+for x, text in ((7815, "CITY DEEP  BONDED STORE"), (615, "ADV. NAIDOO SC  CHAMBERS")):  # over two shopfronts' own boards
+    box(x, 4994, KERB + 328, 1040, 12, 92, M["dark"], collide=False)
+    sign(text, (x, 4986, KERB + 373), -90, 52, (240, 225, 190))
 
 # Billboards.
 for x, y, yaw, text in [(-2500, -3900, -90, "SIYAKHA CIVILS\nBuilding tomorrow.\nInvoicing today."),
@@ -392,18 +396,22 @@ for x, y, yaw, text in [(-2500, -3900, -90, "SIYAKHA CIVILS\nBuilding tomorrow.\
 # City beyond the ring road: closes the district off and gives it a skyline.
 OUT = EDGE + 1500
 n = 9
+prev = None
 for side in range(4):
     for i in range(n):
-        t = -OUT + (i + 0.5) * (2 * OUT / n)
-        h = 460 + random.choice([5, 7, 9, 12, 15, 19, 24]) * 340
-        w = 2 * OUT / n - random.uniform(120, 420)
-        x, y = [(t, -OUT), (t, OUT), (-OUT, t), (OUT, t)][side]
-        box(x, y, 0, w if side < 2 else 1900, 1900 if side < 2 else w, h, random.choice(FACADES), label="Skyline")
+        at = -OUT + (i + 0.5) * (2 * OUT / n)
+        x, y, yaw = [(at, -OUT, 180), (at, OUT, 0), (-OUT, at, 90), (OUT, at, 270)][side]
+        prev = random.choice([r_ for r_ in ["Row5", "Row7", "Row7", "Row9", "Row9", "Row12", "Row15", "Row19", "Row24"] if r_ != prev])
+        building(prev, x, y, 0, yaw, "Skyline")
+    x, y, sx, sy = [(0, -OUT, 2 * OUT, 3000), (0, OUT, 2 * OUT, 3000), (-OUT, 0, 3000, 2 * OUT), (OUT, 0, 3000, 2 * OUT)][side]
+    shape("Plane", (x, y, 0.5), (sx, sy, 100), M["pave"], label="FarPavement", collide=False)
 for i in range(46):
     ang = random.uniform(0, 2 * math.pi)
     d = random.uniform(21000, 42000)
-    s = random.uniform(1800, 3400)
-    box(d * math.cos(ang), d * math.sin(ang), 0, s, s, random.uniform(2500, 13500), random.choice(FACADES), label="FarSkyline", collide=False, shadow=False)
+    k = random.uniform(0.8, 1.3)
+    far = building(random.choice(["Row5", "Row7", "Row9", "Row12", "Row15", "Row15", "Row19", "Row24"]), d * math.cos(ang), d * math.sin(ang), 0,
+             random.choice([0, 90, 180, 270]), "FarSkyline", (k, k, random.uniform(0.9, 1.5)), collide=False, shadow=False)
+    far.static_mesh_component.set_editor_property("forced_lod_model", 3)   # nobody gets close
 # Ponte, the Hillbrow tower, and the mine dumps.
 shape("Cylinder", (27000, 7600, 8650), (5400, 5400, 17300), instance("MI_Ponte", bld, {"Wall": (0.30, 0.27, 0.23), "Shop": (0.2, 0.2, 0.2)}, {"Bay": 420}), label="Ponte", collide=False, shadow=False)
 shape("Cylinder", (27000, 7600, 17500), (5480, 5480, 900), M["red"], collide=False, shadow=False)
@@ -456,7 +464,7 @@ people("People_ParkStation", rx, ry - 1500, D.PARK_STATION, 7, 1, 1, 3000.0)
 
 
 def prop(name, kind, price, rent, x, y):
-    a = spawn(unreal.RANDProperty, (x, y, KERB + 150), 0, "Property_" + name)
+    a = spawn(unreal.RANDProperty, (x, y, KERB + 120), 0, "Property_" + name)
     a.set_editor_property("property_name", name)
     a.set_editor_property("property_type", kind)
     a.set_editor_property("purchase_price", price)
@@ -465,7 +473,7 @@ def prop(name, kind, price, rent, x, y):
 
 
 T = unreal.RANDPropertyType
-prop("Marshalltown walk-up", T.RESIDENTIAL, 180000.0, 2200.0, LINES[0] + 1100, LINES[1] - ROAD / 2 - 420)
+prop("Marshalltown walk-up", T.RESIDENTIAL, 180000.0, 2200.0, LINES[0] + 3248, LINES[1] - ROAD / 2 - 619)  # in a shuttered bay
 prop("Rank kiosk", T.COMMERCIAL, 95000.0, 1400.0, rx - 1200, ry - 1500)
 spawn(unreal.RANDAmmoCrate, (rx + 1500, ry - 1200, KERB + 25), 20, "AmmoCrate")
 
