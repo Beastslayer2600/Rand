@@ -24,6 +24,8 @@
 #include "RANDTraffic.h"
 #include "RANDProperty.h"
 #include "Camera/CameraActor.h"
+#include "ChaosVehicleWheel.h"
+#include "ChaosWheeledVehicleMovementComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
@@ -94,7 +96,7 @@ void URANDPlaytest::ChooseMode()
 		Check(URANDAudio::WriteDemo(FPaths::ProjectSavedDir() / TEXT("Playtest/sound.wav")), TEXT("sound demo written"));
 		Step = 11;
 	}
-	if (IsMode(TEXT("drive")) || IsMode(TEXT("walls")) || IsMode(TEXT("hits"))) Step = 30;
+	if (IsMode(TEXT("drive")) || IsMode(TEXT("walls")) || IsMode(TEXT("hits")) || IsMode(TEXT("skid"))) Step = 30;
 }
 
 void URANDPlaytest::Next() { ++Step; StepTime = 0.0f; bEntered = false; }
@@ -399,6 +401,25 @@ void URANDPlaytest::CrashLab()
 			LocalVel.X, FRotator::NormalizeAxis(Car->GetActorRotation().Yaw - LabStart.Rotator().Yaw), Car->GetEngineHealth() * 100.0f, Andre->GetHealthComponent()->GetHealth());
 	};
 
+	auto SkidPhase = [&](int32 To) { Phase(To); Skid = FSkid(); LabDelta = 0.0f; };
+	if (Lab > 100 && Car.IsValid())
+	{
+		const FVector Body = Car->GetActorTransform().InverseTransformVectorNoScale(Car->GetVelocity());
+		Skid.YawRate = Car->GetMesh()->GetPhysicsAngularVelocityInDegrees().Z;
+		if (T > 0.05f) Skid.Heading += Skid.YawRate * FApp::GetDeltaTime();
+		// Positive when the nose points right of where the car is going.
+		Skid.Slip = Car->GetSpeedKmh() > 5.0f ? -FMath::RadiansToDegrees(FMath::Atan2(Body.Y, Body.X)) : 0.0f;
+		Skid.WorstSlip = FMath::Max(Skid.WorstSlip, FMath::Abs(Skid.Slip));
+		Skid.Side = FMath::Max(Skid.Side, Local.Y);
+		if (T > 0.3f) Skid.WorstScreech = FMath::Max(Skid.WorstScreech, Car->GetTyreSlip());
+		if (T >= Skid.NextLine)
+		{
+			Skid.NextLine = T + 0.1f;
+			const UChaosWheeledVehicleMovementComponent* Move = CastChecked<UChaosWheeledVehicleMovementComponent>(Car->GetVehicleMovementComponent());
+			UE_LOG(LogRANDPlaytest, Verbose, TEXT("SKID %d t %.2f v %.0f heading %.1f rate %.0f slip %.1f wheel %.1f"), Lab, T, Car->GetSpeedKmh(), Skid.Heading, Skid.YawRate, Skid.Slip, Move->Wheels.Num() ? Move->Wheels[0]->GetSteerAngle() : 0.0f);
+		}
+	}
+
 	switch (Lab)
 	{
 	case 0:
@@ -425,7 +446,7 @@ void URANDPlaytest::CrashLab()
 			}
 			Check(Upright == 4, FString::Printf(TEXT("%d of 4 wheels stand upright on their axles"), Upright));
 		}
-		Phase(IsMode(TEXT("walls")) ? 34 : IsMode(TEXT("hits")) ? 70 : 1);
+		Phase(IsMode(TEXT("skid")) ? 100 : IsMode(TEXT("walls")) ? 34 : IsMode(TEXT("hits")) ? 70 : 1);
 		break;
 	case 99:
 		UE_LOG(LogRANDPlaytest, Display, TEXT("PLAYTEST ....  crash solver: worst frame %.1f ms, %.0f us per step per car, bodywork %.2f ms a frame"), World->GetSubsystem<URANDCrashSubsystem>()->WorstMs,
@@ -627,6 +648,117 @@ void URANDPlaytest::CrashLab()
 	case 12:
 		if (T < 0.5f) break;
 		Check(Crush == 0.0f && Car->GetEngineHealth() == 1.0f, TEXT("Backspace repairs the car"));
+		Phase(99);
+		break;
+
+	// --- Skid pad: 400 m of flat tar in the sky, nothing to hit -----------------
+	case 100:
+		if (!bLabHit)
+		{
+			bLabHit = true;
+			LabStart = FTransform(FVector(0.0f, 0.0f, 60000.0f));
+			Prop(TEXT("/Engine/BasicShapes/Cube.Cube"), FVector(0.0f, 0.0f, -50.0f), FVector(400.0f, 400.0f, 1.0f));
+			Car->SetActorTransform(FTransform(FVector(0.0f, 0.0f, 60040.0f)), false, nullptr, ETeleportType::TeleportPhysics);
+			Car->GetMesh()->SetPhysicsLinearVelocity(FVector::ZeroVector);
+		}
+		if (T < 2.0f) break;
+		LabStart.SetLocation(FVector(0.0f, 0.0f, Car->GetActorLocation().Z));
+		if (FParse::Param(FCommandLine::Get(), TEXT("RANDSkidFast"))) { Launch(60.0f); SkidPhase(105); break; }
+		Launch(40.0f);
+		SkidPhase(101);
+		break;
+	case 101: // how quickly it answers the wheel, and what it settles at
+		Key(EKeys::D, T > 0.3f);
+		if (T > 0.3f && LabDelta == 0.0f && Skid.YawRate > 15.0f) LabDelta = T - 0.3f;
+		if (T < 1.8f) break;
+		Key(EKeys::D, false);
+		Check(LabDelta > 0.0f && LabDelta < 0.35f && Skid.YawRate > 25.0f && Skid.YawRate < 60.0f,
+			FString::Printf(TEXT("at 40 km/h it is turning %.2f s after the key and holds %.0f deg/s (want under 0.35 s)"), LabDelta, Skid.YawRate));
+		Launch(60.0f);
+		SkidPhase(102);
+		break;
+	case 102: // a dab, to change lanes
+		Key(EKeys::D, T > 0.3f && T < 0.45f);
+		if (T < 1.5f) break;
+		Check(Skid.Heading > 0.8f && Skid.Heading < 6.0f, FString::Printf(TEXT("a dab at 60 km/h changes heading by %.1f deg (want 1 to 6)"), Skid.Heading));
+		Launch(60.0f);
+		SkidPhase(103);
+		break;
+	case 103: // handbrake turn
+		Key(EKeys::D, T > 0.3f);
+		Key(EKeys::SpaceBar, T > 0.5f);
+		if (T > 1.1f && T - FApp::GetDeltaTime() <= 1.1f) Snap(TEXT("handbrake_turn"));
+		if (T < 4.0f) break;
+		Key(EKeys::D, false);
+		Key(EKeys::SpaceBar, false);
+		Check(Skid.WorstScreech > 0.7f, FString::Printf(TEXT("and they howl in a slide (%.2f)"), Skid.WorstScreech));
+		Check(Skid.Heading > 120.0f && Skid.Heading < 270.0f && Car->GetActorUpVector().Z > 0.95f && Car->GetSpeedKmh() < 5.0f,
+			FString::Printf(TEXT("handbrake turn from 60 km/h comes round %.0f deg and stops at %.0f km/h (want about 180)"), Skid.Heading, Car->GetSpeedKmh()));
+		Launch(60.0f);
+		SkidPhase(104);
+		break;
+	case 104: // hang the tail out, then catch it the way a driver does
+		if (T < 0.3f) break;
+		if (LabDelta == 0.0f)
+		{
+			Key(EKeys::D, true);
+			Key(EKeys::SpaceBar, T > 0.45f);
+			if (Skid.Slip > 25.0f || T > 2.5f) { LabDelta = T; MarkValue = Skid.Heading; Key(EKeys::SpaceBar, false); }
+			break;
+		}
+		// Steer into it while it is still sideways, throttle to pull it straight.
+		Key(EKeys::D, Skid.Slip < -6.0f);
+		Key(EKeys::A, Skid.Slip > 6.0f);
+		Key(EKeys::W, T > LabDelta + 0.3f);
+		if (T < LabDelta + 3.0f) break;
+		for (const FKey& Held : { EKeys::A, EKeys::D, EKeys::W }) Key(Held, false);
+		Check(Skid.WorstSlip > 25.0f && Skid.WorstSlip < 70.0f && FMath::Abs(Skid.Slip) < 6.0f && Car->GetSpeedKmh() > 20.0f,
+			FString::Printf(TEXT("a %.0f deg slide is caught: %.0f deg out at the end, %.0f km/h, heading %.0f deg"), Skid.WorstSlip, Skid.Slip, Car->GetSpeedKmh(), Skid.Heading));
+		if (FParse::Param(FCommandLine::Get(), TEXT("RANDSkidSlow"))) { Phase(99); break; }
+		Launch(60.0f);
+		SkidPhase(105);
+		break;
+	case 105: // handbrake alone, off a bump: nobody steering must not mean a spin
+		Key(EKeys::SpaceBar, T > 0.3f);
+		if (LabDelta == 0.0f && T > 0.3f)
+		{
+			LabDelta = 1.0f;
+			Mark = Car->GetActorLocation();
+			Car->GetMesh()->SetPhysicsAngularVelocityInDegrees(FVector(0.0f, 0.0f, 15.0f));
+		}
+		if (T < 6.0f && Car->GetSpeedKmh() > 2.0f) break;
+		Key(EKeys::SpaceBar, false);
+		Check(FMath::Abs(Skid.Heading) < 25.0f && Skid.WorstSlip < 15.0f && T > 2.0f && T < 6.0f,
+			FString::Printf(TEXT("handbrake alone, after a shove, stops it from 60 km/h in %.0f m, %.0f deg off straight"), FVector::Dist2D(Mark, Car->GetActorLocation()) / 100.0f, Skid.Heading));
+		Launch(110.0f);
+		SkidPhase(106);
+		break;
+	case 106: // swerve round something at speed
+		Key(EKeys::D, (T > 0.3f && T < 0.7f) || (T > 1.5f && T < 1.9f));
+		Key(EKeys::A, T > 0.7f && T < 1.5f);
+		if (T < 3.5f) break;
+		Check(Skid.WorstSlip < 15.0f && FMath::Abs(Skid.Slip) < 3.0f && Skid.Side > 150.0f, FString::Printf(TEXT("swerve at 110 km/h moves %.1f m over, %.0f deg of slide at worst (want no spin)"), Skid.Side / 100.0f, Skid.WorstSlip));
+		Launch(6.0f);
+		SkidPhase(107);
+		break;
+	case 107: // full lock, walking pace
+		Key(EKeys::D, true);
+		Key(EKeys::W, Car->GetSpeedKmh() < 9.0f);
+		if (T < 5.0f) break;
+		LabPeak = 2.0f * Car->GetVelocity().Size2D() / 100.0f / FMath::DegreesToRadians(FMath::Max(Skid.YawRate, 1.0f));
+		Check(LabPeak > 8.0f && LabPeak < 12.5f, FString::Printf(TEXT("turning circle %.1f m (road car: 10 to 12 m)"), LabPeak));
+		Check(Car->GetTyreSlip() < 0.1f && Skid.WorstScreech < 0.1f, FString::Printf(TEXT("tyres stay quiet in a slow tight turn (%.2f)"), Skid.WorstScreech));
+		Key(EKeys::D, false);
+		Key(EKeys::W, false);
+		Launch(60.0f);
+		SkidPhase(108);
+		break;
+	case 108: // jump out half way round a corner
+		Key(EKeys::D, T > 0.3f && T < 0.9f);
+		if (LabDelta == 0.0f && T > 0.8f) { LabDelta = 1.0f; MarkValue = Skid.Heading; Tap(EKeys::F); }
+		if (T < 5.0f) break;
+		Check(!Andre->GetVehicle() && Car->GetSpeedKmh() < 3.0f && FMath::Abs(Skid.Heading - MarkValue) < 60.0f,
+			FString::Printf(TEXT("the empty car stops by itself, %.0f deg further round (%.0f km/h)"), Skid.Heading - MarkValue, Car->GetSpeedKmh()));
 		Phase(99);
 		break;
 	default:

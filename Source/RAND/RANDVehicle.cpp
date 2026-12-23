@@ -204,17 +204,13 @@ void ARANDVehicle::ConfigurePhysics()
 
 	Move->SteeringSetup.SteeringType = ESteeringType::Ackermann;
 	Move->SteeringSetup.AngleRatio = 0.7f;
+	// UpdateSteering decides the angle; Chaos would square it, delay it and cap it by speed again.
 	FRichCurve* Steering = Move->SteeringSetup.SteeringCurve.GetRichCurve();
 	Steering->Reset();
-	// A key is all or nothing, so cap the wheel near the tyres' best slip angle for the speed.
 	Steering->AddKey(0.0f, 1.0f);
-	// In mph: the radius the grip allows, plus three degrees of slip. More only scrubs speed.
-	Steering->AddKey(10.0f, 1.0f);
-	Steering->AddKey(19.0f, 0.63f);
-	Steering->AddKey(31.0f, 0.31f);
-	Steering->AddKey(43.0f, 0.2f);
-	Steering->AddKey(62.0f, 0.14f);
-	Steering->AddKey(100.0f, 0.11f);
+	Steering->AddKey(200.0f, 1.0f); // Chaos samples up to the last key, and never finishes if that is at 0
+	Move->SteeringInputRate.InputCurveFunction = EInputFunctionType::LinearFunction;
+	Move->SteeringInputRate.RiseRate = Move->SteeringInputRate.FallRate = 100.0f;
 }
 
 void ARANDVehicle::PreRegisterAllComponents()
@@ -289,8 +285,9 @@ void ARANDVehicle::SetParkedState(bool bParked)
 	UChaosWheeledVehicleMovementComponent* Move = Wheels();
 	Move->SetThrottleInput(0.0f);
 	Move->SetSteeringInput(0.0f);
-	SteerInput = SteerWheel = 0.0f;
+	SteerInput = SteerWheel = Castor = 0.0f;
 	Move->SetBrakeInput(0.0f);
+	SetHandbrake(false);
 	Move->SetHandbrakeInput(bParked);
 	Move->SetParked(bParked);
 }
@@ -298,11 +295,27 @@ void ARANDVehicle::SetParkedState(bool bParked)
 float ARANDVehicle::GetEngineRpm() const { return EngineHealth > 0.02f ? FMath::Max(850.0f, Wheels()->GetEngineRotationSpeed()) : 0.0f; }
 float ARANDVehicle::GetEngineLoad() const { return FMath::Clamp(Wheels()->GetThrottleInput(), 0.0f, 1.0f) * EngineHealth; }
 
+bool ARANDVehicle::IsOnWheels() const
+{
+	// Not IsMovingOnGround(): Chaos vehicles never override it, so it is always false.
+	int32 Down = 0;
+	for (int32 i = 0; i < Wheels()->GetNumWheels(); ++i) Down += Wheels()->GetWheelState(i).bInContact;
+	return Down >= 2;
+}
+
+float ARANDVehicle::GetTailSlide() const
+{
+	// At the rear axle: anywhere further forward swings sideways in a clean turn too.
+	const FVector Tail = GetActorTransform().TransformPosition(FVector(WheelSpots[2].X, 0.0f, WheelSpots[2].Z));
+	const FVector Local = GetActorTransform().InverseTransformVectorNoScale(GetMesh()->GetPhysicsLinearVelocityAtPoint(Tail));
+	return Local.SizeSquared2D() > FMath::Square(100.0f) ? FMath::RadiansToDegrees(FMath::Atan2(Local.Y, Local.X)) : 0.0f;
+}
+
 float ARANDVehicle::GetTyreSlip() const
 {
-	if (GetSpeedKmh() < 8.0f || !Wheels()->IsMovingOnGround()) return 0.0f;
-	const FVector Local = GetActorTransform().InverseTransformVectorNoScale(GetVelocity());
-	const float Sideways = FMath::Clamp((FMath::Abs(FMath::RadiansToDegrees(FMath::Atan2(Local.Y, FMath::Abs(Local.X)))) - 5.0f) / 12.0f, 0.0f, 1.0f);
+	if (GetSpeedKmh() < 8.0f || !IsOnWheels()) return 0.0f;
+	const float Slide = FMath::Abs(GetTailSlide());
+	const float Sideways = FMath::Clamp((FMath::Min(Slide, 180.0f - Slide) - 5.0f) / 12.0f, 0.0f, 1.0f); // same thing in reverse
 	const float Locked = Wheels()->GetHandbrakeInput() ? 0.8f : 0.0f;
 	return FMath::Max(Sideways, Locked);
 }
@@ -323,9 +336,7 @@ void ARANDVehicle::Tick(float DeltaSeconds)
 	if (Headlights->IsVisible() != bLamps) Headlights->SetVisibility(bLamps);
 	if (!DriverCharacter) return;
 
-	// Hands, not a switch: about a third of a second lock to lock, and bent suspension pulls.
-	SteerWheel = FMath::FInterpConstantTo(SteerWheel, SteerInput, DeltaSeconds, FMath::Abs(SteerInput) < 0.1f ? 5.0f : 3.0f);
-	Wheels()->SetSteeringInput(FMath::Clamp(SteerWheel + SteerPull, -1.0f, 1.0f));
+	UpdateSteering(DeltaSeconds);
 
 	// Speed opens the view up; an impact rattles it.
 	Shake = FMath::FInterpTo(Shake, 0.0f, DeltaSeconds, 5.0f);
@@ -334,7 +345,7 @@ void ARANDVehicle::Tick(float DeltaSeconds)
 	ChaseCamera->SetRelativeRotation(FRotator(-8.0f, 0.0f, FMath::Sin(Clock * 47.0f) * 3.0f * Shake));
 	ChaseCamera->SetFieldOfView(FMath::FInterpTo(ChaseCamera->FieldOfView, 88.0f + FMath::Min(GetSpeedKmh() * 0.12f, 18.0f) - Shake * 6.0f, DeltaSeconds, 6.0f));
 
-	GetMesh()->SetAngularDamping(Wheels()->IsMovingOnGround() ? 0.0f : 3.0f);
+	GetMesh()->SetAngularDamping(IsOnWheels() ? 0.0f : 3.0f);
 
 	// Settle the camera back behind the car once the mouse has been still a while.
 	if (GetWorld()->GetTimeSeconds() - LastLookTime > 1.5f)
@@ -352,6 +363,58 @@ void ARANDVehicle::Tick(float DeltaSeconds)
 			false, nullptr, ETeleportType::TeleportPhysics);
 		GetMesh()->SetPhysicsLinearVelocity(FVector::ZeroVector);
 		GetMesh()->SetPhysicsAngularVelocityInDegrees(FVector::ZeroVector);
+	}
+}
+
+void ARANDVehicle::UpdateSteering(float DeltaSeconds)
+{
+	// Hands, not a switch: a quarter of a second to the stop, quicker back.
+	const bool bUnwinding = SteerInput * SteerWheel < 0.0f || FMath::Abs(SteerInput) < 0.1f;
+	SteerWheel = FMath::FInterpConstantTo(SteerWheel, SteerInput, DeltaSeconds, bUnwinding ? 7.0f : 4.0f);
+
+	// A key is all or nothing, so full deflection means the most the front tyres can use at
+	// this speed: the radius grip allows plus a few degrees of slip. More only scrubs.
+	static const FVector2f Limits[] = { { 0, 35 }, { 16, 35 }, { 30, 22 }, { 50, 11 }, { 70, 7 }, { 100, 5 }, { 160, 3.9f } }; // km/h, degrees
+	const FVector Local = GetActorTransform().InverseTransformVectorNoScale(GetVelocity());
+	const float Speed = Local.Size2D() * 0.036f;
+	float Limit = Limits[UE_ARRAY_COUNT(Limits) - 1].Y;
+	for (int32 i = 1; i < UE_ARRAY_COUNT(Limits); ++i)
+	{
+		if (Speed >= Limits[i].X) continue;
+		Limit = FMath::GetMappedRangeValueClamped(FVector2f(Limits[i - 1].X, Limits[i].X), FVector2f(Limits[i - 1].Y, Limits[i].Y), Speed);
+		break;
+	}
+
+	// Sideways, the wheels have to point where the car is going, not where it is facing.
+	// Hands off, castor pulls them there; steering into the slide adds to it; asking for
+	// more turn overrules it. Eased in and out, so the wheels never snap.
+	const float Slide = GetTailSlide();
+	const float Beyond = FMath::Sign(Slide) * FMath::Max(FMath::Abs(Slide) - 2.0f, 0.0f);
+	const float Into = SteerWheel * FMath::Sign(Slide); // 1: steering into it, -1: asking for more
+	const float Wanted = 1.4f * Beyond * FMath::Clamp(1.0f + Into, 0.0f, 1.0f) // past straight ahead, so the nose follows
+		* FMath::GetMappedRangeValueClamped(FVector2f(8.0f, 16.0f), FVector2f(0.0f, 1.0f), Speed)
+		* FMath::GetMappedRangeValueClamped(FVector2f(75.0f, 100.0f), FVector2f(1.0f, 0.0f), FMath::Abs(Slide));
+	Castor = FMath::FInterpConstantTo(Castor, FMath::Clamp(Wanted, -35.0f, 35.0f), DeltaSeconds, 250.0f);
+	const float Angle = (SteerWheel + SteerPull) * Limit + Castor;
+	Wheels()->SetSteeringInput(FMath::Clamp(Angle / 35.0f, -1.0f, 1.0f));
+}
+
+void ARANDVehicle::SetHandbrake(bool bOn)
+{
+	Wheels()->SetHandbrakeInput(bOn);
+	if (bHandbrake == bOn) return;
+	bHandbrake = bOn;
+	ApplyGrip();
+}
+
+void ARANDVehicle::ApplyGrip()
+{
+	for (int32 i = 0; i < 4; ++i)
+	{
+		const float Bent = FMath::Clamp(WheelShift[i].Size() / 35.0f, 0.0f, 1.0f);
+		// Locked rubber slides on about four fifths of the grip of a rolling tyre.
+		const float Sliding = bHandbrake && i >= 2 ? 0.8f : 1.0f;
+		Wheels()->SetWheelFrictionMultiplier(i, TyreGrip[i] * (1.0f - 0.6f * Bent) * Sliding);
 	}
 }
 
@@ -452,8 +515,8 @@ void ARANDVehicle::SetupPlayerInputComponent(UInputComponent* PlayerInputCompone
 void ARANDVehicle::Throttle(const FInputActionValue& Value) { Wheels()->SetThrottleInput(Value.Get<float>()); }
 void ARANDVehicle::Brake(const FInputActionValue& Value) { Wheels()->SetBrakeInput(Value.Get<float>()); }
 void ARANDVehicle::Steer(const FInputActionValue& Value) { SteerInput = Value.Get<float>(); }
-void ARANDVehicle::HandbrakeOn(const FInputActionValue&) { Wheels()->SetHandbrakeInput(true); }
-void ARANDVehicle::HandbrakeOff(const FInputActionValue&) { Wheels()->SetHandbrakeInput(false); }
+void ARANDVehicle::HandbrakeOn(const FInputActionValue&) { SetHandbrake(true); }
+void ARANDVehicle::HandbrakeOff(const FInputActionValue&) { SetHandbrake(false); }
 void ARANDVehicle::HandleRepair(const FInputActionValue&)
 {
 	URANDEconomyComponent* Econ = DriverCharacter ? DriverCharacter->GetEconomyComponent() : nullptr;
@@ -573,12 +636,13 @@ void ARANDVehicle::ApplyMechanicalDamage()
 		WheelShift[i] = Crash->GetDisplacement(WheelSpots[i]).GetClampedToMaxSize(45.0f);
 		const float Bent = WheelShift[i].Size();
 		bWheelBent[i] = Bent > 18.0f;
-		Move->SetWheelFrictionMultiplier(i, TyreGrip[i] * (1.0f - 0.6f * FMath::Clamp(Bent / 35.0f, 0.0f, 1.0f)));
 		// Bodywork folded onto the tyre drags it.
 		Move->SetTorqueCombineMethod(bWheelBent[i] ? ETorqueCombineMethod::Additive : ETorqueCombineMethod::None, i);
 	}
+	ApplyGrip();
 	// One front wheel pushed back, or both shoved sideways, and it pulls to the side that was hit.
-	SteerPull = FMath::Clamp((WheelShift[0].X - WheelShift[1].X) * 0.008f + (WheelShift[0].Y + WheelShift[1].Y) * 0.006f, -0.45f, 0.45f);
+	const float Pull = FMath::Clamp((WheelShift[0].X - WheelShift[1].X) * 0.008f + (WheelShift[0].Y + WheelShift[1].Y) * 0.006f, -0.45f, 0.45f);
+	SteerPull = Pull * FMath::Abs(Pull); // a light knock is a nuisance, a heavy one a fight
 }
 
 void ARANDVehicle::PoseWheels()

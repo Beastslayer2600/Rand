@@ -469,6 +469,7 @@ void URANDHUDWidget::UpdateGear()
 	if (const ARANDVehicle* Car = Player->GetVehicle()) 
 	{
 		Line = FString::Printf(TEXT("%.0f km/h"), Car->GetSpeedKmh());
+		if (Car->IsHandbrakeOn()) Line += TEXT("   HANDBRAKE");
 		if (Car->GetEngineHealth() <= 0.0f) Line += TEXT("   Engine dead  [Backspace] repair");
 		else if (Car->GetEngineHealth() < 0.99f) Line += FString::Printf(TEXT("   Engine %.0f%%"), Car->GetEngineHealth() * 100.0f);
 	}

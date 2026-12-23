@@ -75,6 +75,8 @@ public:
 	float GetEngineLoad() const;
 	float GetTyreSlip() const;
 
+	bool IsHandbrakeOn() const { return bHandbrake; }
+
 	UFUNCTION(BlueprintPure, Category = "Radio")
 	URANDRadioComponent* GetRadioComponent() const { return RadioComponent; }
 
@@ -159,6 +161,9 @@ private:
 	float SteerPull = 0.0f;
 	float SteerInput = 0.0f;
 	float SteerWheel = 0.0f;
+	/** Degrees the front wheels have turned themselves toward the slide. */
+	float Castor = 0.0f;
+	bool bHandbrake = false;
 	FVector WheelShift[4] = { FVector::ZeroVector, FVector::ZeroVector, FVector::ZeroVector, FVector::ZeroVector };
 	bool bWheelBent[4] = {};
 	/** Wheel mesh against its bone, whose own axes point wherever Epic's rig left them. */
@@ -171,6 +176,14 @@ private:
 	void ConfigurePhysics();
 	void ConfigureInputMappings();
 	void SetParkedState(bool bParked);
+	bool IsOnWheels() const;
+	/** Which way the rear axle travels against where it points: 0 rolling cleanly, positive to the right. */
+	float GetTailSlide() const;
+	/** Turns the keys into a front wheel angle that suits the speed and any slide. */
+	void UpdateSteering(float DeltaSeconds);
+	void SetHandbrake(bool bOn);
+	/** Tyre grip from bent suspension and locked wheels. */
+	void ApplyGrip();
 
 	void Throttle(const FInputActionValue& Value);
 	void Brake(const FInputActionValue& Value);

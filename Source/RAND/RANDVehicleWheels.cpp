@@ -13,7 +13,7 @@ URANDWheelFront::URANDWheelFront()
 	SpringRate = 110.0f;
 	RollbarScaling = 0.3f;
 	MaxBrakeTorque = 4500.0f;
-	MaxHandBrakeTorque = 6000.0f;
+	MaxHandBrakeTorque = 40000.0f; // only when parked or abandoned; must match the rear or it spins
 }
 
 URANDWheelRear::URANDWheelRear()
@@ -27,5 +27,7 @@ URANDWheelRear::URANDWheelRear()
 	FrictionForceMultiplier = 1.8f;
 	SpringRate = 110.0f;
 	RollbarScaling = 0.2f;
-	MaxHandBrakeTorque = 6000.0f;
+	// Far past locking. Chaos shares grip between braking and cornering by how hard each
+	// asks, so anything less leaves a locked tyre still holding the tail in line.
+	MaxHandBrakeTorque = 40000.0f;
 }

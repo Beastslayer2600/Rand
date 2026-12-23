@@ -73,6 +73,9 @@ private:
 	float LabTime = 0.0f, LabSpeed = 0.0f, LabPeak = 0.0f, LabDelta = 0.0f;
 	bool bLabHit = false;
 	FTransform LabStart;
+	/** What the skid pad reads off the car. Degrees; positive is to the right. */
+	struct FSkid { float YawRate = 0.0f, Heading = 0.0f, Slip = 0.0f, WorstSlip = 0.0f, Side = 0.0f, WorstScreech = 0.0f, NextLine = 0.0f; };
+	FSkid Skid;
 	TWeakObjectPtr<AActor> LabProp, LabCamera;
 	bool IsMode(const TCHAR* Name) const;
 
