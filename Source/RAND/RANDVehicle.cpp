@@ -8,6 +8,9 @@
 #include "HealthComponent.h"
 #include "WantedComponent.h"
 #include "RANDRadioComponent.h"
+#include "EconomyComponent.h"
+#include "RANDHUD.h"
+#include "RANDUIStyle.h"
 
 #include "Animation/AnimInstance.h"
 #include "Camera/CameraComponent.h"
@@ -19,6 +22,7 @@
 #include "Engine/SkeletalMesh.h"
 #include "Engine/World.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/StaticMeshActor.h"
 #include "GameFramework/DamageType.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/SpringArmComponent.h"
@@ -92,7 +96,6 @@ ARANDVehicle::ARANDVehicle()
 		Wheel->SetupAttachment(GetMesh(), WheelBones[i]);
 		Wheel->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		if (WheelMesh.Succeeded()) Wheel->SetStaticMesh(WheelMesh.Object);
-		if (i % 2 == 0) Wheel->SetRelativeRotation(FRotator(0.0f, 180.0f, 0.0f));
 		WheelMeshes.Add(Wheel);
 	}
 
@@ -188,11 +191,13 @@ void ARANDVehicle::ConfigurePhysics()
 	Steering->Reset();
 	// A key is all or nothing, so cap the wheel near the tyres' best slip angle for the speed.
 	Steering->AddKey(0.0f, 1.0f);
-	Steering->AddKey(20.0f, 0.85f);
-	Steering->AddKey(40.0f, 0.5f);
-	Steering->AddKey(60.0f, 0.35f);
-	Steering->AddKey(100.0f, 0.2f);
-	Steering->AddKey(160.0f, 0.14f);
+	// In mph: the radius the grip allows, plus three degrees of slip. More only scrubs speed.
+	Steering->AddKey(10.0f, 1.0f);
+	Steering->AddKey(19.0f, 0.63f);
+	Steering->AddKey(31.0f, 0.31f);
+	Steering->AddKey(43.0f, 0.2f);
+	Steering->AddKey(62.0f, 0.14f);
+	Steering->AddKey(100.0f, 0.11f);
 }
 
 void ARANDVehicle::PreRegisterAllComponents()
@@ -220,6 +225,17 @@ void ARANDVehicle::BeginPlay()
 {
 	Super::BeginPlay();
 	ConfigureInputMappings();
+	const FReferenceSkeleton& Rig = GetMesh()->GetSkeletalMeshAsset()->GetRefSkeleton();
+	for (int32 i = 0; i < 4; ++i)
+	{
+		FTransform Bone;
+		for (int32 b = Rig.FindBoneIndex(WheelBones[i]); b != INDEX_NONE; b = Rig.GetParentIndex(b)) Bone *= Rig.GetRefBonePose()[b];
+		// One wheel mesh, rims outward: turned about for the left side.
+		// Its hub is off centre, so slide it in along the axle until the tyre sits in the arch.
+		const FQuat Unturn = Bone.GetRotation().Inverse();
+		WheelRest[i] = FTransform(Unturn * FQuat(FRotator(0.0f, i % 2 == 0 ? 180.0f : 0.0f, 0.0f)), Unturn.RotateVector(FVector(0.0f, i % 2 == 0 ? 9.6f : -9.6f, 0.0f)));
+		WheelMeshes[i]->SetRelativeTransform(WheelRest[i]);
+	}
 	for (int32 i = 0; i < Chassis->GetNumMaterials(); ++i)
 	{
 		if (UMaterialInstanceDynamic* Paint = Chassis->CreateAndSetMaterialInstanceDynamic(i))
@@ -229,6 +245,7 @@ void ARANDVehicle::BeginPlay()
 	}
 	Crash->Initialise(GetMesh(), { Chassis, Glass });
 	Crash->OnCrash.AddUObject(this, &ARANDVehicle::HandleCrash);
+	Crash->OnImpact.AddUObject(this, &ARANDVehicle::HandleImpact);
 	SetParkedState(true);
 }
 
@@ -277,6 +294,13 @@ void ARANDVehicle::Tick(float DeltaSeconds)
 	// Hands, not a switch: about a third of a second lock to lock, and bent suspension pulls.
 	SteerWheel = FMath::FInterpConstantTo(SteerWheel, SteerInput, DeltaSeconds, FMath::Abs(SteerInput) < 0.1f ? 5.0f : 3.0f);
 	Wheels()->SetSteeringInput(FMath::Clamp(SteerWheel + SteerPull, -1.0f, 1.0f));
+
+	// Speed opens the view up; an impact rattles it.
+	Shake = FMath::FInterpTo(Shake, 0.0f, DeltaSeconds, 5.0f);
+	const float Clock = GetWorld()->GetTimeSeconds();
+	CameraBoom->SocketOffset = FVector(0.0f, FMath::Sin(Clock * 71.0f) * 26.0f * Shake, 170.0f + FMath::Sin(Clock * 53.0f + 1.0f) * 20.0f * Shake);
+	ChaseCamera->SetRelativeRotation(FRotator(-8.0f, 0.0f, FMath::Sin(Clock * 47.0f) * 3.0f * Shake));
+	ChaseCamera->SetFieldOfView(FMath::FInterpTo(ChaseCamera->FieldOfView, 88.0f + FMath::Min(GetSpeedKmh() * 0.12f, 18.0f) - Shake * 6.0f, DeltaSeconds, 6.0f));
 
 	GetMesh()->SetAngularDamping(Wheels()->IsMovingOnGround() ? 0.0f : 3.0f);
 
@@ -395,8 +419,27 @@ void ARANDVehicle::Brake(const FInputActionValue& Value) { Wheels()->SetBrakeInp
 void ARANDVehicle::Steer(const FInputActionValue& Value) { SteerInput = Value.Get<float>(); }
 void ARANDVehicle::HandbrakeOn(const FInputActionValue&) { Wheels()->SetHandbrakeInput(true); }
 void ARANDVehicle::HandbrakeOff(const FInputActionValue&) { Wheels()->SetHandbrakeInput(false); }
-void ARANDVehicle::HandleRepair(const FInputActionValue&) { Repair(); }
-void ARANDVehicle::HandleExit(const FInputActionValue&) { ExitVehicle(); }
+void ARANDVehicle::HandleRepair(const FInputActionValue&)
+{
+	URANDEconomyComponent* Econ = DriverCharacter ? DriverCharacter->GetEconomyComponent() : nullptr;
+	if (GetSpeedKmh() > 5.0f || Crash->IsSimulating()) { ARANDHUD::Notify(this, TEXT("Stop the car before calling the panel-beater"), RANDUI::Bad); return; }
+	if (!Econ || Crash->GetMaxCrush() < 0.5f) { ARANDHUD::Notify(this, TEXT("Nothing to fix"), RANDUI::Dim); return; }
+	const float Bill = FMath::Min(GetRepairCost(), Econ->GetBalance());
+	if (!Repair()) { ARANDHUD::Notify(this, TEXT("No room to work on it here"), RANDUI::Bad); return; }
+	if (Bill > 0.0f) Econ->DeductFunds(Bill, TEXT("Panel-beater call-out"));
+}
+
+void ARANDVehicle::HandleExit(const FInputActionValue&)
+{
+	if (Crash->IsSimulating()) return; // not halfway through a wall
+	const float Speed = GetSpeedKmh();
+	const FVector Rolling = GetVelocity();
+	ARANDCharacter* Driver = DriverCharacter;
+	ExitVehicle();
+	if (!Driver || Speed < 15.0f) return;
+	Driver->LaunchCharacter(Rolling * 0.6f + FVector(0.0f, 0.0f, 120.0f), true, true);
+	UGameplayStatics::ApplyDamage(Driver, (Speed - 10.0f) * 1.2f, nullptr, this, UDamageType::StaticClass());
+}
 void ARANDVehicle::HandleRadio(const FInputActionValue&) { RadioComponent->CycleStation(); }
 
 void ARANDVehicle::Look(const FInputActionValue& Value)
@@ -410,7 +453,7 @@ void ARANDVehicle::Look(const FInputActionValue& Value)
 void ARANDVehicle::StrikePedestrians()
 {
 	const float Speed = LastVelocity.Size() * 0.036f;
-	if (Speed < 10.0f) return;
+	if (Speed < 1.0f) return;
 	TArray<FOverlapResult> Hits;
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(CarStrike), false, this);
 	GetWorld()->OverlapMultiByObjectType(Hits, Hull->GetComponentLocation(), Hull->GetComponentQuat(),
@@ -421,10 +464,54 @@ void ARANDVehicle::StrikePedestrians()
 		if (!Victim || !Victim->GetHealthComponent() || Victim->GetHealthComponent()->IsDead()) continue;
 		// Only people in its path: brushing past a parked-in pedestrian is not a collision.
 		if (((Victim->GetActorLocation() - GetActorLocation()) | LastVelocity) <= 0.0f) continue;
+		if (Speed < 10.0f || Victim->GetHealthComponent()->bInvulnerable)
+		{
+			// A nudge, or someone the story needs: they jump clear of the bumper.
+			const FVector Side = GetActorRightVector() * (((Victim->GetActorLocation() - GetActorLocation()) | GetActorRightVector()) >= 0.0 ? 1.0 : -1.0);
+			Victim->Dodge(Side * FMath::Clamp(Speed * 16.0f, 220.0f, 520.0f));
+			continue;
+		}
 		// About 40 km/h upward is usually fatal.
 		if (!Victim->Strike(LastVelocity, (Speed - 5.0f) * 3.0f, GetController(), this)) continue;
 		if (!DriverCharacter) continue;
 		if (UWantedComponent* Heat = DriverCharacter->GetWantedComponent()) Heat->AddHeat(EAgency::SAPS, 20.0f);
+		ARANDCharacter_NPC::AlertNearby(this, Victim->GetActorLocation(), 1800.0f);
+	}
+}
+
+void ARANDVehicle::HandleImpact(float G, FVector Direction)
+{
+	const float Hardness = FMath::Clamp(G / 30.0f, 0.0f, 1.0f);
+	if (DriverCharacter)
+	{
+		Shake = FMath::Max(Shake, Hardness);
+		if (G > 8.0f) if (ARANDHUD* HUD = ARANDHUD::Get(this)) HUD->Flash(Hardness * 0.8f);
+	}
+	if (G < 10.0f) return;
+
+	// Trim and glass, thrown on from the corner that was hit.
+	UStaticMesh* Shard = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
+	const FVector From = GetActorLocation() - Direction * 190.0f + FVector(0.0f, 0.0f, 60.0f);
+	for (int32 i = 0; i < 5; ++i)
+	{
+		AStaticMeshActor* Bit = GetWorld()->SpawnActor<AStaticMeshActor>(From + FMath::VRand() * 45.0f, FRotator(FMath::FRand() * 360.0f, FMath::FRand() * 360.0f, 0.0f));
+		if (!Bit) continue;
+		Bit->SetMobility(EComponentMobility::Movable);
+		UStaticMeshComponent* Part = Bit->GetStaticMeshComponent();
+		Part->SetStaticMesh(Shard);
+		if (UMaterialInstanceDynamic* Skin = Part->CreateAndSetMaterialInstanceDynamicFromMaterial(0, LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/RAND/Materials/M_Flat.M_Flat"))))
+		{
+			Skin->SetVectorParameterValue(TEXT("Color"), i < 3 ? PaintColor : FLinearColor(0.05f, 0.05f, 0.05f));
+		}
+		Bit->SetActorScale3D(FVector(FMath::FRandRange(0.06f, 0.24f), FMath::FRandRange(0.04f, 0.14f), 0.015f));
+		Part->SetCollisionProfileName(TEXT("PhysicsActor"));
+		Part->SetCollisionResponseToChannel(ECC_Vehicle, ECR_Ignore);
+		Part->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
+		Part->SetSimulatePhysics(true);
+		Part->SetMassOverrideInKg(NAME_None, 1.0f, true);
+		Part->SetPhysicsLinearVelocity(LastVelocity * FMath::FRandRange(0.2f, 0.7f) + FMath::VRand() * 260.0f + FVector(0.0f, 0.0f, 220.0f));
+		Part->SetPhysicsAngularVelocityInDegrees(FMath::VRand() * 700.0f);
+		Bit->SetLifeSpan(9.0f);
 	}
 }
 
@@ -432,9 +519,10 @@ void ARANDVehicle::HandleCrash(float DeltaVKmh, float PeakG)
 {
 	ApplyMechanicalDamage();
 	if (!DriverCharacter) return;
-	// Belted driver: bruised past 25 km/h of speed change, unlikely to walk away past 90.
-	const float Hurt = (DeltaVKmh - 25.0f) * 1.5f;
-	if (Hurt > 0.0f) UGameplayStatics::ApplyDamage(DriverCharacter, Hurt, nullptr, this, UDamageType::StaticClass());
+	if (DeltaVKmh > 25.0f) ARANDCharacter_NPC::AlertNearby(this, GetActorLocation(), 1800.0f);
+	// Belted driver: nothing below 30 km/h of speed change, about 30 at 60, dead around 100.
+	const float Hurt = 0.24f * FMath::Pow(FMath::Max(DeltaVKmh - 30.0f, 0.0f), 1.42f);
+	if (Hurt > 0.5f) UGameplayStatics::ApplyDamage(DriverCharacter, Hurt, nullptr, this, UDamageType::StaticClass());
 }
 
 void ARANDVehicle::ApplyMechanicalDamage()
@@ -453,8 +541,8 @@ void ARANDVehicle::ApplyMechanicalDamage()
 		// Bodywork folded onto the tyre drags it.
 		Move->SetTorqueCombineMethod(bWheelBent[i] ? ETorqueCombineMethod::Additive : ETorqueCombineMethod::None, i);
 	}
-	// One front wheel pushed back, or both shoved sideways, and it no longer tracks straight.
-	SteerPull = FMath::Clamp((WheelShift[0].X - WheelShift[1].X) * -0.008f + (WheelShift[0].Y + WheelShift[1].Y) * 0.006f, -0.45f, 0.45f);
+	// One front wheel pushed back, or both shoved sideways, and it pulls to the side that was hit.
+	SteerPull = FMath::Clamp((WheelShift[0].X - WheelShift[1].X) * 0.008f + (WheelShift[0].Y + WheelShift[1].Y) * 0.006f, -0.45f, 0.45f);
 }
 
 void ARANDVehicle::PoseWheels()
@@ -468,23 +556,49 @@ void ARANDVehicle::PoseWheels()
 		if (WheelShift[i].IsNearlyZero(0.5f)) continue;
 		// The bone spins, so work out the bent pose in car space and hand back a local one.
 		const FTransform Bone = GetMesh()->GetSocketTransform(WheelBones[i]);
-		const FQuat Factory(FRotator(0.0f, i % 2 == 0 ? 180.0f : 0.0f, 0.0f));
 		const FQuat Bend = Car * FQuat(FRotator(0.0f, (WheelShift[i].X * (i % 2 ? 1 : -1)) * 0.5f, WheelShift[i].Y * 0.6f)) * Car.Inverse();
-		const FTransform Bent(Bend * Bone.GetRotation() * Factory, Bone.GetLocation() + Car.RotateVector(WheelShift[i]));
+		const FQuat Hub = Bend * Bone.GetRotation();
+		const FTransform Bent(Hub * WheelRest[i].GetRotation(), Bone.GetLocation() + Car.RotateVector(WheelShift[i]) + Hub.RotateVector(WheelRest[i].GetTranslation()));
 		WheelMeshes[i]->SetRelativeTransform(Bent.GetRelativeTransform(Bone));
 	}
 }
 
-void ARANDVehicle::Repair()
+float ARANDVehicle::GetRepairCost() const
 {
-	Crash->Repair();
-	for (int32 i = 0; i < 4; ++i)
+	return 1500.0f + Crash->GetMaxCrush() * 100.0f + (EngineHealth <= 0.0f ? 10000.0f : 0.0f);
+}
+
+bool ARANDVehicle::FindRoomFor(FVector& OutLocation) const
+{
+	const FQuat Level(FRotator(0.0f, GetActorRotation().Yaw, 0.0f));
+	FCollisionObjectQueryParams Solid(ECC_WorldStatic);
+	Solid.AddObjectTypesToQuery(ECC_WorldDynamic);
+	Solid.AddObjectTypesToQuery(ECC_PhysicsBody);
+	Solid.AddObjectTypesToQuery(ECC_Vehicle);
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(CarRoom), false, this);
+	if (DriverCharacter) Params.AddIgnoredActor(DriverCharacter);
+	for (int32 Try = 0; Try < 14; ++Try)
 	{
-		WheelMeshes[i]->SetRelativeTransform(FTransform(FRotator(0.0f, i % 2 == 0 ? 180.0f : 0.0f, 0.0f)));
+		// Here, then back a bit, forward a bit, back further...
+		const float Along = (Try + 1) / 2 * 50.0f * (Try % 2 ? -1.0f : 1.0f);
+		OutLocation = GetActorLocation() + Level.GetForwardVector() * Along;
+		TArray<FOverlapResult> Hits;
+		GetWorld()->OverlapMultiByObjectType(Hits, OutLocation + Level.RotateVector(FVector(12.0f, 0.0f, 85.0f)), Level, Solid, FCollisionShape::MakeBox(FVector(245.0f, 116.0f, 42.0f)), Params);
+		if (!Hits.ContainsByPredicate([](const FOverlapResult& Hit) { return Hit.GetComponent() && Hit.GetComponent()->GetCollisionResponseToChannel(ECC_Vehicle) == ECR_Block; })) return true;
 	}
+	return false;
+}
+
+bool ARANDVehicle::Repair()
+{
+	FVector Room;
+	if (!FindRoomFor(Room)) return false;
+	Crash->Repair();
+	for (int32 i = 0; i < 4; ++i) WheelMeshes[i]->SetRelativeTransform(WheelRest[i]);
 	ApplyMechanicalDamage(); // reads zero displacement: restores power, grip and tracking
-	SetActorTransform(FTransform(FRotator(0.0f, GetActorRotation().Yaw, 0.0f), GetActorLocation() + FVector(0.0f, 0.0f, 25.0f)),
+	SetActorTransform(FTransform(FRotator(0.0f, GetActorRotation().Yaw, 0.0f), Room + FVector(0.0f, 0.0f, 15.0f)),
 		false, nullptr, ETeleportType::TeleportPhysics);
 	GetMesh()->SetPhysicsLinearVelocity(FVector::ZeroVector);
 	GetMesh()->SetPhysicsAngularVelocityInDegrees(FVector::ZeroVector);
+	return true;
 }

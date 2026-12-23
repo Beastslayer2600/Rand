@@ -1,4 +1,4 @@
-// Copyright Fortitudo Studio. All Rights Reserved.
+﻿// Copyright Fortitudo Studio. All Rights Reserved.
 
 #pragma once
 
@@ -32,6 +32,10 @@ public:
 	/** Speed change of a finished impact in km/h, and its hardest 10 ms in g. */
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnCrash, float /*DeltaVKmh*/, float /*PeakG*/);
 	FOnCrash OnCrash;
+
+	/** The moment of contact, and again each time the hit gets harder: g so far and where the push came from (world). */
+	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnImpact, float /*G*/, FVector /*Direction*/);
+	FOnImpact OnImpact;
 
 	void Initialise(USkeletalMeshComponent* InBody, const TArray<UStaticMeshComponent*>& InPanels);
 
@@ -89,8 +93,8 @@ private:
 	float ZLow[NX][NY], ZHigh[NX][NY];
 
 	// Rigid state in solver space.
-	FVector3f X, Vel, Omega, ForceSum, TorqueSum, ComLocal, InvInertia, StartVel, StartOmega;
-	FQuat4f Q, MassFrame;
+	FVector3f X, Vel, Omega, ForceSum, TorqueSum, ComLocal, InvInertia, StartX, StartVel, StartOmega;
+	FQuat4f Q, StartQ, MassFrame;
 	float InvMass = 0.0f;
 
 	bool bAwake = false;
@@ -99,6 +103,7 @@ private:
 	FVector3f CrashStartVel = FVector3f::ZeroVector;
 	float CrashDeltaV = 0.0f;              // largest change from CrashStartVel so far, cm/s
 	float PeakG = 0.0f;
+	float ReportedG = 0.0f;
 	FVector3f GWindowVel = FVector3f::ZeroVector, QuietVel = FVector3f::ZeroVector;
 	float GWindowTime = 0.0f;
 
@@ -130,16 +135,30 @@ public:
 	int64 TotalSteps = 0;
 
 private:
-	/** A solid obstacle as inward half-spaces, or a capsule. */
+	/**
+	 * A solid obstacle as inward half-spaces, or a capsule. Buildings never move.
+	 * Things tagged Lamp shear off at the base past a load; things tagged Taxi, and
+	 * anything already loose, are shoved with the momentum the car loses.
+	 */
 	struct FObstacle
 	{
 		TArray<FPlane4f, TInlineAllocator<8>> Planes;
 		FVector3f A, B;
 		float Radius = -1.0f;
+		UPrimitiveComponent* Comp = nullptr;
+		float Mass = 0.0f;                 // kg, 0 = part of the city
+		float BreakImpulse = 0.0f;         // kg cm/s it takes before it lets go
+		bool bLoose = false;
+		FVector3f V = FVector3f::ZeroVector, Offset = FVector3f::ZeroVector;
+		FVector3f Impulse = FVector3f::ZeroVector, PointSum = FVector3f::ZeroVector;
+		float Weight = 0.0f;
 		bool Contact(const FVector3f& P, FVector3f& OutNormal, float& OutDistance) const;
 	};
 
 	TArray<TWeakObjectPtr<URANDCrashComponent>> Cars;
+
+	/** Load each lamp post has taken so far. */
+	TMap<TWeakObjectPtr<UPrimitiveComponent>, FVector3f> Loads;
 
 	void GatherObstacles(const URANDCrashComponent& Car, const FVector& Origin, float Dt, TArray<FObstacle>& Out) const;
 };

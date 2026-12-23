@@ -13,25 +13,29 @@
 #include "KismetProceduralMeshLibrary.h"
 #include "PhysicsEngine/BodyInstance.h"
 #include "PhysicsEngine/BodySetup.h"
+#include "PhysicsEngine/PhysicsSettings.h"
+#include "Misc/ScopeExit.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogRANDCrash, Log, All);
 
 namespace
 {
 	// Centimetres, kilograms, seconds: 1 N = 100 kg cm/s^2.
-	constexpr float Newton = 100.0f;
-	constexpr float StepRate = 2000.0f;
+	constexpr float NewtonCm = 100.0f;
+	constexpr float CrashStepRate = 2000.0f;
 	constexpr float NodeMass = 1.0f;          // kg
 	constexpr float NodeRadius = 15.0f;       // cm, so 33 cm node spacing leaves no gap a pole fits through
-	constexpr float Stiffness = 300000.0f;    // N/m, which is also kg/s^2
+	constexpr float BeamStiffness = 300000.0f;    // N/m, which is also kg/s^2
 	constexpr float BeamDamping = 110.0f;     // kg/s
-	constexpr float BaseYield = 13000.0f * Newton;
+	constexpr float BaseYield = 14500.0f * NewtonCm;
 	constexpr float DiagonalShare = 1.0f;     // the braces keep the columns from simply buckling sideways
 	constexpr float SoftNose = 0.5f;
 	constexpr float SpringBack = 0.3f;        // share of elastic force left while unloading: steel stays where it was put
-	constexpr float Friction = 0.45f;
+	constexpr float ContactFriction = 0.45f;
+	constexpr float LampMass = 130.0f, TaxiMass = 1900.0f;
+	constexpr float LampShear = 4500.0f * NewtonCm;   // N s: a post costs a car about 11 km/h
 	constexpr float KerbHeight = 30.0f;       // anything lower is the suspension's business
-	constexpr float Gravity = 981.0f;
+	constexpr float EarthGravity = 981.0f;
 
 	float Wrinkle(const FVector3f& P)
 	{
@@ -214,7 +218,7 @@ void URANDCrashComponent::Repair()
 	for (FBeam& B : Beams) B.Length = B.Factory;
 	MaxCrush = 0.0f;
 	bAwake = false;
-	QuietTime = PeakG = 0.0f;
+	QuietTime = PeakG = ReportedG = 0.0f;
 	CrashDeltaV = 0.0f;
 	ShowSkin(false);
 }
@@ -227,6 +231,8 @@ void URANDCrashComponent::BeginStep(const FVector& Origin)
 	const FTransform World = Body->GetComponentTransform();
 	X = FVector3f(World.GetLocation() - Origin);
 	Q = FQuat4f(World.GetRotation());
+	StartX = X;
+	StartQ = Q;
 	const FTransform Mass = Rigid->GetMassSpaceToWorldSpace();
 	MassFrame = Q.Inverse() * FQuat4f(Mass.GetRotation());
 	ComLocal = Q.UnrotateVector(FVector3f(Rigid->GetCOMPosition() - World.GetLocation()));
@@ -269,6 +275,18 @@ void URANDCrashComponent::EndStep(float Dt)
 	{
 		Body->SetPhysicsLinearVelocity(FVector(DeltaV), true);
 		Body->SetPhysicsAngularVelocityInRadians(FVector(DeltaW), true);
+	}
+	// Chaos will carry the body at its final speed for the whole of the next frame;
+	// the solver slowed it down along the way. Shift it so it lands where the lattice
+	// did, or a slow frame rate would set the car back from the wall every frame.
+	const FVector3f Drift = X - (StartX + Vel * Dt);
+	const float Turned = Omega.Size() * Dt;
+	const FQuat4f Carried = Turned > 1.e-7f ? FQuat4f(Omega.GetSafeNormal(), Turned) * StartQ : StartQ;
+	const FQuat4f Twist = (Q * Carried.Inverse()).GetNormalized();
+	if (Drift.SizeSquared() > 0.0025f || Twist.GetAngle() > 0.0005f)
+	{
+		Body->SetWorldLocationAndRotation(Body->GetComponentLocation() + FVector(Drift.GetClampedToMaxSize(60.0f)), FQuat(Twist) * Body->GetComponentQuat(),
+			false, nullptr, ETeleportType::TeleportPhysics);
 	}
 	CrashDeltaV = FMath::Max(CrashDeltaV, (Vel - CrashStartVel).Size());
 	const double Began = FPlatformTime::Seconds();
@@ -356,6 +374,7 @@ void URANDCrashSubsystem::GatherObstacles(const URANDCrashComponent& Car, const 
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(RANDCrash), false, Car.GetOwner());
 	FCollisionObjectQueryParams Objects(ECC_WorldStatic);
 	Objects.AddObjectTypesToQuery(ECC_WorldDynamic);
+	Objects.AddObjectTypesToQuery(ECC_PhysicsBody);
 	TArray<FOverlapResult> Hits;
 	GetWorld()->OverlapMultiByObjectType(Hits, World.TransformPosition(FVector(12.0f, 0.0f, 60.0f)), World.GetRotation(), Objects, FCollisionShape::MakeBox(Reach), Params);
 
@@ -373,7 +392,24 @@ void URANDCrashSubsystem::GatherObstacles(const URANDCrashComponent& Car, const 
 		UBodySetup* Setup = Comp->GetBodySetup();
 		if (!Setup) continue;
 
-		const FTransform Frame = Comp->GetComponentTransform();
+		const bool bLoose = Comp->IsSimulatingPhysics();
+		if (bLoose && Comp->GetMass() < 40.0f) continue; // litter
+		const int32 First = Out.Num();
+		ON_SCOPE_EXIT
+		{
+			for (int32 o = First; o < Out.Num(); ++o)
+			{
+				FObstacle& O = Out[o];
+				O.Comp = Comp;
+				O.bLoose = bLoose;
+				if (bLoose) { O.Mass = Comp->GetMass(); O.V = FVector3f(Comp->GetPhysicsLinearVelocityAtPoint(World.GetLocation())); }
+				else if (Comp->ComponentHasTag(TEXT("Lamp"))) { O.Mass = LampMass; O.BreakImpulse = LampShear; if (const FVector3f* Load = Loads.Find(Comp)) O.Impulse = *Load; }
+				else if (Comp->ComponentHasTag(TEXT("Taxi"))) { O.Mass = TaxiMass; O.bLoose = true; O.V = FVector3f(Comp->GetComponentVelocity()); }
+			}
+		};
+		// A thrown pedestrian's shape belongs to a bone, not to the component.
+		const USkeletalMeshComponent* Person = Cast<USkeletalMeshComponent>(Comp);
+		const FTransform Frame = Person ? Person->GetSocketTransform(Setup->BoneName) : Comp->GetComponentTransform();
 		const FVector Scale = Frame.GetScale3D();
 		auto ToWorld = [&](const FVector& Local) { return FVector3f(Frame.TransformPosition(Local) - Origin); };
 		auto AddPlane = [&](FObstacle& O, const FVector& Normal, const FVector& Point)
@@ -425,7 +461,8 @@ void URANDCrashSubsystem::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
 	const double Began = FPlatformTime::Seconds();
-	const float Dt = FMath::Min(DeltaTime, 0.05f);
+	// The same limit Chaos uses, so both live through the same stretch of time.
+	const float Dt = FMath::Min(DeltaTime, UPhysicsSettings::Get()->MaxPhysicsDeltaTime);
 	if (Dt <= 0.0f) return;
 
 	struct FActive
@@ -493,24 +530,25 @@ void URANDCrashSubsystem::Tick(float DeltaTime)
 	Active.RemoveAll([](const FActive& A) { return !A.bNear; });
 	if (Active.IsEmpty()) return;
 
-	const int32 Steps = FMath::CeilToInt(Dt * StepRate);
+	const int32 Steps = FMath::CeilToInt(Dt * CrashStepRate);
 	const float H = Dt / Steps;
 	TArray<bool, TInlineAllocator<8>> Touched;
 	Touched.SetNumZeroed(Active.Num());
 	bool bPairTouched = false;
-	for (FActive& A : Active) if (!A.Car->bAwake) { A.Car->GWindowVel = A.Car->Vel; A.Car->GWindowTime = 0.0f; A.Car->PeakG = 0.0f; }
+	for (FActive& A : Active) if (!A.Car->bAwake) { A.Car->GWindowVel = A.Car->Vel; A.Car->GWindowTime = 0.0f; A.Car->PeakG = A.Car->ReportedG = 0.0f; }
 
 	auto Slide = [](FVector3f& Velocity, const FVector3f& Normal, float Into)
 	{
 		// Coulomb friction: the tangential loss is bounded by the normal one.
 		const FVector3f Tangent = Velocity - Normal * (Velocity | Normal);
 		const float Speed = Tangent.Size();
-		if (Speed > KINDA_SMALL_NUMBER) Velocity -= Tangent * FMath::Min(1.0f, Friction * Into / Speed);
+		if (Speed > KINDA_SMALL_NUMBER) Velocity -= Tangent * FMath::Min(1.0f, ContactFriction * Into / Speed);
 	};
 
 	for (int32 Step = 0; Step < Steps; ++Step)
 	{
-		for (int32 a = 0; a < Active.Num(); ++a)
+		// Each car's own structure is independent; only the contact pairs below are shared.
+		ParallelFor(TEXT("RANDCrashBeams"), Active.Num(), 1, [&](int32 a)
 		{
 			URANDCrashComponent& Car = *Active[a].Car;
 			const FVector3f Com = Car.X + Car.Q.RotateVector(Car.ComLocal);
@@ -535,11 +573,11 @@ void URANDCrashSubsystem::Tick(float DeltaTime)
 				const float Ratio = B.Length / B.Factory;
 				const float Packed = FMath::Max(0.0f, 0.5f - Ratio) / 0.3f + FMath::Max(0.0f, Ratio - 1.15f) / 0.15f;
 				const float Yield = B.Yield * (1.0f + 10.0f * Packed * Packed);
-				float Force = Stiffness * (Length - B.Length);
+				float Force = BeamStiffness * (Length - B.Length);
 				if (FMath::Abs(Force) > Yield)
 				{
 					Force = FMath::Sign(Force) * Yield;
-					B.Length = FMath::Clamp(Length - Force / Stiffness, 0.15f * B.Factory, 1.4f * B.Factory);
+					B.Length = FMath::Clamp(Length - Force / BeamStiffness, 0.15f * B.Factory, 1.4f * B.Factory);
 				}
 				const float Rate = (Nb.V - Na.V) | Dir;
 				if (Rate * Force < 0.0f) Force *= SpringBack;
@@ -558,22 +596,31 @@ void URANDCrashSubsystem::Tick(float DeltaTime)
 				}
 				N.V += N.F * (H / NodeMass);
 				if (!N.bShell) continue;
-				for (const FObstacle& O : Active[a].Obstacles)
+				for (FObstacle& O : Active[a].Obstacles)
 				{
 					FVector3f Normal;
 					float Distance;
-					if (!O.Contact(N.P, Normal, Distance) || Distance >= NodeRadius) continue;
+					if (!O.Contact(N.P - O.Offset, Normal, Distance) || Distance >= NodeRadius) continue;
 					Touched[a] = true;
 					N.P += Normal * FMath::Min(NodeRadius - Distance, 2.0f);
-					const float Into = -(N.V | Normal);
-					if (Into > 0.0f)
-					{
-						N.V += Normal * Into;
-						Slide(N.V, Normal, Into);
-					}
+					const FVector3f Before = N.V - O.V;
+					const float Into = -(Before | Normal);
+					if (Into <= 0.0f) continue;
+					FVector3f Relative = Before + Normal * Into;
+					Slide(Relative, Normal, Into);
+					const FVector3f Change = (Relative - Before) * (O.bLoose ? 1.0f / (1.0f + NodeMass / O.Mass) : 1.0f);
+					N.V += Change;
+					if (O.Mass <= 0.0f) continue;
+					const FVector3f Given = Change * -NodeMass;
+					O.Impulse += Given;
+					O.PointSum += N.P * Given.Size();
+					O.Weight += Given.Size();
+					if (O.bLoose) O.V += Given / O.Mass;
+					else if (O.Impulse.SizeSquared() > FMath::Square(O.BreakImpulse)) O.bLoose = true;
 				}
 			}
-		}
+			for (FObstacle& O : Active[a].Obstacles) if (O.bLoose) O.Offset += O.V * H;
+		}, Active.Num() > 1 ? EParallelForFlags::None : EParallelForFlags::ForceSingleThread);
 
 		for (const FPair& Pair : Pairs)
 		{
@@ -612,7 +659,7 @@ void URANDCrashSubsystem::Tick(float DeltaTime)
 			Car.GWindowTime += H;
 			if (Car.GWindowTime >= 0.01f)
 			{
-				Car.PeakG = FMath::Max(Car.PeakG, (Car.Vel - Car.GWindowVel).Size() / (Car.GWindowTime * Gravity));
+				Car.PeakG = FMath::Max(Car.PeakG, (Car.Vel - Car.GWindowVel).Size() / (Car.GWindowTime * EarthGravity));
 				Car.GWindowVel = Car.Vel;
 				Car.GWindowTime = 0.0f;
 			}
@@ -623,6 +670,23 @@ void URANDCrashSubsystem::Tick(float DeltaTime)
 	{
 		URANDCrashComponent& Car = *Active[a].Car;
 		const bool bTouching = Touched[a] || (bPairTouched && Active.Num() > 1);
+		for (const FObstacle& O : Active[a].Obstacles)
+		{
+			if (O.Mass <= 0.0f || O.Weight <= 0.0f) continue;
+			if (!O.bLoose) { Loads.Add(O.Comp, O.Impulse); continue; }
+			FVector3f Shove = O.Impulse;
+			if (!O.Comp->IsSimulatingPhysics())
+			{
+				const FVector Rolling = O.Comp->GetComponentVelocity();
+				O.Comp->SetMobility(EComponentMobility::Movable);
+				O.Comp->SetSimulatePhysics(true);
+				O.Comp->SetMassOverrideInKg(NAME_None, O.Mass, true);
+				O.Comp->SetPhysicsLinearVelocity(Rolling);
+				// Most of a post's load went into the bolts; what is left is what it flies off with.
+				if (O.BreakImpulse > 0.0f) Shove = O.V * O.Mass;
+			}
+			O.Comp->AddImpulseAtLocation(FVector(Shove), Origin + FVector(O.PointSum / O.Weight));
+		}
 		if (bTouching && !Car.bAwake)
 		{
 			Car.bAwake = true;
@@ -632,9 +696,14 @@ void URANDCrashSubsystem::Tick(float DeltaTime)
 		}
 		if (!Car.bAwake) continue; // near miss: nothing to write back
 		Car.EndStep(Dt);
+		if (Car.PeakG > FMath::Max(3.0f, Car.ReportedG * 1.35f))
+		{
+			Car.ReportedG = Car.PeakG;
+			Car.OnImpact.Broadcast(Car.PeakG, FVector((Car.Vel - Car.StartVel).GetSafeNormal()));
+		}
 		// A car leaning on a wall is quiet too: the hit is over once a fifth of a
 		// second goes by with less speed change than hard braking would cause.
-		if ((Car.Vel - Car.QuietVel).Size() > Gravity * 0.26f) { Car.QuietVel = Car.Vel; Car.QuietTime = 0.0f; }
+		if ((Car.Vel - Car.QuietVel).Size() > EarthGravity * 0.26f) { Car.QuietVel = Car.Vel; Car.QuietTime = 0.0f; }
 		Car.QuietTime += Dt;
 		if (Car.QuietTime < 0.2f) continue;
 		Car.QuietTime = 0.0f;

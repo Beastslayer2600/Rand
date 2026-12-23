@@ -1,4 +1,4 @@
-// Copyright Fortitudo Studio. All Rights Reserved.
+﻿// Copyright Fortitudo Studio. All Rights Reserved.
 
 #pragma once
 
@@ -33,6 +33,18 @@ public:
 
 	/** R1,234,567 */
 	static FString Rand(float Amount);
+
+	/** One line at the edge of the screen: what just happened, or why it did not. */
+	static void Notify(const UObject* WorldContext, const FString& Message, const FLinearColor& Color);
+
+	/** Large, centred, a few seconds: a mission starting or ending. */
+	static void Banner(const UObject* WorldContext, const FString& Title, const FString& Detail, const FLinearColor& Color);
+
+	/** Red at the edges for a moment. 0 to 1. */
+	void Flash(float Strength);
+
+	/** The phone, a conversation or a menu has his hands: no shooting, no jumping. */
+	bool BlocksActions() const;
 
 	URANDPhoneWidget* GetPhoneWidget() const { return PhoneWidget; }
 	URANDMenuWidget* GetMenuWidget() const { return MenuWidget; }

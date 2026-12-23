@@ -3,6 +3,8 @@
 #include "HealthComponent.h"
 #include "GameFramework/Actor.h"
 #include "GameFramework/DamageType.h"
+#include "Engine/World.h"
+#include "TimerManager.h"
 
 UHealthComponent::UHealthComponent()
 {
@@ -17,6 +19,13 @@ void UHealthComponent::BeginPlay()
 	{
 		Owner->OnTakeAnyDamage.AddDynamic(this, &UHealthComponent::HandleTakeAnyDamage);
 	}
+	if (RegenPerSecond > 0.0f) GetWorld()->GetTimerManager().SetTimer(RegenTimer, this, &UHealthComponent::Regenerate, 0.5f, true);
+}
+
+void UHealthComponent::Regenerate()
+{
+	const float Room = MaxHealth * RegenCeiling - CurrentHealth;
+	if (Room > 0.0f && GetWorld()->GetTimeSeconds() - LastHurt > RegenDelay) Heal(FMath::Min(Room, RegenPerSecond * 0.5f));
 }
 
 float UHealthComponent::GetHealthPercent() const
@@ -46,6 +55,7 @@ void UHealthComponent::HandleTakeAnyDamage(AActor* /*DamagedActor*/, float Damag
 	const UDamageType* /*DamageType*/, AController* /*InstigatedBy*/, AActor* /*DamageCauser*/)
 {
 	if (bDead || bInvulnerable || Damage <= 0.0f) return;
+	LastHurt = GetWorld()->GetTimeSeconds();
 	const float Previous = CurrentHealth;
 	CurrentHealth = FMath::Clamp(CurrentHealth - Damage, 0.0f, MaxHealth);
 	OnHealthChanged.Broadcast(CurrentHealth, CurrentHealth - Previous);

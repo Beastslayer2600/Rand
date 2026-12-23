@@ -1,4 +1,4 @@
-// Copyright Fortitudo Studio. All Rights Reserved.
+﻿// Copyright Fortitudo Studio. All Rights Reserved.
 
 #pragma once
 
@@ -80,9 +80,16 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Crash")
 	float GetEngineHealth() const { return EngineHealth; }
 
-	/** Panel-beaters: straight body, full power, back on its wheels. */
+	/**
+	 * Panel-beaters: straight body, full power, back on its wheels, moved to the
+	 * nearest spot where a whole car fits. False when there is none.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "Crash")
-	void Repair();
+	bool Repair();
+
+	/** The call-out for this much damage. */
+	UFUNCTION(BlueprintPure, Category = "Crash")
+	float GetRepairCost() const;
 
 	/** Drops Andre out at the driver door and gives him back control. */
 	void ExitVehicle();
@@ -145,7 +152,10 @@ private:
 	float SteerWheel = 0.0f;
 	FVector WheelShift[4] = { FVector::ZeroVector, FVector::ZeroVector, FVector::ZeroVector, FVector::ZeroVector };
 	bool bWheelBent[4] = {};
+	/** Wheel mesh against its bone, whose own axes point wherever Epic's rig left them. */
+	FTransform WheelRest[4];
 	FVector LastVelocity = FVector::ZeroVector;
+	float Shake = 0.0f;
 	float UpsideDownSeconds = 0.0f;
 
 	UChaosWheeledVehicleMovementComponent* Wheels() const;
@@ -167,7 +177,11 @@ private:
 	/** Hitting someone at speed hurts them, and people notice. */
 	void StrikePedestrians();
 
+	/** The hit itself: camera, screen, broken bits. */
+	void HandleImpact(float G, FVector Direction);
+	/** The bill, once everything has stopped moving. */
 	void HandleCrash(float DeltaVKmh, float PeakG);
+	bool FindRoomFor(FVector& OutLocation) const;
 
 	/** Reads the bent structure back into engine, steering and wheels. */
 	void ApplyMechanicalDamage();

@@ -81,6 +81,12 @@ public:
 	/** Hit by a car. A fatal hit throws a ragdoll; returns false if he cannot be hurt. */
 	bool Strike(const FVector& CarVelocity, float Damage, AController* Driver, AActor* CarActor);
 
+	/** Steps out of the way of something that will not stop. */
+	void Dodge(const FVector& Push);
+
+	/** Everyone within Radius saw that: civilians scatter. */
+	static void AlertNearby(const UObject* WorldContext, const FVector& Where, float Radius);
+
 	/** Set who this is and dress them for it. */
 	void SetIdentity(const FString& InName, ENPCType InType, bool bFeminine);
 

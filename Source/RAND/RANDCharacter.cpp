@@ -121,6 +121,7 @@ ARANDCharacter::ARANDCharacter()
 
 	InteractionComponent = CreateDefaultSubobject<UInteractionComponent>(TEXT("InteractionComponent"));
 	HealthComponent      = CreateDefaultSubobject<UHealthComponent>(TEXT("HealthComponent"));
+	HealthComponent->RegenPerSecond = 3.0f;
 	WantedComponent      = CreateDefaultSubobject<UWantedComponent>(TEXT("WantedComponent"));
 	EconomyComponent     = CreateDefaultSubobject<URANDEconomyComponent>(TEXT("EconomyComponent"));
 	BusinessManager      = CreateDefaultSubobject<URANDBusinessManager>(TEXT("BusinessManager"));
@@ -236,6 +237,13 @@ void ARANDCharacter::HandleDeath()
 	// The docket is written up while he is on the ground: the street chase ends here.
 	if (WantedComponent) WantedComponent->ClearHeat(EAgency::SAPS);
 
+	// Pulled from a car he starts in the air; lay him on the road, not above it.
+	FHitResult Floor;
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(DeathDrop), false, this);
+	if (GetWorld()->LineTraceSingleByObjectType(Floor, GetActorLocation(), GetActorLocation() - FVector(0.0f, 0.0f, 600.0f), FCollisionObjectQueryParams(ECC_WorldStatic), Params))
+	{
+		SetActorLocation(Floor.ImpactPoint + FVector(0.0f, 0.0f, GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 2.0f), false, nullptr, ETeleportType::TeleportPhysics);
+	}
 	GetCharacterMovement()->StopMovementImmediately();
 	GetCharacterMovement()->DisableMovement();
 	if (UAnimSequence* Fall = LoadObject<UAnimSequence>(nullptr, TEXT("/Game/Characters/Mannequins/Anims/Death/MM_Death_Back_01.MM_Death_Back_01")))
@@ -247,6 +255,7 @@ void ARANDCharacter::HandleDeath()
 
 void ARANDCharacter::Respawn()
 {
+	if (DrivenVehicle) DrivenVehicle->ExitVehicle();
 	TeleportTo(RespawnLocation, GetActorRotation(), false, true);
 	GetCharacterMovement()->StopMovementImmediately();
 	GetCharacterMovement()->SetMovementMode(MOVE_Falling);
@@ -291,7 +300,10 @@ void ARANDCharacter::Look(const FInputActionValue& Value)
 
 void ARANDCharacter::StartSprint(const FInputActionValue&) { GetCharacterMovement()->MaxWalkSpeed = SprintSpeed; }
 void ARANDCharacter::StopSprint(const FInputActionValue&) { GetCharacterMovement()->MaxWalkSpeed = WalkSpeed; }
-void ARANDCharacter::HandleInteract(const FInputActionValue&) { if (InteractionComponent) InteractionComponent->TryInteract(); }
+void ARANDCharacter::HandleInteract(const FInputActionValue&) 
+{
+	if (InteractionComponent && !(HealthComponent && HealthComponent->IsDead())) InteractionComponent->TryInteract();
+}
 
 void ARANDCharacter::HandleFire(const FInputActionValue&)
 {

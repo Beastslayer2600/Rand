@@ -2,6 +2,7 @@
 
 #include "RANDCharacter_NPC.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
 #include "GameFramework/DamageType.h"
 #include "RANDCharacter.h"
 #include "DialogueComponent.h"
@@ -128,6 +129,23 @@ bool ARANDCharacter_NPC::Strike(const FVector& CarVelocity, float Damage, AContr
 	if (!HealthComponent->IsDead()) LaunchCharacter(StrikeVelocity * 0.6f, true, true);
 	StrikeVelocity = FVector::ZeroVector;
 	return true;
+}
+
+void ARANDCharacter_NPC::Dodge(const FVector& Push)
+{
+	const float Now = GetWorld()->GetTimeSeconds();
+	if (Now - LastStrike < 0.6f) return;
+	LastStrike = Now;
+	LaunchCharacter(Push + FVector(0.0f, 0.0f, 140.0f), true, true);
+}
+
+void ARANDCharacter_NPC::AlertNearby(const UObject* WorldContext, const FVector& Where, float Radius)
+{
+	for (TActorIterator<ARANDCharacter_NPC> It(WorldContext->GetWorld()); It; ++It)
+	{
+		if (FVector::DistSquared(It->GetActorLocation(), Where) > FMath::Square(Radius)) continue;
+		if (ARANDNPCAIController* AI = Cast<ARANDNPCAIController>(It->GetController())) AI->NotifyCrimeWitnessed();
+	}
 }
 
 void ARANDCharacter_NPC::HandleDeath()

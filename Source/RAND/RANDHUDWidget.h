@@ -33,6 +33,10 @@ public:
 	void SetPhoneNotification(bool bShow, bool bReplyWaiting = false);
 	static FText HeatLevelToText(EHeatLevel Level);
 
+	void AddToast(const FString& Message, const FLinearColor& Color);
+	void AddBanner(const FString& Title, const FString& Detail, const FLinearColor& Color);
+	void Flash(float Strength) { FlashNow = FMath::Clamp(FMath::Max(FlashNow, Strength), 0.0f, 1.0f); }
+
 protected:
 	virtual TSharedRef<SWidget> RebuildWidget() override;
 	virtual void NativeDestruct() override;
@@ -87,7 +91,16 @@ private:
 	void UpdateObjectiveMarker();
 	/** Crosshair and ammo on foot, speed in a car. */
 	void UpdateGear();
-	void AddToast(const FString& Message, const FLinearColor& Color);
+	void UpdateBanner(float DeltaTime);
+
+	struct FBanner { FString Title, Detail; FLinearColor Color; };
+	TArray<FBanner> Banners;
+	float BannerAge = 0.0f;
+	float FlashNow = 0.0f;
+	UPROPERTY() TObjectPtr<UVerticalBox> BannerBox;
+	UPROPERTY() TObjectPtr<UTextBlock> BannerTitle;
+	UPROPERTY() TObjectPtr<UTextBlock> BannerDetail;
+	UPROPERTY() TObjectPtr<UImage> FlashImage;
 
 	UFUNCTION() void HandleBalanceChanged(float NewBalance, float Delta);
 

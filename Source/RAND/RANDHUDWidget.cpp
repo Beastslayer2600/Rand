@@ -1,4 +1,4 @@
-// Copyright Fortitudo Studio. All Rights Reserved.
+﻿// Copyright Fortitudo Studio. All Rights Reserved.
 
 #include "RANDHUDWidget.h"
 #include "RANDCharacter.h"
@@ -26,12 +26,33 @@
 #include "Components/TextBlock.h"
 #include "Kismet/GameplayStatics.h"
 #include "Components/Image.h"
+#include "Engine/Texture2D.h"
 #include "Blueprint/WidgetLayoutLibrary.h"
 #include "RANDHUD.h"
 #include "RANDPhoneWidget.h"
 #include "RANDUIStyle.h"
 
-namespace { const FLinearColor LabelColor(0.92f, 0.92f, 0.92f); }
+namespace
+{
+	const FLinearColor LabelColor(0.92f, 0.92f, 0.92f);
+
+	/** Clear in the middle, red towards the corners. */
+	UTexture2D* MakeVignette()
+	{
+		constexpr int32 Side = 64;
+		UTexture2D* Texture = UTexture2D::CreateTransient(Side, Side, PF_B8G8R8A8);
+		if (!Texture) return nullptr;
+		FColor* Pixels = static_cast<FColor*>(Texture->GetPlatformData()->Mips[0].BulkData.Lock(LOCK_READ_WRITE));
+		for (int32 i = 0; i < Side * Side; ++i)
+		{
+			const FVector2D P(((i % Side) + 0.5) / Side * 2.0 - 1.0, ((i / Side) + 0.5) / Side * 2.0 - 1.0);
+			Pixels[i] = FColor(190, 12, 6, static_cast<uint8>(FMath::SmoothStep(0.55, 1.35, P.Size()) * 255.0));
+		}
+		Texture->GetPlatformData()->Mips[0].BulkData.Unlock();
+		Texture->UpdateResource();
+		return Texture;
+	}
+}
 
 URANDHUDWidget::URANDHUDWidget(const FObjectInitializer& ObjectInitializer) : Super(ObjectInitializer) {}
 
@@ -93,6 +114,27 @@ TSharedRef<SWidget> URANDHUDWidget::RebuildWidget()
 	{
 		UCanvasPanel* Root = WidgetTree->ConstructWidget<UCanvasPanel>(UCanvasPanel::StaticClass(), TEXT("RootCanvas"));
 		WidgetTree->RootWidget = Root;
+
+		FlashImage = WidgetTree->ConstructWidget<UImage>(UImage::StaticClass(), TEXT("FlashImage"));
+		FlashImage->SetBrushFromTexture(MakeVignette());
+		FlashImage->SetRenderOpacity(0.0f);
+		FlashImage->SetVisibility(ESlateVisibility::HitTestInvisible);
+		UCanvasPanelSlot* FlashSlot = Root->AddChildToCanvas(FlashImage);
+		FlashSlot->SetAnchors(FAnchors(0.0f, 0.0f, 1.0f, 1.0f));
+		FlashSlot->SetOffsets(FMargin(0.0f));
+
+		BannerBox = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("BannerBox"));
+		BannerTitle = RANDUI::Text(WidgetTree, TEXT(""), 38.0f, RANDUI::Gold, true, 90);
+		BannerDetail = RANDUI::Text(WidgetTree, TEXT(""), 16.0f, RANDUI::Paper, true);
+		BannerTitle->SetJustification(ETextJustify::Center);
+		BannerDetail->SetJustification(ETextJustify::Center);
+		BannerBox->AddChildToVerticalBox(BannerTitle);
+		BannerBox->AddChildToVerticalBox(BannerDetail);
+		BannerBox->SetVisibility(ESlateVisibility::Collapsed);
+		UCanvasPanelSlot* BannerSlot = Root->AddChildToCanvas(BannerBox);
+		BannerSlot->SetAnchors(FAnchors(0.5f, 0.24f));
+		BannerSlot->SetAlignment(FVector2D(0.5f, 0.5f));
+		BannerSlot->SetAutoSize(true);
 
 		// Backing plates, so the numbers read against a sunlit wall.
 		UBorder* StatsPlate = RANDUI::Panel(WidgetTree, FMargin(0.0f), FLinearColor(0.01f, 0.01f, 0.01f, 0.55f), 8.0f);
@@ -291,8 +333,9 @@ void URANDHUDWidget::RefreshAll()
 	UpdateStatusLine();
 }
 
-void URANDHUDWidget::HandleHealthChanged(float, float)
+void URANDHUDWidget::HandleHealthChanged(float, float Delta)
 {
+	if (Delta < -0.5f) Flash(FMath::Clamp(-Delta / 40.0f, 0.25f, 1.0f));
 	UHealthComponent* Health = BoundHealth.Get();
 	if (!Health) return;
 	if (HealthBar) HealthBar->SetPercent(Health->GetHealthPercent());
@@ -312,6 +355,9 @@ void URANDHUDWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 	UpdateRadioLine();
 	UpdateObjectiveMarker();
 	UpdateGear();
+	UpdateBanner(InDeltaTime);
+	FlashNow = FMath::FInterpConstantTo(FlashNow, 0.0f, InDeltaTime, 1.4f);
+	if (FlashImage) FlashImage->SetRenderOpacity(FlashNow);
 
 	while (ToastExpiry.Num() > 0 && ToastExpiry[0] < GetWorld()->GetTimeSeconds())
 	{
@@ -371,9 +417,32 @@ void URANDHUDWidget::UpdateGear()
 	Crosshair->SetVisibility(bArmedOnFoot ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
 }
 
+void URANDHUDWidget::AddBanner(const FString& Title, const FString& Detail, const FLinearColor& Color)
+{
+	Banners.Add({ Title, Detail, Color });
+}
+
+void URANDHUDWidget::UpdateBanner(float DeltaTime)
+{
+	if (!BannerBox) return;
+	if (Banners.IsEmpty()) { BannerBox->SetVisibility(ESlateVisibility::Collapsed); BannerAge = 0.0f; return; }
+	constexpr float Hold = 3.2f;
+	if (BannerAge == 0.0f)
+	{
+		BannerTitle->SetText(FText::FromString(Banners[0].Title.ToUpper()));
+		BannerTitle->SetColorAndOpacity(FSlateColor(Banners[0].Color));
+		BannerDetail->SetText(FText::FromString(Banners[0].Detail));
+		BannerBox->SetVisibility(ESlateVisibility::HitTestInvisible);
+	}
+	BannerAge += FMath::Max(DeltaTime, 0.001f);
+	BannerBox->SetRenderOpacity(FMath::Clamp(FMath::Min(BannerAge / 0.25f, (Hold - BannerAge) / 0.5f), 0.0f, 1.0f));
+	if (BannerAge >= Hold) { Banners.RemoveAt(0); BannerAge = 0.0f; }
+}
+
 void URANDHUDWidget::AddToast(const FString& Message, const FLinearColor& Color)
 {
 	if (!ToastBox) return;
+	if (ToastExpiry.Num() >= 5) { ToastExpiry.RemoveAt(0); ToastBox->RemoveChildAt(0); }
 	ToastBox->AddChildToVerticalBox(RANDUI::Text(WidgetTree, Message, 13.0f, Color, true));
 	ToastExpiry.Add(GetWorld()->GetTimeSeconds() + 5.0);
 }

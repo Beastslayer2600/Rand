@@ -325,7 +325,17 @@ void URANDPlaytest::CrashLab()
 			const FVector I = Rigid->GetBodyInertiaTensor() / 10000.0f;
 			UE_LOG(LogRANDPlaytest, Display, TEXT("PLAYTEST ....  mass %.0f kg, inertia roll %.0f pitch %.0f yaw %.0f kg m2, height %.0f"), Rigid->GetBodyMass(), I.X, I.Y, I.Z, Car->GetActorLocation().Z);
 		}
-		Phase(IsMode(TEXT("walls")) ? 35 : IsMode(TEXT("hits")) ? 70 : 1);
+		{
+			TArray<UStaticMeshComponent*> Parts;
+			Car->GetComponents(Parts);
+			int32 Upright = 0;
+			for (const UStaticMeshComponent* Part : Parts)
+			{
+				if (Part->GetName().StartsWith(TEXT("Wheel")) && FMath::Abs(Part->GetRightVector() | Car->GetActorRightVector()) > 0.97) ++Upright;
+			}
+			Check(Upright == 4, FString::Printf(TEXT("%d of 4 wheels stand upright on their axles"), Upright));
+		}
+		Phase(IsMode(TEXT("walls")) ? 34 : IsMode(TEXT("hits")) ? 70 : 1);
 		break;
 	case 99:
 		UE_LOG(LogRANDPlaytest, Display, TEXT("PLAYTEST ....  crash solver: worst frame %.1f ms, %.0f us per step per car, bodywork %.2f ms a frame"), World->GetSubsystem<URANDCrashSubsystem>()->WorstMs,
@@ -371,6 +381,13 @@ void URANDPlaytest::CrashLab()
 		Check(LabPeak > 0.6f && LabPeak < 1.5f && Car->GetActorUpVector().Z > 0.9f, FString::Printf(TEXT("hard corner pulls %.2f g with %.1f deg of body roll (road car: 0.8 to 1.0 g)"), LabPeak, MarkValue));
 		Phase(99);
 		break;
+	case 34: // showroom: undamaged car, front quarter and rear quarter
+		if (!bLabHit) { bLabHit = true; Look(FVector(330, -420, 120), FVector(20, 0, 45)); }
+		if (T > 0.6f && T - FApp::GetDeltaTime() <= 0.6f) Snap(TEXT("car_front"));
+		if (T > 0.8f && T - FApp::GetDeltaTime() <= 0.8f) Look(FVector(-380, 380, 140), FVector(-20, 0, 45));
+		if (T > 1.4f && T - FApp::GetDeltaTime() <= 1.4f) Snap(TEXT("car_rear"));
+		if (T > 1.6f) Phase(35);
+		break;
 	case 35:
 		Prop(TEXT("/Engine/BasicShapes/Cube.Cube"), FVector(1500, 0, 100), FVector(2, 8, 4));
 		Look(FVector(850, -620, 230), FVector(1230, 0, 40));
@@ -404,6 +421,11 @@ void URANDPlaytest::CrashLab()
 		break;
 	case 60:
 		if (T < 0.3f) break;
+		if (!Car->IsOccupied() && T < 6.0f) // the last wall killed him: wait for him to come round, then put him back in
+		{
+			if (!Andre->GetHealthComponent()->IsDead()) IInteractable::Execute_OnInteract(Car.Get(), Andre);
+			break;
+		}
 		Prop(TEXT("/Engine/BasicShapes/Cube.Cube"), FVector(1500, 110, 100), FVector(2, 1.6f, 4));
 		Launch(64.0f);
 		Phase(7);
@@ -412,6 +434,14 @@ void URANDPlaytest::CrashLab()
 		if (T < 2.5f) break;
 		Snap(TEXT("crash_offset64"));
 		Check(FMath::Abs(Car->GetActorRotation().Yaw - LabStart.Rotator().Yaw) > 5.0f, Report(TEXT("64 km/h offset wall")));
+		Tap(EKeys::BackSpace); // nose still against the wall: it must come back whole, clear of it, and stay put
+		Phase(61);
+		break;
+	case 61:
+		if (T < 1.5f) break;
+		Snap(TEXT("repaired_at_wall"));
+		Check(Crush < 2.0f && Car->GetEngineHealth() == 1.0f && Car->GetSpeedKmh() < 3.0f && Car->GetActorUpVector().Z > 0.95f,
+			FString::Printf(TEXT("repair against a wall: crush %.1f cm, %.0f km/h afterwards"), Crush, Car->GetSpeedKmh()));
 		Phase(99);
 		break;
 	case 70:
@@ -491,7 +521,9 @@ void URANDPlaytest::CrashLab()
 		break;
 	}
 	case 11:
-		if (T < 0.5f) break;
+		Key(EKeys::S, Car->GetSpeedKmh() > 4.0f); // only a stopped car can be repaired
+		if ((Car->GetSpeedKmh() > 4.0f && T < 6.0f) || T < 0.5f) break;
+		Key(EKeys::S, false);
 		Tap(EKeys::BackSpace);
 		Phase(12);
 		break;

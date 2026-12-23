@@ -24,6 +24,16 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Health")
 	bool bInvulnerable = false;
 
+	/** Slow recovery once nothing has hurt him for RegenDelay seconds; stops at RegenCeiling of full. 0 = none. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Health|Regen")
+	float RegenPerSecond = 0.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Health|Regen")
+	float RegenDelay = 8.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Health|Regen")
+	float RegenCeiling = 0.8f;
+
 	UFUNCTION(BlueprintPure, Category = "Health")
 	float GetHealth() const { return CurrentHealth; }
 
@@ -54,6 +64,10 @@ protected:
 private:
 	float CurrentHealth = 0.0f;
 	bool bDead = false;
+	double LastHurt = -100.0;
+	FTimerHandle RegenTimer;
+
+	void Regenerate();
 
 	UFUNCTION()
 	void HandleTakeAnyDamage(AActor* DamagedActor, float Damage, const UDamageType* DamageType,

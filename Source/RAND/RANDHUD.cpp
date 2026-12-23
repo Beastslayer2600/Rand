@@ -35,6 +35,23 @@ ARANDHUD* ARANDHUD::Get(const UObject* WorldContext)
 	return PC ? Cast<ARANDHUD>(PC->GetHUD()) : nullptr;
 }
 
+void ARANDHUD::Notify(const UObject* WorldContext, const FString& Message, const FLinearColor& Color)
+{
+	if (const ARANDHUD* HUD = Get(WorldContext)) if (HUD->HUDWidget) HUD->HUDWidget->AddToast(Message, Color);
+}
+
+void ARANDHUD::Banner(const UObject* WorldContext, const FString& Title, const FString& Detail, const FLinearColor& Color)
+{
+	if (const ARANDHUD* HUD = Get(WorldContext)) if (HUD->HUDWidget) HUD->HUDWidget->AddBanner(Title, Detail, Color);
+}
+
+void ARANDHUD::Flash(float Strength) { if (HUDWidget) HUDWidget->Flash(Strength); }
+
+bool ARANDHUD::BlocksActions() const
+{
+	return IsInDialogue() || (PhoneWidget && PhoneWidget->IsOpen()) || (MenuWidget && MenuWidget->GetMenu() != ERANDMenu::Closed);
+}
+
 FString ARANDHUD::Rand(float Amount)
 {
 	FString Digits = FString::Printf(TEXT("%lld"), FMath::Abs(FMath::RoundToInt64(Amount)));
