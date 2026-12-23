@@ -62,7 +62,7 @@ A bot plays the game with real key presses and logs `PLAYTEST PASS` or `FAIL`:
 C:\Epic\UE_5.8\Engine\Binaries\Win64\UnrealEditor-Cmd.exe C:\RAND\RAND.uproject -game -nullrhi -nosound -unattended -stdout -UseFixedTimeStep -FPS=30 -RANDPlaytest
 ```
 
-Other modes: `-RANDPlaytest=clean`, `resume`, `drive`, `walls`, `hits`, `traffic`, `jobs`, `sound`, `look`. `-RANDShots` saves screenshots, `-RANDHour=21` starts at night. Run `resume` after a campaign run: the other modes start by clearing the bot's own save slots.
+Other modes: `-RANDPlaytest=clean`, `resume`, `drive`, `walls`, `hits`, `traffic`, `jobs`, `audit`, `soak`, `sound`, `look`. `-RANDShots` saves screenshots, `-RANDHour=21` starts at night. Run `resume` after a campaign run. The bot has its own save slots and never touches yours. The same switches work on the packaged `RAND.exe`, but leave out `-nullrhi` there for `walls`, `hits` and `traffic`: a packaged game without graphics throws the car mesh away, so the crash numbers mean nothing.
 
 ## Not there yet
 
