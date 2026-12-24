@@ -176,6 +176,31 @@ def shutter():  # 1.2 m: 75 mm interlocking slats, dents and scraped paint
     return save("Shutter", grey(c), curve + lip + 1.5 * dent, 0.48 + 0.25 * scrape + 0.03 * grain, mm)
 
 
+def timber():  # 2.4 m: 200 mm boards running up the picture, butted at odd heights
+    rng = np.random.default_rng(8)
+    mm = 2400.0 / N
+    y, x = np.mgrid[0:N, 0:N] * mm
+    col = (x // 200).astype(int) % 12
+    ends = rng.random(12)[col] * 2400
+    along = (y - ends) % 2400
+    edge = np.minimum(np.minimum(x % 200, 200 - x % 200), np.minimum(along, 2400 - along))
+    board = smooth(1.2, 4.5, edge)
+    pick = rng.random((12, 3))[col]
+    grain = noise(rng, 0.8, 8, 460, (1, 0.035)) * 0.7 + noise(rng, 1.3, 4, 90, (1, 0.06)) * 0.6
+    grain = np.take_along_axis(grain, (np.mgrid[0:N, 0:N][0] + (pick[..., 1] * N).astype(int)) % N, 0)
+    fine, cloud = noise(rng, 0.4, 90), noise(rng, 1.8, 1, 12)
+    c = (0.60 + 0.20 * (pick[..., 0] - 0.5) + 0.075 * grain + 0.02 * fine + 0.02 * cloud) * (0.22 + 0.78 * board)
+    return save("Timber", grey(c, (1.0, 0.97, 0.93)), 3.0 * board + 0.35 * grain, 0.60 + 0.06 * grain, mm)
+
+
+def render():  # 3 m: plaster somebody looks after, steel-trowelled and freshly painted
+    rng = np.random.default_rng(9)
+    mm = 3000.0 / N
+    sweep = noise(rng, 1.3, 3, 70, (1, 0.45)) * 0.6 + noise(rng, 1.3, 3, 70, (0.45, 1)) * 0.6
+    fine = noise(rng, 0.5, 80)
+    return save("Render", grey(0.86 + 0.012 * sweep + 0.010 * fine, (1.0, 0.99, 0.97)), 0.9 * sweep + 0.25 * fine, 0.80 + 0.03 * sweep, mm)
+
+
 def grime():
     """Masks for ageing: R vertical runs of dirty water, G soft blotches, B fine speckle."""
     rng = np.random.default_rng(7)
@@ -185,7 +210,7 @@ def grime():
     return "Grime"
 
 
-ALL = [plaster, brick, concrete, asphalt, paving, shutter, grime]
+ALL = [plaster, brick, concrete, asphalt, paving, shutter, timber, render, grime]
 
 if __name__ == "__main__":
     os.makedirs(OUT, exist_ok=True)

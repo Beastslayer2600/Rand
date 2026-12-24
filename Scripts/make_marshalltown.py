@@ -395,6 +395,8 @@ for x, y, yaw, text in [(-2500, -3900, -90, "SIYAKHA CIVILS\nBuilding tomorrow.\
 
 # City beyond the ring road: closes the district off and gives it a skyline.
 OUT = EDGE + 1500
+# North of the ring road, at the top of the x = 3600 street, a gap in the row lets the drive of the estate through.
+HX, HY, HOUSE = LINES[2], 19000.0, "Highveld House"
 n = 9
 prev = None
 for side in range(4):
@@ -402,7 +404,9 @@ for side in range(4):
         at = -OUT + (i + 0.5) * (2 * OUT / n)
         x, y, yaw = [(at, -OUT, 180), (at, OUT, 0), (-OUT, at, 90), (OUT, at, 270)][side]
         prev = random.choice([r_ for r_ in ["Row5", "Row7", "Row7", "Row9", "Row9", "Row12", "Row15", "Row19", "Row24"] if r_ != prev])
-        building(prev, x, y, 0, yaw, "Skyline")
+        row = building(prev, x, y, 0, yaw, "Skyline")
+        if side == 1 and i == 5:
+            actors.destroy_actor(row)
     x, y, sx, sy = [(0, -OUT, 2 * OUT, 3000), (0, OUT, 2 * OUT, 3000), (-OUT, 0, 3000, 2 * OUT), (OUT, 0, 3000, 2 * OUT)][side]
     shape("Plane", (x, y, 0.5), (sx, sy, 100), M["pave"], label="FarPavement", collide=False)
 for i in range(46):
@@ -412,6 +416,9 @@ for i in range(46):
     far = building(random.choice(["Row5", "Row7", "Row9", "Row12", "Row15", "Row15", "Row19", "Row24"]), d * math.cos(ang), d * math.sin(ang), 0,
              random.choice([0, 90, 180, 270]), "FarSkyline", (k, k, random.uniform(0.9, 1.5)), collide=False, shadow=False)
     far.static_mesh_component.set_editor_property("forced_lod_model", 3)   # nobody gets close
+    at = far.get_actor_location()
+    if abs(at.x - HX) < 8500 and 12000 < at.y < 28000:   # not in the garden
+        actors.destroy_actor(far)
 # Ponte, the Hillbrow tower, and the mine dumps.
 shape("Cylinder", (27000, 7600, 8650), (5400, 5400, 17300), instance("MI_Ponte", bld, {"Wall": (0.30, 0.27, 0.23), "Shop": (0.2, 0.2, 0.2)}, {"Bay": 420}), label="Ponte", collide=False, shadow=False)
 shape("Cylinder", (27000, 7600, 17500), (5480, 5480, 900), M["red"], collide=False, shadow=False)
@@ -422,9 +429,16 @@ for x, y, s in [(-52000, -30000, 15000), (-46000, 12000, 12000), (-20000, -56000
     shape("Cone", (x, y, 900), (s, s * 0.7, 3600), M["mine"], label="MineDump", collide=False, shadow=False)
 
 # Invisible walls along the ring road, in case of a gap between buildings.
-for x, y, sx, sy in [(0, -EDGE - 520, 2 * EDGE + 1400, 60), (0, EDGE + 520, 2 * EDGE + 1400, 60),
+GAP, SPAN = 550.0, EDGE + 700
+for x, y, sx, sy in [(0, -EDGE - 520, 2 * EDGE + 1400, 60),
+                     ((HX - GAP - SPAN) / 2, EDGE + 520, HX - GAP + SPAN, 60), ((HX + GAP + SPAN) / 2, EDGE + 520, SPAN - HX - GAP, 60),
                      (-EDGE - 520, 0, 60, 2 * EDGE + 1400), (EDGE + 520, 0, 60, 2 * EDGE + 1400)]:
     wall_ = box(x, y, 0, sx, sy, 3000, M["dark"], label="Boundary", shadow=False)
+    wall_.set_actor_hidden_in_game(True)
+# And on top of the garden walls of the estate: over them there is only veld.
+for u0, u1, v0, v1 in [(-6000, 6000, 6000, 6000), (-6000, -6000, -4300, 6000), (6000, 6000, -4300, 6000), (-6000, -GAP, -4300, -4300), (GAP, 6000, -4300, -4300),
+                       (-GAP, -GAP, -6880, -4300), (GAP, GAP, -6880, -4300)]:
+    wall_ = box(HX + (u0 + u1) / 2, HY + (v0 + v1) / 2, 240, max(u1 - u0, 20), max(v1 - v0, 20), 2760, M["dark"], label="Boundary", shadow=False)
     wall_.set_actor_hidden_in_game(True)
 
 # --- gameplay ----------------------------------------------------------------
@@ -436,12 +450,14 @@ def car(x, y, yaw, name, owned, paint):
     a.set_editor_property("display_name", name)
     a.set_editor_property("owned", owned)
     a.set_editor_property("paint_color", C(paint[0], paint[1], paint[2], 1))
+    return a
 
 
 car(LINES[0] + 2900, LINES[1] - 690, 0, "your coupe", True, (0.012, 0.012, 0.016))
 car(1500, LINES[1] + 690, 180, "red coupe", False, (0.42, 0.03, 0.02))
 car(LINES[2] + 690, -5200, 90, "white coupe", False, (0.65, 0.63, 0.60))
 car(LINES[1] - 690, 6000, -90, "blue coupe", False, (0.03, 0.10, 0.32))
+car(HX - 1720, HY + 420, -90, "green coupe", False, (0.008, 0.055, 0.030)).set_editor_property("tags", [HOUSE])   # comes with the house
 
 
 traffic = spawn(unreal.RANDTraffic, (0, 0, 0), 0, "Traffic")
@@ -470,6 +486,7 @@ def prop(name, kind, price, rent, x, y):
     a.set_editor_property("purchase_price", price)
     a.set_editor_property("rent_per_hour", rent)
     a.set_actor_scale3d(V(1.3, 0.25, 2.4))  # a doorway you can walk up to
+    return a
 
 
 T = unreal.RANDPropertyType
@@ -477,6 +494,115 @@ prop("Marshalltown walk-up", T.RESIDENTIAL, 180000.0, 2200.0, LINES[0] + 3248, L
 prop("Rank kiosk", T.COMMERCIAL, 95000.0, 1400.0, rx - 1200, ry - 1500)
 spawn(unreal.RANDAmmoCrate, (rx + 1500, ry - 1200, KERB + 25), 20, "AmmoCrate")
 
+# The man at the rank who sells hardware: a table under a gazebo, everything on it to be had for cash.
+GUNS = [unreal.RANDGun.PISTOL, unreal.RANDGun.SMG, unreal.RANDGun.SHOTGUN, unreal.RANDGun.RIFLE]
+
+
+def gun(kind, loc, yaw, pitch, house=""):
+    a = spawn(unreal.RANDGunDisplay, loc, 0, "Gun")
+    a.set_actor_rotation(unreal.Rotator(roll=0, pitch=pitch, yaw=yaw), False)
+    a.set_editor_property("gun", kind)
+    a.set_editor_property("house_name", house)
+
+
+tx, ty = rx + 2060, ry - 1200
+box(tx, ty, KERB, 340, 115, 84, M["dark"], label="GunTable")
+box(tx, ty, KERB + 84, 350, 122, 4, M["concrete"])
+for dx in (-210, 210):
+    for dy in (-130, 130):
+        shape("Cylinder", (tx + dx, ty + dy, KERB + 125), (7, 7, 250), M["white"])
+box(tx, ty, KERB + 250, 450, 290, 8, M["red"], label="GunGazebo", collide=False)
+box(tx, ty - 146, KERB + 222, 450, 3, 36, M["red"], collide=False)
+sign("HARDWARE   CASH ONLY", (tx, ty - 149, KERB + 240), -90, 26, (250, 235, 205))
+for i, kind in enumerate(GUNS):
+    gun(kind, (tx - 120 + i * 80, ty, KERB + 91), 14, 90)
+
+# The estate. Local metres in house_kit.py are from the middle of the front door wall.
+HMATS = CITY + "/Materials/MI_House_"
+for part in ("SM_House", "SM_HouseInside", "SM_Estate"):
+    a = actors.spawn_actor_from_object(unreal.load_asset(CITY + "/House/" + part), V(HX, HY, 0), unreal.Rotator(roll=0, pitch=0, yaw=0))
+    a.set_actor_label(part)
+    if part == "SM_HouseInside":
+        a.static_mesh_component.set_editor_property("ld_max_draw_distance", 9000.0)
+box(HX, HY + 850, 0, 12000, 10300, 4, M["grass"], label="EstateLawn", shadow=False)
+box(HX, HY - 5050, 0, 1076, 4700, 8, M["pave"], label="EstateDrive", shadow=False)
+box(HX - 400, HY - 1500, 0, 4000, 3000, 7, M["pave"], label="EstateForecourt", shadow=False)
+box(HX + 2150, HY - 700, 0, 1100, 1600, 6, M["pave"], shadow=False)
+box(HX - 1400, 13300, 0, 1700, 2300, 4, M["grass"], shadow=False)
+box(HX + 700, 13300, 0, 300, 2300, 4, M["grass"], shadow=False)
+state_ = random.getstate()
+for tx, ty, kind in [(-780, -3950, "jacaranda"), (780, -3950, "jacaranda"), (-1050, -2950, "jacaranda"), (1050, -2950, "jacaranda"), (0, -1700, "jacaranda"),
+                     (-3300, -3300, "leaf"), (-4700, -1800, "jacaranda"), (-3500, 900, "leaf"), (-5000, 2500, "leaf"), (-3200, 3900, "jacaranda"), (-1500, 4900, "leaf"),
+                     (900, 5000, "jacaranda"), (2300, 4300, "leaf"), (3400, -2300, "leaf"), (5000, -3400, "jacaranda"), (4500, -1100, "leaf"), (-1500, -5700, "jacaranda")]:
+    a = actors.spawn_actor_from_object(unreal.load_asset(CITY + "/House/" + ("SM_Jacaranda" if kind == "jacaranda" else "SM_WildFig")), V(HX + tx, HY + ty, 0), unreal.Rotator(roll=0, pitch=0, yaw=random.uniform(0, 360)))
+    k = random.uniform(0.85, 1.2)
+    a.set_actor_scale3d(V(k, k, k))
+    a.set_actor_label("GardenTree")
+random.setstate(state_)
+sign("HIGHVELD HOUSE", (HX - GAP, HY - 4300 - 47, 200), -90, 11, (250, 225, 170))
+for i, kind in enumerate(GUNS):
+    gun(kind, (HX + 1705 + i * 250, HY + 1048, 210), 90, 0, HOUSE)
+for i, metres in enumerate((10, 22, 38)):
+    for s_, turn in ((-1, 0), (1, 180)):
+        sign("%d m" % metres, (HX + 3900 + s_ * 907, HY + 700 + metres * 100, 190), turn, 60, (245, 240, 225))
+a = prop(HOUSE, T.RESIDENTIAL, 350000.0, 0.0, HX - 200, HY - 14)
+a.set_actor_location(V(HX - 200, HY - 14, 150), False, False)
+a.set_actor_scale3d(V(1.7, 0.06, 1.05))
+a.set_editor_property("monthly_rental_income", 0.0)
+a.set_editor_property("rest_offset", V(710, 1010, 300))
+a = spawn(unreal.RANDShootingRange, (HX + 3900, HY + 700, 12), 90, "ShootingRange")
+a.set_editor_property("house_name", HOUSE)
+
+
+def glow_light(loc, candela, radius, color=(1.0, 0.72, 0.44)):
+    """Unshadowed, and lit with the street lamps: after dark, when there is power."""
+    light = spawn(unreal.PointLight, loc, 0, "HouseLight")
+    lc = light.light_component
+    lc.set_mobility(unreal.ComponentMobility.MOVABLE)
+    lc.set_editor_property("intensity_units", unreal.LightUnits.CANDELAS)
+    lc.set_intensity(candela)
+    lc.set_editor_property("attenuation_radius", radius)
+    lc.set_light_color(C(color[0], color[1], color[2], 1))
+    lc.set_editor_property("cast_shadows", False)
+    lc.set_editor_property("max_draw_distance", 9000.0)
+    lc.set_editor_property("max_distance_fade_range", 1500.0)
+
+
+for u, v, z, power, reach in [(-400, 600, 215, 11, 1200), (600, 850, 215, 11, 1200), (2100, 400, 205, 10, 950), (100, 600, 560, 11, 1200), (1200, 900, 560, 9, 900), (-1700, 400, 200, 12, 900),
+                              (100, -160, 340, 20, 900), (3900, 700, 290, 24, 1300), (3900, 3300, 380, 60, 2400), (0, -2300, 420, 40, 1700), (500, 2400, 260, 20, 1400), (0, -4300, 420, 30, 1500)]:
+    glow_light((HX + u, HY + v, z), power, reach)
+# Indoors by day the sky is all there is, and it is blue: lamps that stay on, and a warmer eye.
+for u, v, z, reach in [(-350, 900, 362, 900), (450, 700, 362, 950), (1080, 500, 362, 900), (2080, 620, 336, 850), (150, 500, 704, 950), (1200, 600, 704, 850)]:
+    light = spawn(unreal.SpotLight, (HX + u, HY + v, z), 0, "HouseDownlight")
+    light.set_actor_rotation(unreal.Rotator(roll=0, pitch=-90, yaw=0), False)
+    lc = light.light_component
+    lc.set_mobility(unreal.ComponentMobility.MOVABLE)
+    lc.set_editor_property("intensity_units", unreal.LightUnits.CANDELAS)
+    lc.set_intensity(26.0)
+    lc.set_editor_property("attenuation_radius", reach)
+    lc.set_editor_property("inner_cone_angle", 30.0)
+    lc.set_editor_property("outer_cone_angle", 78.0)
+    lc.set_light_color(C(1.0, 0.76, 0.50, 1))
+    lc.set_editor_property("cast_shadows", False)
+    lc.set_editor_property("max_draw_distance", 5000.0)
+    lc.set_editor_property("max_distance_fade_range", 1000.0)
+for u0, u1, v0, v1, z0, z1 in [(-1000, 1400, 0, 1400, 0, 370), (1400, 2800, 100, 1100, 0, 340), (-1000, 1600, -300, 1400, 390, 710)]:
+    inside = spawn(unreal.PostProcessVolume, (HX + (u0 + u1) / 2, HY + (v0 + v1) / 2, (z0 + z1) / 2), 0, "IndoorLight")
+    _, ext = inside.get_actor_bounds(False)
+    if ext.x > 1:
+        inside.set_actor_scale3d(V((u1 - u0) / 2 / ext.x, (v1 - v0) / 2 / ext.y, (z1 - z0) / 2 / ext.z))
+    inside.set_editor_property("blend_radius", 60.0)
+    inside.set_editor_property("priority", 1.0)
+    warm = inside.get_editor_property("settings")
+    for key, value in {"white_temp": 8600.0, "auto_exposure_bias": 0.35}.items():
+        warm.set_editor_property("override_" + key, True)
+        warm.set_editor_property(key, value)
+    inside.set_editor_property("settings", warm)
+
+grounds = spawn(unreal.NavMeshBoundsVolume, (HX, 18300, 300), 0, "NavBounds_Estate")
+_, ext = grounds.get_actor_bounds(False)
+if ext.x > 1:
+    grounds.set_actor_scale3d(V(6100 / ext.x, 6900 / ext.y, 600 / ext.z))
 nav = spawn(unreal.NavMeshBoundsVolume, (0, 0, 200), 0, "NavBounds")
 _, ext = nav.get_actor_bounds(False)
 print("CITY nav brush extent", ext)
@@ -546,6 +672,9 @@ def finish(dt):
     unreal.unregister_slate_post_tick_callback(state["handle"])
     hit = unreal.NavigationSystemV1.project_point_to_navigation(world, V(0, -1900, 50), None, None, V(300, 300, 300))
     print("CITY nav at office:", hit, "after %.0fs" % state["t"])
+    for where, p in (("drive", V(HX, HY - 3500, 50)), ("lounge", V(HX + 600, HY + 850, 60)), ("gun room", V(HX + 2100, HY + 850, 60)), ("bedroom", V(HX + 200, HY + 600, 420)), ("firing line", V(HX + 3900, HY + 500, 50))):
+        path = unreal.NavigationSystemV1.find_path_to_location_synchronously(world, V(0, -1900, 50), p)
+        print("CITY walk to", where, bool(path and path.is_valid() and not path.is_partial()), "%.0f m" % (path.get_path_length() / 100 if path else -1))
     print("CITY saved", levels.save_current_level(), "with navigation")
     unreal.SystemLibrary.quit_editor()
 

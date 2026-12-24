@@ -1,4 +1,4 @@
-# Copies the Epic template content RAND uses (mannequins + sports car) out of
+# Copies the Epic template content RAND uses (mannequins, sports car, two guns) out of
 # your own Unreal Engine 5.8 install into Content/. These folders are gitignored
 # on purpose: Epic's EULA does not allow redistributing them in a public repo.
 # Run once per fresh clone, before opening or building the project:
@@ -19,10 +19,13 @@ $content = Join-Path (Split-Path $PSScriptRoot -Parent) "Content"
 $pairs = @(
     @("High\Characters\Content\Mannequins", "Characters\Mannequins"),
     @("Standard\Vehicles\Content\SportsCar", "Vehicles\SportsCar"),
-    @("Standard\Vehicles\Content\PhysicsMaterials", "Vehicles\PhysicsMaterials")
+    @("Standard\Vehicles\Content\PhysicsMaterials", "Vehicles\PhysicsMaterials"),
+    @("Standard\Weapons\Content\Pistol", "Weapons\Pistol"),
+    @("Standard\Weapons\Content\Rifle", "Weapons\Rifle")
 )
 foreach ($p in $pairs) {
     $dst = Join-Path $content $p[1]
+    if (Test-Path (Join-Path $dst "*")) { Write-Host "Already here: $($p[1])"; continue }
     New-Item -ItemType Directory -Force $dst | Out-Null
     Copy-Item (Join-Path $res "$($p[0])\*") $dst -Recurse -Force
     Write-Host "Imported $($p[1])"

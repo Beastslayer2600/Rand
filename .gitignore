@@ -37,6 +37,10 @@ Thumbs.db
 # (not redistributable in a public repo)
 /Content/Characters/Mannequins/
 /Content/Vehicles/
+/Content/Weapons/
+/Content/Variant_Shooter/
+# Copies of those in RAND's paint, and the guns drawn beside them, by Scripts/make_weapons.py
+/Content/RAND/Weapons/
 
 # Made by Scripts/make_textures.py and make_city_assets.py (build_and_package.ps1 runs both)
 /SourceArt/Textures/

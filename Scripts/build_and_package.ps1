@@ -3,9 +3,9 @@
 #   powershell -ExecutionPolicy Bypass -File C:\RAND\Scripts\build_and_package.ps1
 #
 # Steps: copy Epic's template content if it is missing, compile, generate the
-# buildings and the Marshalltown map, then cook and package. -SkipMap reuses the map on
-# disk, -FreshCity remakes the textures, materials and building meshes too, and
-# -FreshPeople the characters. The first time, the characters are downloaded (867 MB,
+# buildings, the estate, the guns and the Marshalltown map, then cook and package. -SkipMap
+# reuses the map on disk, -FreshCity remakes the textures, materials, building meshes, estate
+# and guns too, and -FreshPeople the characters. The first time, the characters are downloaded (867 MB,
 # from Microsoft's GitHub: see Scripts\fetch_people.py).
 param(
     [string]$Engine = "C:\Epic\UE_5.8",
@@ -26,10 +26,11 @@ function Invoke-Step([string]$Name, [scriptblock]$Command) {
     Write-Host ("   done in {0:n0} s" -f ((Get-Date) - $Started).TotalSeconds)
 }
 
-if (-not (Test-Path (Join-Path $Root "Content\Vehicles\SportsCar"))) {
+if (-not (Test-Path (Join-Path $Root "Content\Vehicles\SportsCar")) -or -not (Test-Path (Join-Path $Root "Content\Weapons\Rifle"))) {
     Invoke-Step "Copy engine template content" {
         powershell -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "import_engine_content.ps1")
     }
+    $SkipMap = $false   # the map step also prepares the copied cars for crashing
 }
 
 Invoke-Step "Compile" {
@@ -41,7 +42,7 @@ $Guard = (Join-Path $PSScriptRoot "run_or_quit.py").Replace("\", "/")   # closes
 $Meshes = Join-Path $Root "Content\RAND\City\Meshes\SM_*.uasset"
 if ($FreshCity -or @(Get-ChildItem $Meshes -ErrorAction SilentlyContinue).Count -lt 18) {
     $Pngs = @(Get-ChildItem (Join-Path $Root "SourceArt\Textures\T_*.png") -ErrorAction SilentlyContinue)
-    if ($FreshCity -or $Pngs.Count -lt 19) {
+    if ($FreshCity -or $Pngs.Count -lt 25) {
         Invoke-Step "Paint textures" { py (Join-Path $PSScriptRoot "make_textures.py") }
     }
     $CityScript = (Join-Path $PSScriptRoot "make_city_assets.py").Replace("\", "/")
@@ -51,6 +52,26 @@ if ($FreshCity -or @(Get-ChildItem $Meshes -ErrorAction SilentlyContinue).Count 
     }
     $New = @(Get-ChildItem $Meshes -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -ge $Since })
     if ($New.Count -lt 18) { throw "Make buildings made $($New.Count) of 18 meshes: see Saved\Logs\RAND.log" }
+}
+
+# The estate and the guns: a script each, and the folder and number of assets it must leave behind.
+$Kits = @(
+    @("Build the estate", "make_house.py", "Content\RAND\City\House\SM_*.uasset", 5),
+    @("Make the guns", "make_weapons.py", "Content\RAND\Weapons\*.uasset", 10)
+)
+foreach ($Kit in $Kits) {
+    $Made = Join-Path $Root $Kit[2]
+    if (-not $FreshCity -and @(Get-ChildItem $Made -ErrorAction SilentlyContinue).Count -ge $Kit[3]) { continue }
+    if ($Kit[1] -eq "make_house.py" -and @(Get-ChildItem (Join-Path $Root "SourceArt\Textures\T_*.png") -ErrorAction SilentlyContinue).Count -lt 25) {
+        Invoke-Step "Paint textures" { py (Join-Path $PSScriptRoot "make_textures.py") }
+    }
+    $KitScript = (Join-Path $PSScriptRoot $Kit[1]).Replace("\", "/")
+    $Since = Get-Date
+    Invoke-Step $Kit[0] {
+        & $Editor $Project -RenderOffscreen -unattended -nosplash -nosound "-ExecCmds=py $Guard $KitScript, QUIT_EDITOR"
+    }
+    $New = @(Get-ChildItem $Made -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -ge $Since })
+    if ($New.Count -lt $Kit[3]) { throw "$($Kit[0]) made $($New.Count) of $($Kit[3]) assets: see Saved\Logs\RAND.log" }
 }
 
 $Bodies = Join-Path $Root "Content\RAND\People\Meshes\SK_*.uasset"
