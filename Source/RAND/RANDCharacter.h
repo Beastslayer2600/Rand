@@ -89,7 +89,7 @@ public:
 	bool IsAimHeld() const;
 
 	/** On his feet, whole, wherever he is: the end of dying, or a save being loaded. */
-	void StandUp();
+	void StandUp(bool bHeal = true);
 
 	/** On his feet again at the start point. */
 	void Respawn();

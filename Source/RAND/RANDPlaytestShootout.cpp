@@ -308,6 +308,29 @@ void URANDPlaytest::Shootout()
 		SendHome(World);
 		Go();
 		break;
+	case 13: // an officer on his way home, until somebody shoots him
+	{
+		static TWeakObjectPtr<ARANDCharacter_NPC> Officer;
+		static bool bQuiet;
+		const auto Drawn = [](const ARANDCharacter_NPC* Man) { return Man->GetGunman() && Man->GetGunman()->IsOut(); };
+		Heat->SetHeat(EAgency::SAPS, 60.0f);
+		if (bStart)
+		{
+			Andre->TeleportTo(Middle, FRotator::ZeroRotator, false, true);
+			Officer = Send(World, Middle + FVector(1300.0f, 0.0f, 0.0f), ERANDGun::Pistol, ENPCType::Police, false);
+			Officer->WalkOff();
+			break;
+		}
+		if (LabTime < 4.0f) { bQuiet = Officer.IsValid() && !Drawn(Officer.Get()); break; }
+		if (LabTime - FApp::GetDeltaTime() < 4.0f && Officer.IsValid()) UGameplayStatics::ApplyDamage(Officer.Get(), 5.0f, PC, Andre, UDamageType::StaticClass());
+		if (LabTime < 14.0f && Officer.IsValid() && !Drawn(Officer.Get())) break;
+		Check(bQuiet && Officer.IsValid() && Drawn(Officer.Get()), FString::Printf(TEXT("an officer on his way home walks on, and draws once he is hit (%.1f s)"), LabTime - 4.0f));
+		Heat->ClearAllHeat();
+		World->GetAuthGameMode<ARANDGameMode>()->GetWantedResponse()->Reset();
+		SendHome(World);
+		Go();
+		break;
+	}
 	default:
 		LetGo();
 		Health->bInvulnerable = false;
@@ -420,6 +443,53 @@ void URANDPlaytest::TurfLab()
 	case 6:
 		if (LabTime < 2.0f) break;
 		Check(Turf->IsManned() && Turf->CountAlive() == 4 && IInteractable::Execute_CanInteract(Turf, Andre), TEXT("and the next morning they are back, with another bag"));
+		Go();
+		break;
+	case 7: // one of them falls; the gap is filled the morning after
+		if (bStart)
+		{
+			UGameplayStatics::ApplyDamage(Turf->GetCrew()[0].Get(), 500.0f, PC, Andre, UDamageType::StaticClass());
+			break;
+		}
+		if (LabTime < 30.0f) break;
+		if (LabTime - FApp::GetDeltaTime() < 30.0f)
+		{
+			Check(Turf->CountAlive() == 3 && Turf->GetMood() == ARANDTurf::EMood::Calm && !Saves->AreRivalsAfterHim(), FString::Printf(TEXT("%d left, and calm again"), Turf->CountAlive()));
+			Clock->SetTime(Clock->GetCurrentDay() + 1, 7, 0);
+			break;
+		}
+		if (LabTime < 32.0f) break;
+		Check(Turf->CountAlive() == 4, FString::Printf(TEXT("the next morning there are %d"), Turf->CountAlive()));
+		Go();
+		break;
+	case 8: // saved at the gate, loaded at the gate; and no save in the middle of a fight
+		if (bStart)
+		{
+			Andre->GetWantedComponent()->ClearAllHeat();
+			Andre->TeleportTo(Gate, FRotator(0.0f, 90.0f, 0.0f), false, true);
+			const bool bSaved = Saves->SaveGame();
+			Check(bSaved && Saves->LoadGame(URANDSaveGame::GetSlotName()) && Turf->CountAlive() == 4 && IInteractable::Execute_CanInteract(Turf, Andre), FString::Printf(TEXT("loaded a save made at the gate: %d men there, and the bag"), Turf->CountAlive()));
+			Turf->SetTold(true);
+			break;
+		}
+		if (LabTime < 1.0f) break;
+		{
+			const FString Slot = URANDSaveGame::GetSlotName();
+			const auto SavedDay = [&Slot]() { const URANDSaveGame* Save = Cast<URANDSaveGame>(UGameplayStatics::LoadGameFromSlot(Slot, 0)); return Save ? Save->TurfTakenDay : -5; };
+			const int32 Was = SavedDay();
+			IInteractable::Execute_OnInteract(Turf, Andre);
+			Tap(EKeys::F5);
+			MarkValue = static_cast<float>(Was);
+			Check(Saves->AreRivalsAfterHim(), TEXT("he takes the bag, and they are after him"));
+		}
+		Go();
+		break;
+	case 9:
+		if (LabTime < 1.0f) break;
+		{
+			const URANDSaveGame* Save = Cast<URANDSaveGame>(UGameplayStatics::LoadGameFromSlot(URANDSaveGame::GetSlotName(), 0));
+			Check(Save && Save->TurfTakenDay == FMath::RoundToInt(MarkValue) && Save->TurfTakenDay != Turf->GetTakenDay(), TEXT("F5 does not bank it while they shoot"));
+		}
 		Go();
 		break;
 	default:

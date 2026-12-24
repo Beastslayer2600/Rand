@@ -57,9 +57,12 @@ public:
 protected:
 	virtual TSharedRef<SWidget> RebuildWidget() override;
 	virtual FReply NativeOnKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent) override;
+	virtual FReply NativeOnKeyUp(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent) override;
 
 private:
 	bool bOpen = false, bCanTravel = false;
+	/** A closing key went down while the map was up: it closes when the key comes up, so holding M does not flicker. */
+	bool bClosing = false;
 	int32 Picked = INDEX_NONE;
 	TArray<FRANDPlace> Places;
 

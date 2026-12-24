@@ -103,6 +103,11 @@ void ARANDProperty::OnInteract_Implementation(AActor* Interactor)
 			ARANDHUD::Notify(this, TEXT("Not with the police behind you. Lose them first."), RANDUI::Bad);
 			return;
 		}
+		if (Buyer->IsUnderRivalFire())
+		{
+			ARANDHUD::Notify(this, TEXT("Not while they are shooting at you."), RANDUI::Bad);
+			return;
+		}
 		const URANDTimeComponent* Clock = URANDTimeComponent::Get(this);
 		const int32 Now = Clock ? Clock->GetCurrentDay() * 24 + Clock->GetCurrentHour() : 0;
 		if (Now == RestedAt)

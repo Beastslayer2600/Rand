@@ -211,7 +211,7 @@ void URANDMinimapWidget::Survey() const
 
 float URANDMinimapWidget::FitScale() const { return static_cast<float>(FMath::Max((Estate.Max.Y + 1500.0 - City.Min.Y) / FMath::Max(Extent.Y, 1.0), (City.GetSize().X + 1500.0) / FMath::Max(Extent.X, 1.0))); }
 
-void URANDMinimapWidget::ResetView() { bFitted = false; }
+void URANDMinimapWidget::ResetView() { bFitted = bPressed = bDragging = false; }
 
 void URANDMinimapWidget::KeepInside()
 {
@@ -484,6 +484,12 @@ FReply URANDMinimapWidget::NativeOnMouseButtonUp(const FGeometry& InGeometry, co
 		OnClicked(Hit, ToWorld(Local), false);
 	}
 	return FReply::Handled().ReleaseMouseCapture();
+}
+
+void URANDMinimapWidget::NativeOnMouseCaptureLost(const FCaptureLostEvent& CaptureLostEvent)
+{
+	bPressed = bDragging = false;
+	Super::NativeOnMouseCaptureLost(CaptureLostEvent);
 }
 
 FReply URANDMinimapWidget::NativeOnMouseWheel(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)

@@ -205,7 +205,8 @@ private:
 	void HandleImpact(float G, FVector Direction);
 	/** The bill, once everything has stopped moving. */
 	void HandleCrash(float DeltaVKmh, float PeakG);
-	bool FindRoomFor(FVector& OutLocation) const;
+	/** Further out with every try. bWholeCars: clear of other cars from bumper to bumper, not only of their cabins. */
+	bool FindRoomFor(FVector& OutLocation, int32 Tries = 14, bool bWholeCars = false) const;
 
 	/** Reads the bent structure back into engine, steering and wheels. */
 	void ApplyMechanicalDamage();

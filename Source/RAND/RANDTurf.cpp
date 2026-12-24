@@ -110,6 +110,7 @@ void ARANDTurf::Man()
 	}
 	bManned = true;
 	bGoneQuiet = false;
+	ThinDay = 0;
 	Mood = EMood::Calm;
 	SetBag(true);
 }
@@ -128,7 +129,10 @@ void ARANDTurf::Reset(int32 InTakenDay, int32 InFellDay)
 	TakenDay = InTakenDay;
 	FellDay = InFellDay;
 	bManned = bGoneQuiet = FellDay > 0; // nobody left, and the bag where they left it
+	ThinDay = 0;
 	SetBag(FellDay > 0);
+	// They were there when he saved, so they are there now, even if he is looking.
+	if (FMath::Max(TakenDay, FellDay) <= 0) Man();
 }
 
 bool ARANDTurf::IsTrespassing(const ARANDCharacter& Him) const
@@ -160,8 +164,9 @@ void ARANDTurf::Tick(float DeltaSeconds)
 	const int32 Today = Clock->GetCurrentDay();
 
 	const int32 Last = FMath::Max(TakenDay, FellDay);
-	const bool bDue = Last == 0 || Today > Last + 1 || (Today == Last + 1 && Clock->GetCurrentHour() >= 6);
-	if (Dist > OutOfSight && bDue && (!bManned || Last > 0))
+	const auto MorningAfter = [&](int32 Day) { return Today > Day + 1 || (Today == Day + 1 && Clock->GetCurrentHour() >= 6); };
+	const bool bDue = Last == 0 || MorningAfter(Last), bGaps = ThinDay > 0 && Mood == EMood::Calm && MorningAfter(ThinDay);
+	if (Dist > OutOfSight && bDue && (!bManned || Last > 0 || bGaps))
 	{
 		TakenDay = TakenDay > 0 ? -1 : TakenDay; // taken once, but not lately
 		FellDay = 0;
@@ -181,6 +186,8 @@ void ARANDTurf::Tick(float DeltaSeconds)
 		}
 		return;
 	}
+
+	if (ThinDay == 0 && Alive < Crew.Num()) ThinDay = Today;
 
 	// Mike knows what is behind his own rank, and Andre only cares once he has a gun himself.
 	if (!bTold && TakenDay == 0 && Dist < 7000.0f && URANDSideHustleComponent::KnowsMike(this) && Him->GetCombatComponent()->HasAny())

@@ -15,6 +15,9 @@
 #include "RANDNavigator.h"
 #include "RANDNPCSpawner.h"
 #include "RANDProperty.h"
+#include "RANDGameMode.h"
+#include "RANDSaveGame.h"
+#include "RANDSaveGameManager.h"
 #include "RANDTraffic.h"
 #include "RANDVehicle.h"
 #include "HealthComponent.h"
@@ -23,6 +26,7 @@
 #include "Engine/OverlapResult.h"
 #include "EngineUtils.h"
 #include "Framework/Application/SlateApplication.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
 #include "Kismet/GameplayStatics.h"
 #include "Misc/App.h"
@@ -78,6 +82,7 @@ void URANDPlaytest::MapLab()
 	static float Walked, Longest;
 	static FString Heard;
 	static double WalkYaw;
+	static TWeakObjectPtr<ARANDVehicle> Other;
 	const auto House = [&]() -> ARANDProperty* { for (ARANDProperty* H : Homes) if (H->PropertyName == TEXT("Highveld House")) return H; return nullptr; };
 
 	switch (Lab)
@@ -150,6 +155,10 @@ void URANDPlaytest::MapLab()
 			Check(Round.Angle == 180.0f, FString::Printf(TEXT("behind him: \"%s\""), *Round.Text));
 			Nav->ClearWaypoint();
 			Check(!Nav->HasWaypoint(), TEXT("the waypoint can be taken up again"));
+			URANDSaveGameManager* Saves = World->GetAuthGameMode<ARANDGameMode>()->GetSaveManager();
+			const bool bSaved = Saves->SaveGame();
+			Nav->SetWaypoint(FVector(3600.0f, -9500.0f, 100.0f));
+			Check(bSaved && Saves->LoadGame(URANDSaveGame::GetSlotName()) && !Nav->HasWaypoint(), TEXT("and a load does not bring along where he was going"));
 		}
 		Go();
 		break;
@@ -176,6 +185,21 @@ void URANDPlaytest::MapLab()
 			Check(Nav->HasWaypoint() && Map->GetPicked() == INDEX_NONE, TEXT("a click on bare ground puts a waypoint there"));
 			Map->HandleMap(INDEX_NONE, FVector2D::ZeroVector, true);
 			Check(!Nav->HasWaypoint(), TEXT("the right button takes it up"));
+			int32 OnRoad = 0;
+			for (const FVector2D& Far : { FVector2D(20000.0, 0.0), FVector2D(-9000.0, -21000.0), FVector2D(-8600.0, -8600.0), FVector2D(0.0, 1300.0) })
+			{
+				Map->HandleMap(INDEX_NONE, Far, false);
+				const FVector2D Got(Nav->GetWaypoint());
+				if (Got.Equals(URANDNavigatorComponent::OnStreet(Far), 1.0)) ++OnRoad;
+				else Say(FString::Printf(TEXT("a click at (%.0f, %.0f) gave (%.0f, %.0f)"), Far.X, Far.Y, Got.X, Got.Y));
+			}
+			Map->HandleMap(INDEX_NONE, FVector2D(8000.0, 17000.0), false);
+			Check(OnRoad == 4 && FVector2D(Nav->GetWaypoint()).Equals(FVector2D(8000.0, 17000.0), 1.0), TEXT("a click outside the city or inside a building means the street in front of it; one on the lawn means the lawn"));
+			Nav->ClearWaypoint();
+			// Windows repeats a key that is held.
+			FSlateApplication::Get().ProcessKeyDownEvent(FKeyEvent(EKeys::M, FModifierKeysState(), 0, true, 0, 0));
+			FSlateApplication::Get().ProcessKeyUpEvent(FKeyEvent(EKeys::M, FModifierKeysState(), 0, false, 0, 0));
+			Check(Map->IsOpen(), TEXT("holding M does not shut it again"));
 			PressInMap(EKeys::M);
 			if (Map->IsOpen()) { Say(TEXT("the key did not reach the map; closing it by hand")); Map->Close(); }
 			Check(!Map->IsOpen() && !UGameplayStatics::IsGamePaused(this), TEXT("and the world goes on"));
@@ -221,9 +245,14 @@ void URANDPlaytest::MapLab()
 		if (bStart)
 		{
 			Homes[Trip]->SetOwned(true);
+			Andre->GetHealthComponent()->Revive();
+			Andre->GetHealthComponent()->bInvulnerable = false;
+			UGameplayStatics::ApplyDamage(Andre, 60.0f, nullptr, nullptr, UDamageType::StaticClass());
+			Andre->GetHealthComponent()->bInvulnerable = true;
+			MarkValue = Andre->GetHealthComponent()->GetHealth();
 			Andre->TeleportTo(FVector(0.0f, -3600.0f, 110.0f), FRotator::ZeroRotator, false, true);
 			Nav->SetWaypoint(Homes[Trip]->GetDoor(), Homes[Trip]->PropertyName);
-			Check(Nav->TravelTo(Homes[Trip]), FString::Printf(TEXT("off to %s on foot"), *Homes[Trip]->PropertyName));
+			Check(Nav->TravelTo(Homes[Trip]) && MarkValue < 60.0f && Andre->GetHealthComponent()->GetHealth() < MarkValue + 2.0f, FString::Printf(TEXT("off to %s on foot, no healthier for it (%.0f)"), *Homes[Trip]->PropertyName, Andre->GetHealthComponent()->GetHealth()));
 			break;
 		}
 		if (LabTime < 2.0f) break;
@@ -254,12 +283,16 @@ void URANDPlaytest::MapLab()
 		{
 			LabTime = 100.0f;
 			MarkValue = Car->GetEngineHealth();
+			// Somebody has left a car exactly where this one is going.
+			for (TActorIterator<ARANDVehicle> It(World); It; ++It) if (*It != Car && !It->IsOccupied()) { Other = *It; break; }
+			Other->PlaceAt(Trip == 0 ? FVector(-7552.0f, -4160.0f, 45.0f) : Trip == 1 ? FVector(-8400.0f, 4160.0f, 45.0f) : FVector(3600.0f, 16600.0f, 45.0f), Trip == 0 ? 0.0f : Trip == 1 ? 180.0f : 90.0f);
 			Check(Andre->GetVehicle() == Car && Nav->TravelTo(Homes[Trip]), FString::Printf(TEXT("off to %s in the car"), *Homes[Trip]->PropertyName));
 			break;
 		}
 		if (LabTime < 103.0f) break;
 		{
 			const FVector At = Car->GetActorLocation();
+			Check(Other.IsValid() && FVector::Dist2D(At, Other->GetActorLocation()) > 440.0, FString::Printf(TEXT("and clear of the car that stood there, by %.1f m from middle to middle"), Other.IsValid() ? FVector::Dist2D(At, Other->GetActorLocation()) / 100.0 : 0.0));
 			Check(FVector::Dist2D(At, Homes[Trip]->GetDoor()) < 3500.0 && Andre->GetVehicle() == Car && Car->GetActorUpVector().Z > 0.98 && Car->GetSpeedKmh() < 2.0f && Car->GetEngineHealth() >= MarkValue - 0.1f,
 				FString::Printf(TEXT("the car stands %.1f m from %s, on its wheels, at (%.0f, %.0f, %.0f) yaw %.0f"), FVector::Dist2D(At, Homes[Trip]->GetDoor()) / 100.0, *Homes[Trip]->PropertyName, At.X, At.Y, At.Z, Car->GetActorRotation().Yaw));
 		}
@@ -277,6 +310,9 @@ void URANDPlaytest::MapLab()
 			const int32 A = FindPlace(Places, Trips[Trip][0]), B = FindPlace(Places, Trips[Trip][1]);
 			if (A == INDEX_NONE || B == INDEX_NONE) { Check(false, FString::Printf(TEXT("%s and %s are on the map"), Trips[Trip][0], Trips[Trip][1])); Lab = 99; break; }
 			const FVector2D Road = URANDNavigatorComponent::OnStreet(FVector2D(Places[A].At));
+			// A ghost: this is about the directions, not about who stands in the road.
+			Andre->SetActorEnableCollision(false);
+			Andre->GetCharacterMovement()->DisableMovement();
 			Andre->SetActorLocation(FVector(Road, 110.0));
 			WalkYaw = 0.0;
 			PC->SetControlRotation(FRotator::ZeroRotator);
@@ -289,6 +325,7 @@ void URANDPlaytest::MapLab()
 		if (!Nav->HasWaypoint() || Walked > Longest * 1.4f + 60.0f)
 		{
 			Check(!Nav->HasWaypoint(), FString::Printf(TEXT("%s to %s, blind: %.0f m walked of %.0f.%s"), Trips[Trip][0], Trips[Trip][1], Walked, Longest, *Heard));
+			if (Nav->HasWaypoint()) Say(FString::Printf(TEXT("he ended up at %s, heading %.0f, being told: %s, %.0f m"), *Andre->GetActorLocation().ToCompactString(), WalkYaw, *Nav->GetTurn().Text, Nav->GetTurn().Metres));
 			++Trip;
 			LabTime = 0.0f;
 			bLabFresh = true;
@@ -304,6 +341,8 @@ void URANDPlaytest::MapLab()
 			WalkYaw = bStraightThere ? (Nav->GetWaypoint() - Andre->GetActorLocation()).Rotation().Yaw : FMath::GridSnap(WalkYaw + Turn.Angle, 90.0);
 			LabTime = 0.0f;
 		}
+		static double SaidAt = 0.0;
+		if (World->GetTimeSeconds() - SaidAt > 3.0) { SaidAt = World->GetTimeSeconds(); Say(FString::Printf(TEXT("   at %s, heading %.0f: %s, %.0f m"), *Andre->GetActorLocation().ToCompactString(), WalkYaw, *Turn.Text, Turn.Metres)); }
 		const float Step1 = 800.0f * FApp::GetDeltaTime();
 		if (LabTime > 0.0f || Nav->GetRoute().Num() < 4) { Andre->SetActorLocation(FVector(FVector2D(Andre->GetActorLocation() + FRotator(0.0, WalkYaw, 0.0).Vector() * Step1), 110.0)); Walked += Step1 / 100.0f; }
 		PC->SetControlRotation(FRotator(0.0, WalkYaw, 0.0));

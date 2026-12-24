@@ -42,6 +42,8 @@ public:
 	int32 CountAlive() const;
 	const TArray<TWeakObjectPtr<ARANDCharacter_NPC>>& GetCrew() const { return Crew; }
 	/** The day he last took the money; 0 for never. */
+	bool WasTold() const { return bTold; }
+	void SetTold(bool bHas) { bTold = bHas; }
 	int32 GetTakenDay() const { return TakenDay; }
 	/** As a save left it. The crew takes its places again once he is out of sight. */
 	void Reset(int32 InTakenDay, int32 InFellDay = 0);
@@ -61,6 +63,8 @@ private:
 	EMood Mood = EMood::Calm;
 	bool bManned = false, bTold = false, bGoneQuiet = false;
 	int32 TakenDay = 0, FellDay = 0;
+	/** The day the first of them fell, if some still stand: the gaps are filled the next morning. */
+	int32 ThinDay = 0;
 	double WarnedAt = 0.0, LeftAt = 0.0;
 
 	void Man();

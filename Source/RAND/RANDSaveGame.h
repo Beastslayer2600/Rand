@@ -65,4 +65,6 @@ public:
 	UPROPERTY() int32 TurfTakenDay = 0;
 	/** The day the crew there fell and he left the money lying. */
 	UPROPERTY() int32 TurfFellDay = 0;
+	/** Bra Mike has warned him about it. */
+	UPROPERTY() bool bTurfTold = false;
 };

@@ -73,6 +73,8 @@ public:
 	static TArray<FVector2D> Plan(const FVector2D& From, const FVector2D& To, const FVector2D& Facing);
 	/** The nearest point on a street, and that street's direction. */
 	static FVector2D OnStreet(const FVector2D& From, FVector2D* OutAlong = nullptr);
+	/** The point itself if a man can stand there, or else the street nearest to it. */
+	FVector Reachable(const FVector2D& Point) const;
 	static FString StreetName(const FVector2D& On, const FVector2D& Along);
 
 	static const FLinearColor WaypointColor;

@@ -143,6 +143,18 @@ FVector2D URANDNavigatorComponent::OnStreet(const FVector2D& From, FVector2D* Ou
 	return On;
 }
 
+FVector URANDNavigatorComponent::Reachable(const FVector2D& Point) const
+{
+	// Inside the walls of make_marshalltown.py: the city, the drive, the estate.
+	const bool bCity = FMath::Abs(Point.X) < 12000.0 && FMath::Abs(Point.Y) < 12000.0;
+	const bool bDrive = FMath::Abs(Point.X - DriveX) < 500.0 && Point.Y > 0.0 && Point.Y < 14800.0;
+	const bool bEstate = Point.X > -2300.0 && Point.X < 9500.0 && Point.Y > 14700.0 && Point.Y < 24900.0;
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(Reachable), false, ARANDCharacter::Get(this));
+	const bool bFree = (bCity || bDrive || bEstate)
+		&& !GetWorld()->OverlapAnyTestByObjectType(FVector(Point, 130.0), FQuat::Identity, FCollisionObjectQueryParams(ECC_WorldStatic), FCollisionShape::MakeSphere(40.0f), Params);
+	return FVector(bFree ? Point : OnStreet(Point), 100.0);
+}
+
 FString URANDNavigatorComponent::StreetName(const FVector2D& On, const FVector2D& Along)
 {
 	// Marshalltown's own, more or less in their own order.
@@ -419,7 +431,7 @@ bool URANDNavigatorComponent::TravelTo(ARANDProperty* Home)
 		FNavLocation On;
 		if (UNavigationSystemV1* Nav = UNavigationSystemV1::GetCurrent(GetWorld()); Nav && Nav->ProjectPointToNavigation(FVector(Step, 60.0), On, FVector(250.0f, 250.0f, 200.0f))) Spot = On.Location + FVector(0.0f, 0.0f, 100.0f);
 		const FRotator In(0.0f, static_cast<float>(FMath::RadiansToDegrees(FMath::Atan2(-Out.Y, -Out.X))), 0.0f);
-		Him->StandUp();
+		Him->StandUp(false); // a lift home is not a night's rest
 		if (!Him->TeleportTo(Spot, In)) Him->TeleportTo(Spot, In, false, true);
 		PC->SetControlRotation(FRotator(-8.0f, In.Yaw, 0.0f));
 	}

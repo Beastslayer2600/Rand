@@ -346,7 +346,7 @@ void ARANDCharacter::Respawn()
 	StandUp();
 }
 
-void ARANDCharacter::StandUp()
+void ARANDCharacter::StandUp(bool bHeal)
 {
 	GetWorldTimerManager().ClearTimer(ReviveTimer);
 	GetWorldTimerManager().ClearTimer(FallTimer);
@@ -361,7 +361,7 @@ void ARANDCharacter::StandUp()
 	GetCharacterMovement()->StopMovementImmediately();
 	GetCharacterMovement()->SetMovementMode(MOVE_Falling);
 	if (GetMesh()->GetAnimationMode() != EAnimationMode::AnimationBlueprint) GetMesh()->SetAnimationMode(EAnimationMode::AnimationBlueprint);
-	if (HealthComponent) HealthComponent->Revive();
+	if (bHeal && HealthComponent) HealthComponent->Revive();
 }
 
 void ARANDCharacter::Arrest()

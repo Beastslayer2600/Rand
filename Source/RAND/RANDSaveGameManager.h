@@ -28,6 +28,9 @@ public:
 	/** Loads as soon as the campaign has finished its opening beat ("Continue" on the title). */
 	void LoadWhenReady(const FString& Slot);
 
+	/** Somebody is out to kill him: a save now would be a way out of the fight. */
+	bool AreRivalsAfterHim() const;
+
 protected:
 	virtual void BeginPlay() override;
 

@@ -671,7 +671,7 @@ float ARANDVehicle::GetRepairCost() const
 	return 1500.0f + Crash->GetMaxCrush() * 100.0f + (EngineHealth <= 0.0f ? 10000.0f : 0.0f);
 }
 
-bool ARANDVehicle::FindRoomFor(FVector& OutLocation) const
+bool ARANDVehicle::FindRoomFor(FVector& OutLocation, int32 Tries, bool bWholeCars) const
 {
 	const FQuat Level(FRotator(0.0f, GetActorRotation().Yaw, 0.0f));
 	FCollisionObjectQueryParams Solid(ECC_WorldStatic);
@@ -680,14 +680,17 @@ bool ARANDVehicle::FindRoomFor(FVector& OutLocation) const
 	Solid.AddObjectTypesToQuery(ECC_Vehicle);
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(CarRoom), false, this);
 	if (DriverCharacter) Params.AddIgnoredActor(DriverCharacter);
-	for (int32 Try = 0; Try < 14; ++Try)
+	for (int32 Try = 0; Try < Tries; ++Try)
 	{
 		// Here, then back a bit, forward a bit, back further...
 		const float Along = (Try + 1) / 2 * 50.0f * (Try % 2 ? -1.0f : 1.0f);
 		OutLocation = GetActorLocation() + Level.GetForwardVector() * Along;
 		TArray<FOverlapResult> Hits;
 		GetWorld()->OverlapMultiByObjectType(Hits, OutLocation + Level.RotateVector(FVector(12.0f, 0.0f, 85.0f)), Level, Solid, FCollisionShape::MakeBox(FVector(245.0f, 116.0f, 42.0f)), Params);
-		if (!Hits.ContainsByPredicate([](const FOverlapResult& Hit) { return Hit.GetComponent() && Hit.GetComponent()->GetCollisionResponseToChannel(ECC_Vehicle) == ECR_Block; })) return true;
+		if (!Hits.ContainsByPredicate([bWholeCars](const FOverlapResult& Hit)
+		{
+			return Hit.GetComponent() && ((bWholeCars && Cast<ARANDVehicle>(Hit.GetActor())) || Hit.GetComponent()->GetCollisionResponseToChannel(ECC_Vehicle) == ECR_Block);
+		})) return true;
 	}
 	return false;
 }
@@ -703,7 +706,7 @@ void ARANDVehicle::PlaceAt(const FVector& Location, float Yaw)
 	};
 	Put(Location);
 	FVector Room;
-	if (FindRoomFor(Room) && !Room.Equals(Location, 1.0)) Put(Room);
+	if (FindRoomFor(Room, 48, true) && !Room.Equals(Location, 1.0)) Put(Room);
 }
 
 bool ARANDVehicle::Repair()

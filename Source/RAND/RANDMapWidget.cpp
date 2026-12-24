@@ -16,6 +16,8 @@
 #include "GameFramework/PlayerController.h"
 #include "Kismet/GameplayStatics.h"
 
+static bool IsClosingKey(const FKey& Key) { return Key == EKeys::M || Key == EKeys::Escape || Key == EKeys::P || Key == EKeys::Tab; }
+
 UButton* URANDMapWidget::MakeButton(TSubclassOf<UButton> Class, UTextBlock* Label, bool bStrong) const
 {
 	UButton* Button = WidgetTree->ConstructWidget<UButton>(Class);
@@ -173,7 +175,7 @@ void URANDMapWidget::HandleMap(int32 Place, const FVector2D& World, bool bClear)
 	URANDNavigatorComponent* Navigator = URANDNavigatorComponent::Get(this);
 	if (!Navigator) return;
 	if (bClear) Navigator->ClearWaypoint();
-	else if (Place == INDEX_NONE) Navigator->SetWaypoint(FVector(World, 100.0));
+	else if (Place == INDEX_NONE) Navigator->SetWaypoint(Navigator->Reachable(World));
 	Pick(Place);
 }
 
@@ -191,6 +193,7 @@ void URANDMapWidget::Open()
 	const URANDNavigatorComponent* Navigator = URANDNavigatorComponent::Get(this);
 	if (bOpen || !Navigator || !List) return;
 	bOpen = true;
+	bClosing = false;
 	Places = Navigator->GetPlaces();
 	Picked = INDEX_NONE;
 	FillList();
@@ -223,11 +226,14 @@ void URANDMapWidget::Close()
 
 FReply URANDMapWidget::NativeOnKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent)
 {
-	const FKey Key = InKeyEvent.GetKey();
-	if (Key == EKeys::M || Key == EKeys::Escape || Key == EKeys::P || Key == EKeys::Tab)
-	{
-		Close();
-		return FReply::Handled();
-	}
-	return Super::NativeOnKeyDown(InGeometry, InKeyEvent);
+	if (!IsClosingKey(InKeyEvent.GetKey())) return Super::NativeOnKeyDown(InGeometry, InKeyEvent);
+	if (!InKeyEvent.IsRepeat()) bClosing = true; // the M that opened it is still down, and repeating
+	return FReply::Handled();
+}
+
+FReply URANDMapWidget::NativeOnKeyUp(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent)
+{
+	if (!IsClosingKey(InKeyEvent.GetKey())) return Super::NativeOnKeyUp(InGeometry, InKeyEvent);
+	if (bClosing) Close();
+	return FReply::Handled();
 }

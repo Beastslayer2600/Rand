@@ -13,6 +13,8 @@
 #include "RANDCombatComponent.h"
 #include "RANDShootingRange.h"
 #include "RANDTurf.h"
+#include "RANDNavigator.h"
+#include "RANDCharacter_NPC.h"
 #include "RANDWantedResponseComponent.h"
 #include "RANDInventoryComponent.h"
 #include "RANDSARSComponent.h"
@@ -120,10 +122,17 @@ void URANDSaveGameManager::SetupInput()
 	}
 }
 
+bool URANDSaveGameManager::AreRivalsAfterHim() const
+{
+	for (TActorIterator<ARANDCharacter_NPC> It(GetWorld()); It; ++It) if (It->IsHostile()) return true;
+	return false;
+}
+
 void URANDSaveGameManager::HandleManualSave()
 {
-	const bool bDone = SaveGame();
-	ARANDHUD::Notify(this, bDone ? TEXT("Saved.") : TEXT("You can't save now."), bDone ? RANDUI::Good : RANDUI::Bad);
+	const bool bFight = AreRivalsAfterHim();
+	const bool bDone = !bFight && SaveGame();
+	ARANDHUD::Notify(this, bDone ? TEXT("Saved.") : bFight ? TEXT("Not while somebody is after you.") : TEXT("You can't save now."), bDone ? RANDUI::Good : RANDUI::Bad);
 }
 
 void URANDSaveGameManager::HandleManualLoad()
@@ -143,7 +152,7 @@ void URANDSaveGameManager::HandleHourPassed(int32, int32)
 {
 	// Never bank a losing chase over a good autosave.
 	const ARANDCharacter* Player = ARANDCharacter::Get(this);
-	if (Player && Player->GetWantedComponent()->GetHeatLevel(EAgency::SAPS) < EHeatLevel::Wanted) SaveGame(true);
+	if (Player && Player->GetWantedComponent()->GetHeatLevel(EAgency::SAPS) < EHeatLevel::Wanted && !AreRivalsAfterHim()) SaveGame(true);
 }
 
 bool URANDSaveGameManager::IsReady() const
@@ -227,6 +236,7 @@ bool URANDSaveGameManager::SaveGame(bool bAuto)
 	{
 		Save->TurfTakenDay = It->GetTakenDay();
 		Save->TurfFellDay = It->GetFellDay();
+		Save->bTurfTold = It->WasTold();
 	}
 	return UGameplayStatics::SaveGameToSlot(Save, URANDSaveGame::GetSlotName(bAuto), 0);
 }
@@ -303,9 +313,14 @@ bool URANDSaveGameManager::LoadGame(const FString& Slot)
 		It->Reset();
 		It->SetBest(Save->RangeBest);
 	}
-	for (TActorIterator<ARANDTurf> It(GetWorld()); It; ++It) It->Reset(Save->TurfTakenDay, Save->TurfFellDay);
+	for (TActorIterator<ARANDTurf> It(GetWorld()); It; ++It) 
+	{
+		It->SetTold(Save->bTurfTold);
+		It->Reset(Save->TurfTakenDay, Save->TurfFellDay);
+	}
 
 	RestoreCampaign(Save->ActiveMission);
+	if (URANDNavigatorComponent* Navigator = URANDNavigatorComponent::Get(this)) Navigator->ClearWaypoint();
 	if (URANDSideHustleComponent* Jobs = URANDSideHustleComponent::Get(this)) Jobs->Resume(Save->SideJob, Save->bSideCarrying);
 	if (ARANDHUD* HUD = ARANDHUD::Get(this)) HUD->SetQuiet(false);
 	ARANDHUD::Notify(this, TEXT("Loaded."), RANDUI::Good);

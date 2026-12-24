@@ -129,6 +129,8 @@ public:
 
 	/** Nothing more to say: strolls off, and is only gone once nobody is looking. */
 	void WalkOff();
+	/** An officer on his way home who has been hurt, or seen a colleague hurt, turns round. He still goes once it is over. */
+	bool bRecalled = false;
 	bool IsLeaving() const { return GetWorldTimerManager().IsTimerActive(LeaveTimer); }
 	/** Wanted again before he had left. */
 	void Stay();

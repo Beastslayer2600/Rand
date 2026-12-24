@@ -192,7 +192,7 @@ void ARANDNPCAIController::UpdateWantedPursuit()
 	// Uniformed police answer to street heat; Hawks files are not a foot chase.
 	const EHeatLevel Street = Player->GetWantedComponent()->GetHeatLevel(EAgency::SAPS);
 	const bool bTooFar = NPC->Leash > 0.0f && FVector::Dist2D(HomeLocation, Player->GetActorLocation()) > NPC->Leash;
-	const bool bAfterHim = !bDead && !NPC->IsLeaving() && (bPolice ? Street >= EHeatLevel::Wanted : NPC->IsHostile());
+	const bool bAfterHim = !bDead && (!NPC->IsLeaving() || (bPolice && NPC->bRecalled)) && (bPolice ? Street >= EHeatLevel::Wanted : NPC->IsHostile());
 	// At Wanted they want him in cuffs (URANDWantedResponseComponent). Past that, and for anyone who is not police, guns.
 	const bool bShoot = bAfterHim && (!bPolice || Street >= EHeatLevel::Manhunt);
 	if (Gunman && Gunman->IsOut() && !bShoot)

@@ -246,6 +246,10 @@ float ARANDCharacter_NPC::TakeDamage(float Damage, const FDamageEvent& Event, AC
 		{
 			UWantedComponent* Heat = Andre->GetWantedComponent();
 			Heat->SetHeat(EAgency::SAPS, FMath::Max(60.0f, Heat->GetRawHeat(EAgency::SAPS)));
+			for (TActorIterator<ARANDCharacter_NPC> It(GetWorld()); It; ++It)
+			{
+				if (It->NPCType == ENPCType::Police && FVector::DistSquared(It->GetActorLocation(), GetActorLocation()) < FMath::Square(2500.0f)) It->bRecalled = true;
+			}
 		}
 	}
 	else if (NPCType == ENPCType::Criminal)
@@ -261,6 +265,7 @@ float ARANDCharacter_NPC::TakeDamage(float Damage, const FDamageEvent& Event, AC
 
 void ARANDCharacter_NPC::WalkOff()
 {
+	bRecalled = false;
 	SetLifeSpan(180.0f);
 	GetWorldTimerManager().SetTimer(LeaveTimer, FTimerDelegate::CreateWeakLambda(this, [this]()
 	{
