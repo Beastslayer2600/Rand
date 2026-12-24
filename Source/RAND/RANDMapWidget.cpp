@@ -82,7 +82,7 @@ TSharedRef<SWidget> URANDMapWidget::RebuildWidget()
 		TravelButton->OnClicked.AddDynamic(this, &URANDMapWidget::HandleTravel);
 		Add(TravelButton, 6.0f);
 		Add(WhyText, 18.0f);
-		UTextBlock* Keys = RANDUI::Text(WidgetTree, TEXT("Click: waypoint    Right click: remove it\nWheel: zoom    Drag: move    M or Esc: close"), 11.0f, RANDUI::Dim);
+		UTextBlock* Keys = RANDUI::Text(WidgetTree, TEXT("Click the ground: waypoint    Right click: remove it\nClick a place: choose it, then Set waypoint\nWheel: zoom    Drag: move    M or Esc: close"), 11.0f, RANDUI::Dim);
 		Add(Keys, 0.0f);
 		UCanvasPanelSlot* Left = Root->AddChildToCanvas(Column);
 		Left->SetAnchors(FAnchors(0.0f, 0.0f, 0.0f, 1.0f));

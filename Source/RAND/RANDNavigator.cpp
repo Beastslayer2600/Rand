@@ -177,6 +177,7 @@ TArray<FVector2D> URANDNavigatorComponent::Plan(const FVector2D& From, const FVe
 	FVector2D Crossing;
 	const bool bCrossing = OnCrossing(From, Crossing);
 	if (bCrossing) Start = Crossing;
+	if (Start.Equals(End, 1.0)) return { From, To }; // no street between them, as in the garden of the estate
 
 	TArray<FVector2D> Nodes;
 	struct FLink { int32 A, B; double Cost; };
@@ -259,7 +260,7 @@ FRANDTurn URANDNavigatorComponent::NextTurn(const FVector2D& Facing, const FStri
 	if (!First.IsNearlyZero() && FMath::Abs(Angle(Facing, First)) > 125.0f && FVector2D::Distance(Route[1], Route[2]) > 1200.0)
 	{
 		Out.Angle = 180.0f;
-		Out.Text = FString::Printf(TEXT("Turn round on %s"), *StreetName(Route[1], First));
+		Out.Text = FString::Printf(TEXT("Turn round on %s"), *StreetName(Route[1] + First * 100.0, First));
 		return Out;
 	}
 	// On the crossing itself it is the way he faces that counts, until he faces the right one.
@@ -268,14 +269,14 @@ FRANDTurn URANDNavigatorComponent::NextTurn(const FVector2D& Facing, const FStri
 	{
 		Out.Angle = Angle(Facing, First);
 		Out.Metres = static_cast<float>(FMath::Max(0.0, (Route[1] - Route[0]) | Facing) / 100.0);
-		Out.Text = FString::Printf(TEXT("Turn %s into %s"), Side(Out.Angle), *StreetName(Route[1], First));
+		Out.Text = FString::Printf(TEXT("Turn %s into %s"), Side(Out.Angle), *StreetName(Route[1] + First * 100.0, First));
 		return Out;
 	}
 	// Side on to the street he has to follow.
 	if (!First.IsNearlyZero() && FVector2D::Distance(Route[1], Route[2]) > 1200.0 && FMath::Abs(Angle(Facing, First)) > 60.0f)
 	{
 		Out.Angle = Angle(Facing, First);
-		Out.Text = FString::Printf(TEXT("Go %s along %s"), Side(Out.Angle), *StreetName(Route[1], First));
+		Out.Text = FString::Printf(TEXT("Go %s along %s"), Side(Out.Angle), *StreetName(Route[1] + First * 100.0, First));
 		return Out;
 	}
 	for (int32 i = 2; i <= End; ++i)
@@ -284,8 +285,10 @@ FRANDTurn URANDNavigatorComponent::NextTurn(const FVector2D& Facing, const FStri
 		const FVector2D In = (Route[i] - Route[i - 1]).GetSafeNormal();
 		if (i == End)
 		{
-			const FVector2D Door = Route.Last() - Route[i];
-			const float Bend = Angle(In.IsNearlyZero() ? Facing : In, Door);
+			// Beside it, or just past it: left and right are his own.
+			const bool bBeside = i == 2 && FVector2D::Distance(Route[1], Route[2]) <= 1200.0;
+			const FVector2D Door = Route.Last() - (bBeside ? Route[0] : Route[i]);
+			const float Bend = Angle(bBeside || In.IsNearlyZero() ? Facing : In, Door);
 			Out.Metres = static_cast<float>(Along / 100.0);
 			Out.Angle = Out.Metres < 25.0f && Door.Size() > 400.0 ? FMath::Clamp(Bend, -90.0f, 90.0f) : 0.0f;
 			Out.Text = Door.Size() > 400.0 && FMath::Abs(Bend) > 30.0f ? FString::Printf(TEXT("%s, on the %s"), *Name, Side(Bend)) : Name;
@@ -296,7 +299,7 @@ FRANDTurn URANDNavigatorComponent::NextTurn(const FVector2D& Facing, const FStri
 		if (In.IsNearlyZero() || Way.IsNearlyZero() || FMath::Abs(Bend) < 40.0f) continue;
 		Out.Metres = static_cast<float>(Along / 100.0);
 		Out.Angle = FMath::Abs(Bend) > 135.0f ? 180.0f : Bend;
-		Out.Text = FMath::Abs(Bend) > 135.0f ? TEXT("Turn round") : FString::Printf(TEXT("Turn %s into %s"), Side(Bend), *StreetName(Route[i], Way));
+		Out.Text = FMath::Abs(Bend) > 135.0f ? TEXT("Turn round") : FString::Printf(TEXT("Turn %s into %s"), Side(Bend), *StreetName(Route[i] + Way * 100.0, Way));
 		return Out;
 	}
 	return Out;

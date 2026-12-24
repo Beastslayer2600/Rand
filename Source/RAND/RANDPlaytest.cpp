@@ -333,11 +333,15 @@ void URANDPlaytest::Tick(float DeltaTime)
 		{
 			Andre->GetCombatComponent()->SetArmed(true);
 			MarkValue = Andre->GetWantedComponent()->GetRawHeat(EAgency::SAPS);
+			LabPeak = 0.0f;
+			LabMag = Andre->GetCombatComponent()->GetShotsFired();
 		}
+		LabPeak = FMath::Max(LabPeak, Andre->GetWantedComponent()->GetRawHeat(EAgency::SAPS)); // an officer round the corner may have him before the end
 		if (StepTime < 0.5f) break;
 		if (StepTime < 0.5f + Dt * 1.5f) { Tap(EKeys::LeftMouseButton); break; }
 		if (StepTime < 6.0f) break;
-		Check(Andre->GetWantedComponent()->GetRawHeat(EAgency::SAPS) > MarkValue, FString::Printf(TEXT("firing in public draws heat (%.0f)"), Andre->GetWantedComponent()->GetRawHeat(EAgency::SAPS)));
+		Check(LabPeak > MarkValue, FString::Printf(TEXT("firing in public draws heat (%.0f, %d shot fired, now %.0f%s)"), LabPeak, Andre->GetCombatComponent()->GetShotsFired() - LabMag, Andre->GetWantedComponent()->GetRawHeat(EAgency::SAPS),
+			Andre->GetCombatComponent()->IsArmed() ? TEXT("") : TEXT(", arrested for it")));
 		Check(Andre->GetWantedComponent()->GetHeatLevel(EAgency::SAPS) < EHeatLevel::Burned, TEXT("one shot does not spiral to Burned"));
 		Snap(TEXT("wanted"));
 		Andre->GetCombatComponent()->SetArmed(false);

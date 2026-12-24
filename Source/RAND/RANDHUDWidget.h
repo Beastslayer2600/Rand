@@ -103,6 +103,8 @@ private:
 	void UpdateObjectiveMarker();
 	void PlaceMarker(const AActor* Target, UImage* Icon, UTextBlock* Text, const FString& Extra);
 	void PlaceMarker(const FVector* At, UImage* Icon, UTextBlock* Text, const FString& Extra);
+	/** Where this frame's markers are, so that none is drawn over another. */
+	TArray<FVector2D> MarkersPlaced;
 	UPROPERTY() TObjectPtr<UImage> WayIcon;
 	UPROPERTY() TObjectPtr<UTextBlock> WayText;
 

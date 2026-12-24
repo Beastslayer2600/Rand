@@ -479,10 +479,16 @@ void URANDHUDWidget::UpdateObjectiveMarker()
 		const int32 Left = FMath::CeilToInt(Steps->GetTimeLeft());
 		if (Left > 0) Clock = FString::Printf(TEXT("   %d:%02d"), Left / 60, Left % 60);
 	}
-	PlaceMarker(Missions->GetObjectiveTarget(), MarkerIcon, MarkerText, Clock);
-	PlaceMarker(Missions->GetSideTarget(), SideIcon, SideText, FString());
+	MarkersPlaced.Reset();
+	const AActor* Story = Missions->GetObjectiveTarget();
+	const AActor* Side = Missions->GetSideTarget();
+	PlaceMarker(Story, MarkerIcon, MarkerText, Clock);
+	PlaceMarker(Side, SideIcon, SideText, FString());
 	const URANDNavigatorComponent* Navigator = URANDNavigatorComponent::Get(this);
-	PlaceMarker(Navigator && Navigator->HasWaypoint() ? &Navigator->GetWaypoint() : nullptr, WayIcon, WayText, FString());
+	// A waypoint on the job itself would only hide the clock.
+	const FVector* Point = Navigator && Navigator->HasWaypoint() ? &Navigator->GetWaypoint() : nullptr;
+	for (const AActor* Target : { Story, Side }) if (Point && Target && FVector::Dist2D(*Point, Target->GetActorLocation()) < 300.0) Point = nullptr;
+	PlaceMarker(Point, WayIcon, WayText, FString());
 }
 
 void URANDHUDWidget::UpdateDirections()
@@ -534,6 +540,13 @@ void URANDHUDWidget::PlaceMarker(const FVector* At, UImage* Icon, UTextBlock* Te
 		Screen.X = FMath::Clamp(Screen.X, 60.0, Size.X - 60.0);
 		Screen.Y = FMath::Clamp(Screen.Y, 70.0, Size.Y - 170.0);
 		if (Screen.X > Size.X - 340.0) Screen.Y = FMath::Max(Screen.Y, 390.0); // under the map, the clock and the directions, not on them
+		for (int32 Try = 0; Try < 3; ++Try)
+		{
+			const FVector2D* Under = MarkersPlaced.FindByPredicate([&Screen](const FVector2D& M) { return FMath::Abs(M.X - Screen.X) < 90.0 && FMath::Abs(M.Y - Screen.Y) < 36.0; });
+			if (!Under) break;
+			Screen.Y = Under->Y + (Under->Y + 38.0 > Size.Y - 170.0 ? -38.0 : 38.0);
+		}
+		MarkersPlaced.Add(Screen);
 		const float Metres = FVector::Dist(PC->GetPawn()->GetActorLocation(), *At) / 100.0f;
 		Text->SetText(FText::FromString(FString::Printf(TEXT("%.0f m%s"), Metres, *Extra)));
 		Cast<UCanvasPanelSlot>(Icon->Slot)->SetPosition(Screen);

@@ -103,9 +103,10 @@ void ARANDProperty::OnInteract_Implementation(AActor* Interactor)
 			ARANDHUD::Notify(this, TEXT("Not with the police behind you. Lose them first."), RANDUI::Bad);
 			return;
 		}
-		if (Buyer->IsUnderRivalFire())
+		const ARANDGameMode* Mode = GetWorld()->GetAuthGameMode<ARANDGameMode>();
+		if (Buyer->IsUnderRivalFire() || (Mode && Mode->GetSaveManager()->AreRivalsAfterHim()))
 		{
-			ARANDHUD::Notify(this, TEXT("Not while they are shooting at you."), RANDUI::Bad);
+			ARANDHUD::Notify(this, TEXT("Not while somebody is after you."), RANDUI::Bad);
 			return;
 		}
 		const URANDTimeComponent* Clock = URANDTimeComponent::Get(this);

@@ -123,6 +123,8 @@ void URANDMenuWidget::Open(ERANDMenu InMenu, ERANDEnding Ending)
 	Status = nullptr;
 	Pending = nullptr;
 	Column->ClearChildren();
+	const ARANDGameMode* Rules = GetWorld()->GetAuthGameMode<ARANDGameMode>();
+	const bool bFight = Rules && Rules->GetSaveManager() && Rules->GetSaveManager()->AreRivalsAfterHim();
 
 	if (Menu == ERANDMenu::Title)
 	{
@@ -147,7 +149,7 @@ void URANDMenuWidget::Open(ERANDMenu InMenu, ERANDEnding Ending)
 	{
 		AddLine(TEXT("PAUSED"), 40.0f, RANDUI::Paper, true, 26.0f, 80);
 		AddButton(TEXT("Resume"))->OnClicked.AddDynamic(this, &URANDMenuWidget::HandleResume);
-		AddButton(TEXT("Save and go to the title screen"))->OnClicked.AddDynamic(this, &URANDMenuWidget::HandleNewGame);
+		AddButton(bFight ? TEXT("Title screen, without saving (somebody is after you)") : TEXT("Save and go to the title screen"))->OnClicked.AddDynamic(this, &URANDMenuWidget::HandleNewGame);
 	}
 	else if (Menu == ERANDMenu::Settings)
 	{
@@ -211,7 +213,7 @@ void URANDMenuWidget::Open(ERANDMenu InMenu, ERANDEnding Ending)
 	if (Menu != ERANDMenu::Settings)
 	{
 		AddButton(TEXT("Settings"))->OnClicked.AddDynamic(this, &URANDMenuWidget::HandleSettings);
-		AddButton(Menu == ERANDMenu::Title || Ending == ERANDEnding::Destroyed ? TEXT("Quit") : TEXT("Save and quit"))->OnClicked.AddDynamic(this, &URANDMenuWidget::HandleQuit);
+		AddButton(Menu == ERANDMenu::Title || Ending == ERANDEnding::Destroyed ? TEXT("Quit") : bFight ? TEXT("Quit without saving") : TEXT("Save and quit"))->OnClicked.AddDynamic(this, &URANDMenuWidget::HandleQuit);
 		Column->AddChildToVerticalBox(RANDUI::Text(WidgetTree, TEXT(" "), 10.0f, RANDUI::Dim));
 		AddControls();
 	}
@@ -381,7 +383,8 @@ void URANDMenuWidget::SaveBeforeLeaving()
 	// Lying in the road cannot be saved. The bill is already paid, so get him up first.
 	ARANDCharacter* Player = ARANDCharacter::Get(this);
 	if (Player && Player->GetHealthComponent()->IsDead()) Player->Respawn();
-	GM->GetSaveManager()->SaveGame(true);
+	// Leaving is no way out of a fight: the last autosave from before it stands.
+	if (!GM->GetSaveManager()->AreRivalsAfterHim()) GM->GetSaveManager()->SaveGame(true);
 }
 
 void URANDMenuWidget::HandleNewGame()

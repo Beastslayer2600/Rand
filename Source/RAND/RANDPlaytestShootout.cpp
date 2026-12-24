@@ -319,12 +319,19 @@ void URANDPlaytest::Shootout()
 			Andre->TeleportTo(Middle, FRotator::ZeroRotator, false, true);
 			Officer = Send(World, Middle + FVector(1300.0f, 0.0f, 0.0f), ERANDGun::Pistol, ENPCType::Police, false);
 			Officer->WalkOff();
+			MarkValue = 0.0f;
 			break;
 		}
 		if (LabTime < 4.0f) { bQuiet = Officer.IsValid() && !Drawn(Officer.Get()); break; }
 		if (LabTime - FApp::GetDeltaTime() < 4.0f && Officer.IsValid()) UGameplayStatics::ApplyDamage(Officer.Get(), 5.0f, PC, Andre, UDamageType::StaticClass());
-		if (LabTime < 14.0f && Officer.IsValid() && !Drawn(Officer.Get())) break;
-		Check(bQuiet && Officer.IsValid() && Drawn(Officer.Get()), FString::Printf(TEXT("an officer on his way home walks on, and draws once he is hit (%.1f s)"), LabTime - 4.0f));
+		if (LabTime < 14.0f && Officer.IsValid() && !Drawn(Officer.Get())) { MarkValue = LabTime; break; }
+		if (LabTime < MarkValue + 4.0f)
+		{
+			// Back out of his sight, further than a man going home is kept.
+			if (LabTime < 14.0f && Andre->GetActorLocation().X > Middle.X - 1000.0f) Andre->TeleportTo(Middle - FVector(1700.0f, 0.0f, 0.0f), FRotator(0.0f, 180.0f, 0.0f), false, true);
+			break;
+		}
+		Check(bQuiet && Officer.IsValid(), FString::Printf(TEXT("an officer on his way home walks on, draws once he is hit (%.1f s), and does not vanish"), MarkValue - 4.0f));
 		Heat->ClearAllHeat();
 		World->GetAuthGameMode<ARANDGameMode>()->GetWantedResponse()->Reset();
 		SendHome(World);

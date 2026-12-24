@@ -155,6 +155,20 @@ void URANDPlaytest::MapLab()
 			Check(Round.Angle == 180.0f, FString::Printf(TEXT("behind him: \"%s\""), *Round.Text));
 			Nav->ClearWaypoint();
 			Check(!Nav->HasWaypoint(), TEXT("the waypoint can be taken up again"));
+			// The three places where the words were once wrong.
+			const auto Ask = [&](const FVector2D& At, float Yaw, const FVector2D& To)
+			{
+				Andre->SetActorLocation(FVector(At, 112.0));
+				PC->SetControlRotation(FRotator(0.0f, Yaw, 0.0f));
+				Nav->SetWaypoint(FVector(To, 100.0), TEXT("It"));
+				return Nav->GetTurn();
+			};
+			const FRANDTurn Drive = Ask(FVector2D(0.0, 10800.0), 0.0f, FVector2D(3400.0, 18986.0)), Past = Ask(FVector2D(6600.0, -3200.0), 180.0f, FVector2D(7140.0, -6940.0)), Lawn = Ask(FVector2D(7500.0, 24000.0), 180.0f, FVector2D(1880.0, 24000.0));
+			Check(Drive.Text == TEXT("Turn right into the drive of Highveld House"), FString::Printf(TEXT("to the house from the west: \"%s\""), *Drive.Text));
+			Check(Past.Angle > 45.0f && Past.Text.EndsWith(TEXT("right")), FString::Printf(TEXT("just past it, and it is on his right: \"%s\""), *Past.Text));
+			Check(FMath::Abs(Lawn.Angle) < 2.0f && FMath::Abs(Lawn.Metres - 56.0f) < 2.0f, FString::Printf(TEXT("across the garden: straight ahead, %.0f m"), Lawn.Metres));
+			Nav->ClearWaypoint();
+			Andre->TeleportTo(FVector(0.0f, -3600.0f, 110.0f), FRotator::ZeroRotator, false, true);
 			URANDSaveGameManager* Saves = World->GetAuthGameMode<ARANDGameMode>()->GetSaveManager();
 			const bool bSaved = Saves->SaveGame();
 			Nav->SetWaypoint(FVector(3600.0f, -9500.0f, 100.0f));

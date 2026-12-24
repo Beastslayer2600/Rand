@@ -270,6 +270,11 @@ void ARANDCharacter_NPC::WalkOff()
 	GetWorldTimerManager().SetTimer(LeaveTimer, FTimerDelegate::CreateWeakLambda(this, [this]()
 	{
 		const ARANDCharacter* Player = ARANDCharacter::Get(this);
+		if (bRecalled && !HealthComponent->IsDead() && Player && Player->GetWantedComponent()->GetHeatLevel(EAgency::SAPS) >= EHeatLevel::Wanted)
+		{
+			SetLifeSpan(180.0f); // busy: home can wait
+			return;
+		}
 		const float Away = Player ? FVector::Dist(Player->GetActorLocation(), GetActorLocation()) : MAX_flt;
 		if (Away > 6000.0f || (Away > 2000.0f && !WasRecentlyRendered(1.0f))) Destroy();
 	}), 1.0f, true);
