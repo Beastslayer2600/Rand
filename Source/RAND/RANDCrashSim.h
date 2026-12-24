@@ -101,6 +101,7 @@ private:
 	float QuietTime = 0.0f;
 	float MaxCrush = 0.0f;
 	FVector3f CrashStartVel = FVector3f::ZeroVector;
+	FString Struck;                        // what it has been touching, for the log
 	float CrashDeltaV = 0.0f;              // largest change from CrashStartVel so far, cm/s
 	float PeakG = 0.0f;
 	float ReportedG = 0.0f;
@@ -149,6 +150,8 @@ private:
 		float Mass = 0.0f;                 // kg, 0 = part of the city
 		float BreakImpulse = 0.0f;         // kg cm/s it takes before it lets go
 		bool bLoose = false;
+		bool bTouched = false;
+		bool bPerson = false;
 		FVector3f V = FVector3f::ZeroVector, Offset = FVector3f::ZeroVector;
 		FVector3f Impulse = FVector3f::ZeroVector, PointSum = FVector3f::ZeroVector;
 		float Weight = 0.0f;

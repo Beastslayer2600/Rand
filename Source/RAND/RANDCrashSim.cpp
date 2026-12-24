@@ -34,6 +34,7 @@ namespace
 	constexpr float ContactFriction = 0.45f;
 	constexpr float LampMass = 130.0f, TaxiMass = 1900.0f;
 	constexpr float LampShear = 4500.0f * NewtonCm;   // N s: a post costs a car about 11 km/h
+	constexpr float PersonDent = 8.0f;       // cm. A body under the car would otherwise snag a corner and drag it metres out
 	constexpr float KerbHeight = 30.0f;       // anything lower is the suspension's business
 	constexpr float EarthGravity = 981.0f;
 
@@ -394,6 +395,8 @@ void URANDCrashSubsystem::GatherObstacles(const URANDCrashComponent& Car, const 
 
 		const bool bLoose = Comp->IsSimulatingPhysics();
 		if (bLoose && Comp->GetMass() < 40.0f) continue; // litter
+		// A thrown pedestrian's shape belongs to a bone, not to the component.
+		const USkeletalMeshComponent* Person = Cast<USkeletalMeshComponent>(Comp);
 		const int32 First = Out.Num();
 		ON_SCOPE_EXIT
 		{
@@ -402,13 +405,13 @@ void URANDCrashSubsystem::GatherObstacles(const URANDCrashComponent& Car, const 
 				FObstacle& O = Out[o];
 				O.Comp = Comp;
 				O.bLoose = bLoose;
-				if (bLoose) { O.Mass = Comp->GetMass(); O.V = FVector3f(Comp->GetPhysicsLinearVelocityAtPoint(World.GetLocation())); }
+				O.bPerson = Person != nullptr;
+				// The speed of its middle: read at the car's middle, a tumbling body would seem to come at 100 km/h.
+				if (bLoose) { O.Mass = Comp->GetMass(); O.V = FVector3f(Comp->GetPhysicsLinearVelocity(Person ? Setup->BoneName : NAME_None)); }
 				else if (Comp->ComponentHasTag(TEXT("Lamp"))) { O.Mass = LampMass; O.BreakImpulse = LampShear; if (const FVector3f* Load = Loads.Find(Comp)) O.Impulse = *Load; }
 				else if (Comp->ComponentHasTag(TEXT("Taxi"))) { O.Mass = TaxiMass; O.bLoose = true; O.V = FVector3f(Comp->GetComponentVelocity()); }
 			}
 		};
-		// A thrown pedestrian's shape belongs to a bone, not to the component.
-		const USkeletalMeshComponent* Person = Cast<USkeletalMeshComponent>(Comp);
 		const FTransform Frame = Person ? Person->GetSocketTransform(Setup->BoneName) : Comp->GetComponentTransform();
 		const FVector Scale = Frame.GetScale3D();
 		auto ToWorld = [&](const FVector& Local) { return FVector3f(Frame.TransformPosition(Local) - Origin); };
@@ -418,8 +421,12 @@ void URANDCrashSubsystem::GatherObstacles(const URANDCrashComponent& Car, const 
 			const FVector N = Frame.GetRotation().RotateVector(Normal / Scale).GetSafeNormal();
 			O.Planes.Add(FPlane4f(ToWorld(Point), FVector3f(N)));
 		};
+		const FVector Middle = Frame.InverseTransformPosition(World.TransformPosition(FVector(12.0f, 0.0f, 60.0f)));
 		for (const FKBoxElem& Box : Setup->AggGeom.BoxElems)
 		{
+			// A house is one mesh with dozens of walls: only those the car could reach.
+			const FVector In = Box.GetTransform().InverseTransformPosition(Middle), Edge(Box.X / 2, Box.Y / 2, Box.Z / 2);
+			if (((In - In.BoundToBox(-Edge, Edge)) * Scale).SizeSquared() > Reach.SizeSquared()) continue;
 			FObstacle& O = Out.AddDefaulted_GetRef();
 			const FTransform T = Box.GetTransform();
 			const FVector Half(Box.X / 2, Box.Y / 2, Box.Z / 2);
@@ -601,7 +608,8 @@ void URANDCrashSubsystem::Tick(float DeltaTime)
 					FVector3f Normal;
 					float Distance;
 					if (!O.Contact(N.P - O.Offset, Normal, Distance) || Distance >= NodeRadius) continue;
-					Touched[a] = true;
+					if (O.bPerson && FVector3f::DistSquared(N.P, Car.X + Car.Q.RotateVector(N.Rest)) > FMath::Square(PersonDent)) continue;
+					Touched[a] = O.bTouched = true;
 					N.P += Normal * FMath::Min(NodeRadius - Distance, 2.0f);
 					const FVector3f Before = N.V - O.V;
 					const float Into = -(Before | Normal);
@@ -691,10 +699,16 @@ void URANDCrashSubsystem::Tick(float DeltaTime)
 		{
 			Car.bAwake = true;
 			Car.CrashDeltaV = Car.QuietTime = 0.0f;
+			Car.Struck.Reset();
 			Car.CrashStartVel = Car.QuietVel = Car.StartVel;
 			Car.Body->WakeAllRigidBodies();
 		}
 		if (!Car.bAwake) continue; // near miss: nothing to write back
+		for (const FObstacle& O : Active[a].Obstacles)
+		{
+			const FString Name = O.bTouched && O.Comp ? GetNameSafe(O.Comp->GetOwner()) : FString();
+			if (!Name.IsEmpty() && Car.Struck.Len() < 120 && !Car.Struck.Contains(Name)) Car.Struck += (Car.Struck.IsEmpty() ? TEXT("") : TEXT(", ")) + Name;
+		}
 		Car.EndStep(Dt);
 		if (Car.PeakG > FMath::Max(3.0f, Car.ReportedG * 1.35f))
 		{
@@ -712,7 +726,7 @@ void URANDCrashSubsystem::Tick(float DeltaTime)
 		const float DeltaKmh = Car.CrashDeltaV * 0.036f;
 		if (DeltaKmh > 3.0f)
 		{
-			UE_LOG(LogRANDCrash, Log, TEXT("%s: impact %.0f km/h change, %.0f g, structure moved %.0f cm"), *GetNameSafe(Car.GetOwner()), DeltaKmh, Car.PeakG, Car.MaxCrush);
+			UE_LOG(LogRANDCrash, Log, TEXT("%s: impact %.0f km/h change, %.0f g, structure moved %.0f cm, against %s"), *GetNameSafe(Car.GetOwner()), DeltaKmh, Car.PeakG, Car.MaxCrush, Car.Struck.IsEmpty() ? TEXT("another car") : *Car.Struck);
 			Car.OnCrash.Broadcast(DeltaKmh, Car.PeakG);
 		}
 	}
