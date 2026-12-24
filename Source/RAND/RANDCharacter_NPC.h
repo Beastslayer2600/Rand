@@ -22,6 +22,16 @@ enum class ENPCType : uint8
 	Contact		UMETA(DisplayName = "Contact"),
 };
 
+/** A body and, for its second look, what to dress it in. */
+USTRUCT()
+struct FRANDBody
+{
+	GENERATED_BODY()
+
+	UPROPERTY() TObjectPtr<class USkeletalMesh> Mesh;
+	UPROPERTY() TArray<TObjectPtr<class UMaterialInterface>> Look;
+};
+
 UCLASS()
 class RAND_API ARANDCharacter_NPC : public ACharacter, public IInteractable
 {
@@ -81,6 +91,15 @@ public:
 
 		void SetRunning(bool bRunning);
 
+	/** Play one particular person, for the playtest line-up. */
+	void SetBody(int32 Index);
+	/** Falls over: starts with the animation, and lets go into a ragdoll before it ends, because it stops half way down. */
+	static void Collapse(ACharacter* Who, const TCHAR* Animation, FTimerHandle& Timer);
+	static void GoLimp(class USkeletalMeshComponent* Mesh);
+	/** Has this body been imported? Never while make_people.py is remaking them (-RemakingPeople): what a class holds cannot be rebuilt. */
+	static bool HasBody(const FString& Package);
+	int32 GetNumBodies() const { return Bodies.Num(); }
+
 	/** Hit by a car. A fatal hit throws a ragdoll; returns false if he cannot be hurt. */
 	bool Strike(const FVector& CarVelocity, float Damage, AController* Driver, AActor* CarActor);
 
@@ -108,8 +127,10 @@ private:
 	/** Body and clothing colours by role: police blue, everyone else varied. */
 	void ApplyLook();
 
-	UPROPERTY() TObjectPtr<class USkeletalMesh> MannyMesh;
-	UPROPERTY() TObjectPtr<class USkeletalMesh> QuinnMesh;
+	/** Everyone who can turn up, in the order of the table in the cpp. The mannequin stands in for anyone not imported. */
+	UPROPERTY() TArray<FRANDBody> Bodies;
+	FTimerHandle FallTimer;
+	bool bFeminine = false;
 
 	float LastStrike = -10.0f;
 	FVector StrikeVelocity = FVector::ZeroVector;

@@ -3,6 +3,7 @@
 #include "RANDPlaytest.h"
 #include "RANDCharacter.h"
 #include "RANDCharacter_NPC.h"
+#include "RANDNPCSpawner.h"
 #include "RANDCombatComponent.h"
 #include "RANDCareerComponent.h"
 #include "RANDHUD.h"
@@ -23,6 +24,8 @@
 #include "RANDAudio.h"
 #include "RANDTraffic.h"
 #include "RANDProperty.h"
+#include "Blueprint/UserWidget.h"
+#include "Blueprint/WidgetBlueprintLibrary.h"
 #include "Camera/CameraActor.h"
 #include "ChaosVehicleWheel.h"
 #include "ChaosWheeledVehicleMovementComponent.h"
@@ -88,7 +91,9 @@ void URANDPlaytest::ChooseMode()
 	if (IsMode(TEXT("resume"))) Step = 20;
 	if (IsMode(TEXT("traffic"))) Step = 31;
 	if (IsMode(TEXT("look"))) Step = 32;
+	if (IsMode(TEXT("people"))) Step = 36;
 	if (IsMode(TEXT("jobs"))) Step = 33;
+	if (IsMode(TEXT("flow")) || IsMode(TEXT("flowfoot")) || IsMode(TEXT("flowclean"))) Step = 37;
 	if (IsMode(TEXT("audit"))) Step = 34;
 	if (IsMode(TEXT("soak"))) Step = 35;
 	if (IsMode(TEXT("sound")))
@@ -105,6 +110,88 @@ void URANDPlaytest::Check(bool bOk, const FString& What)
 {
 	if (!bOk) ++Fails;
 	UE_LOG(LogRANDPlaytest, Display, TEXT("PLAYTEST %s  %s"), bOk ? TEXT("PASS") : TEXT("FAIL"), *What);
+}
+
+void URANDPlaytest::Say(const FString& What) { UE_LOG(LogRANDPlaytest, Display, TEXT("PLAYTEST ....  %s"), *What); }
+
+void URANDPlaytest::PeopleLab()
+{
+	// On the plaza in front of the office, facing the sun.
+	UWorld* World = GetWorld();
+	ARANDCharacter* Andre = ARANDCharacter::Get(this);
+	APlayerController* PC = World->GetFirstPlayerController();
+	const FVector Line(-700.0f, -1700.0f, 112.0f);
+	static TArray<TWeakObjectPtr<ARANDCharacter_NPC>> Row;
+	static int32 Take;
+	if (!LabCamera.IsValid())
+	{
+		Take = 0;
+		Row.Reset();
+		for (TActorIterator<ARANDCharacter_NPC> It(World); It; ++It) It->Destroy();
+		FActorSpawnParameters Params;
+		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		for (int32 i = 0, Count = 1; i < Count; ++i)
+		{
+			ARANDCharacter_NPC* One = World->SpawnActor<ARANDCharacter_NPC>(ARANDCharacter_NPC::StaticClass(), Line + FVector(100.0f * i, 0.0f, 0.0f), FRotator(0.0f, -90.0f, 0.0f), Params);
+			if (!One) break;
+			Count = One->GetNumBodies();
+			One->SetBody(i);
+			if (AController* Brain = One->GetController()) Brain->Destroy();
+			One->GetCharacterMovement()->bRunPhysicsWithNoController = true;
+			One->GetCharacterMovement()->bUseRVOAvoidance = false;
+			Row.Add(One);
+		}
+		Andre->TeleportTo(Line + FVector(-130.0f, 0.0f, 0.0f), FRotator(0.0f, -90.0f, 0.0f), false, true);
+		LabCamera = World->SpawnActor<ACameraActor>();
+		StepTime = 0.0f;
+	}
+	PC->SetViewTarget(LabCamera.Get());
+	TArray<UUserWidget*> Shown;
+	UWidgetBlueprintLibrary::GetAllWidgetsOfClass(this, Shown, UUserWidget::StaticClass(), true);
+	for (UUserWidget* Widget : Shown) Widget->SetVisibility(ESlateVisibility::Collapsed);
+	enum { Idle, Armed, Walk, Punch, Fall, Thrown, Die, Back };
+	struct FTake { FString Name; int32 Do; float X, Back, High, LookHigh; };
+	TArray<FTake> Takes = { { TEXT("andre"), Idle, -130.0f, 260.0f, 150.0f, 100.0f }, { TEXT("andre_face"), Idle, -130.0f, 95.0f, 168.0f, 160.0f }, { TEXT("andre_armed"), Armed, -130.0f, 230.0f, 150.0f, 110.0f } };
+	for (int32 i = 0; i < Row.Num(); i += 5) Takes.Add({ FString::Printf(TEXT("line_%02d"), i), Idle, 100.0f * i + 200.0f, 380.0f, 150.0f, 95.0f });
+	for (int32 i = 0; i < Row.Num(); i += 2) Takes.Add({ FString::Printf(TEXT("face_%02d"), i), Idle, 100.0f * i + 50.0f, 135.0f, 165.0f, 155.0f });
+	Takes.Append({ { TEXT("walk_a"), Walk, 300.0f, 520.0f, 150.0f, 95.0f }, { TEXT("walk_b"), Walk, 1300.0f, 520.0f, 150.0f, 95.0f }, { TEXT("punch"), Punch, 500.0f, 520.0f, 170.0f, 95.0f },
+		{ TEXT("fall"), Fall, 200.0f, 480.0f, 260.0f, 30.0f }, { TEXT("thrown"), Thrown, 900.0f, 620.0f, 300.0f, 60.0f },
+		{ TEXT("andre_dead"), Die, -130.0f, 420.0f, 220.0f, 30.0f }, { TEXT("andre_back"), Back, 0.0f, 420.0f, 150.0f, 95.0f } });
+	if (Take >= Takes.Num()) { Check(Row.Num() > 1, FString::Printf(TEXT("%d people in the line-up"), Row.Num())); Step = 11; return; }
+	const FTake& T = Takes[Take];
+	const FVector From = (T.Do == Back ? Andre->GetActorLocation() + FVector(0.0f, 0.0f, 10.0f) : Line) + FVector(T.X, -T.Back - (T.Do == Walk ? 330.0f : 0.0f), T.High - 98.0f), At = (T.Do == Back ? Andre->GetActorLocation() + FVector(0.0f, 0.0f, 10.0f) : Line) + FVector(T.X, T.Do == Walk ? -330.0f : 0.0f, T.LookHigh - 98.0f);
+	LabCamera->SetActorLocationAndRotation(From, (At - From).Rotation());
+	const bool bGo = bLabFresh;
+	bLabFresh = false;
+	Andre->GetCombatComponent()->SetArmed(T.Do == Armed);
+	for (int32 i = 0; i < Row.Num(); ++i)
+	{
+		ARANDCharacter_NPC* One = Row[i].Get();
+		if (!One) continue;
+		if (T.Do == Walk) One->AddMovementInput(FVector(0.0f, -1.0f, 0.0f));
+		if (T.Do == Punch && bGo) { One->TeleportTo(Line + FVector(100.0f * i, 0.0f, 0.0f), FRotator(0.0f, i % 2 ? -90.0f : -40.0f, 0.0f), false, true); }
+		if (T.Do == Punch && StepTime > 1.6f && StepTime < 1.6f + FApp::GetDeltaTime() * 1.5f) One->Swing();
+		if (T.Do == Fall && bGo && i < 6) UGameplayStatics::ApplyDamage(One, 500.0f, nullptr, nullptr, UDamageType::StaticClass());
+		if (T.Do == Thrown && bGo && i >= 6) One->Strike(FVector(0.0f, 300.0f, 100.0f), 500.0f, nullptr, nullptr);
+	}
+	if (T.Do == Die && bGo) UGameplayStatics::ApplyDamage(Andre, 500.0f, nullptr, nullptr, UDamageType::StaticClass());
+	const float Wait = T.Do == Die ? 2.6f : T.Do == Back ? 2.5f : T.Do <= Armed ? 1.0f : T.Do == Walk ? 2.0f : T.Do == Punch ? 1.95f : T.Do == Fall ? 2.6f : 1.6f;
+	if (StepTime > (Take == 0 ? 5.0f : Wait))
+	{
+		Snap(TEXT("people_") + T.Name);
+		const auto Height = [](const ACharacter* Who) { return Who->GetMesh()->GetBoneLocation(TEXT("head")).Z; };
+		if (T.Do == Fall)
+		{
+			int32 Down = 0;
+			for (int32 i = 0; i < 6; ++i) if (Row[i].IsValid() && Height(Row[i].Get()) < Line.Z - 50.0f) ++Down;
+			Check(Down == 6, FString::Printf(TEXT("%d of 6 people who died are lying down"), Down));
+		}
+		if (T.Do == Die) Check(Height(Andre) < Line.Z - 50.0f, TEXT("Andre is lying down when he dies"));
+		if (T.Do == Back) Check(!Andre->GetHealthComponent()->IsDead() && FVector::Dist2D(Andre->GetMesh()->GetBoneLocation(TEXT("head")), Andre->GetActorLocation()) < 60.0f && Height(Andre) > Andre->GetActorLocation().Z + 40.0f, TEXT("he is back on his feet, in one piece"));
+		++Take;
+		StepTime = 0.0f;
+		bLabFresh = true;
+	}
 }
 
 void URANDPlaytest::Snap(const FString& Name)
@@ -316,6 +403,12 @@ void URANDPlaytest::Tick(float DeltaTime)
 		break;
 	case 34:
 		AuditLab();
+		break;
+	case 36:
+		PeopleLab();
+		break;
+	case 37:
+		PlayFlow();
 		break;
 	case 35:
 		SoakLab();

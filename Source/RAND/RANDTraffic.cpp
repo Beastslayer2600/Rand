@@ -193,6 +193,20 @@ int32 ARANDTraffic::CountMoving() const
 	return Moving;
 }
 
+TArray<FString> ARANDTraffic::Describe() const
+{
+	TArray<FString> Out;
+	for (int32 i = 0; i < Drivers.Num(); ++i)
+	{
+		const FDriver& D = Drivers[i];
+		if (!D.Body.IsValid()) continue;
+		const int32* Holder = Junctions.Find(D.Y * Streets.Num() + D.X);
+		Out.Add(FString::Printf(TEXT("%d %s at %.0f,%.0f dir %d to junction %d,%d%s speed %.0f clear %.0f waited %.0f stuck %.0f, junction held by %d"), i, *D.Body->GetName(), D.Body->GetActorLocation().X, D.Body->GetActorLocation().Y,
+			D.Dir, D.X, D.Y, D.bTurning ? TEXT(" (turning)") : TEXT(""), D.Speed, D.Clear, D.Waited, D.Stuck, Holder ? *Holder : -1));
+	}
+	return Out;
+}
+
 AActor* ARANDTraffic::FindDriving(TSubclassOf<AActor> Kind) const
 {
 	for (const FDriver& D : Drivers) if (D.Body.IsValid() && D.Body->IsA(Kind) && !D.bTurning && D.Speed > 500.0f && D.Along > 1200.0f && D.Along < 2400.0f) return D.Body.Get();

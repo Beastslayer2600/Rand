@@ -10,7 +10,8 @@ namespace
 	const TCHAR* CivilianNames[] = {
 		TEXT("Lerato"), TEXT("Thabo"), TEXT("Nomsa"), TEXT("Pieter"),
 		TEXT("Ayanda"), TEXT("Jabu"), TEXT("Karabo"), TEXT("Sibusiso"),
-		TEXT("Refilwe"), TEXT("Andile"), TEXT("Fatima"), TEXT("Johan")
+		TEXT("Refilwe"), TEXT("Andile"), TEXT("Fatima"), TEXT("Johan"),
+		TEXT("Annelie")
 	};
 	const TCHAR* PoliceNames[] = { TEXT("Constable Dlamini"), TEXT("Sgt. van Wyk"), TEXT("Constable Molefe") };
 	const TCHAR* CriminalNames[] = { TEXT("Bra T"), TEXT("Shorty"), TEXT("Mavuso") };
@@ -77,7 +78,13 @@ ARANDCharacter_NPC* ARANDNPCSpawner::SpawnOne(const FVector& Origin, uint8 TypeI
 	{
 	case 1:  NPC->SetIdentity(PoliceNames[FMath::RandRange(0, 2)], ENPCType::Police, FMath::RandBool()); break;
 	case 2:  NPC->SetIdentity(CriminalNames[FMath::RandRange(0, 2)], ENPCType::Criminal, false); break;
-	default: NPC->SetIdentity(CivilianNames[FMath::RandRange(0, 11)], ENPCType::Civilian, FMath::RandBool()); break;
+	default:
+		{
+			const int32 Who = FMath::RandHelper(UE_ARRAY_COUNT(CivilianNames));
+			const bool bWoman = Who == 0 || Who == 2 || Who == 4 || Who == 6 || Who == 8 || Who == 10 || Who == 12; // Lerato, Nomsa, Ayanda, Karabo, Refilwe, Fatima, Annelie
+			NPC->SetIdentity(CivilianNames[Who], ENPCType::Civilian, bWoman);
+			break;
+		}
 	}
 	return NPC;
 }

@@ -21,7 +21,11 @@
  *   -RANDPlaytest=soak     five minutes of traffic, with wrecks left in the road
  *   -RANDPlaytest=jobs     play every side job, then check load shedding
  *   -RANDPlaytest=sound    write every sound to Saved/Playtest/sound.wav
+ *   -RANDPlaytest=people   lines up everyone who can turn up and photographs them (with -RANDShots)
  *   -RANDPlaytest=look     screenshots of the street and buildings (with -RANDShots), for -RANDHour=19 and the like
+ *   -RANDPlaytest=flow     plays the story like a person: walks and drives with the keys, reads at reading speed,
+ *                          and logs where the time went, step by step ("FLOW |" lines). About 15 minutes of game.
+ *                          flowfoot never takes the car, flowclean refuses every bribe
  *   -RANDShots             also save a screenshot at each step
  *
  * Results are logged as "PLAYTEST PASS/FAIL ..." and the game exits when done.
@@ -61,6 +65,7 @@ private:
 	void TrafficLab();
 	void SideJobLab();
 	void AuditLab();
+	void PeopleLab();
 	void SoakLab();
 	double SoakMark = 0.0;
 	FString LastQuestion;
@@ -77,7 +82,35 @@ private:
 	struct FSkid { float YawRate = 0.0f, Heading = 0.0f, Slip = 0.0f, WorstSlip = 0.0f, Side = 0.0f, WorstScreech = 0.0f, NextLine = 0.0f; };
 	FSkid Skid;
 	TWeakObjectPtr<AActor> LabProp, LabCamera;
+	bool bLabFresh = true;
 	bool IsMode(const TCHAR* Name) const;
+
+	// RANDPlaytestFlow.cpp
+	struct FFlow
+	{
+		FString Mission, Objective, WrongWho;
+		float Seconds = 0.0f, Walk = 0.0f, Drive = 0.0f, Talk = 0.0f, Phone = 0.0f, Flee = 0.0f, Nothing = 0.0f, Held = 0.0f, Down = 0.0f, Hurt = 0.0f, Unread = 0.0f, WrongPrompt = 0.0f, Far = 0.0f;
+		int32 Messages = 0, Offers = 0, Arrests = 0, Stuck = 0;
+	};
+	FFlow Flow, FlowSum;
+	TSet<FKey> KeysDown;
+	TArray<FVector2D> Route;
+	TArray<FVector> Way;
+	FVector DriveGoal = FVector::ZeroVector, PathGoal = FVector::ZeroVector, StuckFrom = FVector::ZeroVector, FleeTo = FVector::ZeroVector;
+	float RouteAt = 0.0f, Blocked = 0.0f, Wedged = 0.0f, BackFor = 0.0f, PathAt = 0.0f, StuckAt = 0.0f, SideStep = 0.0f, ReadUntil = 0.0f, BuzzAt = 0.0f, FleeUntil = 0.0f, FlowSnapAt = 0.0f;
+	float LastHealth = 100.0f, LastHeat = 0.0f;
+	int32 WayAt = 0, MessagesSeen = 0, MessagesRead = 0;
+	bool bStepLeft = false, bNoCar = false, bCarWanted = false, bParked = false, bRescued = false;
+	FString Reading;
+	TWeakObjectPtr<const AActor> InTheWay;
+	void Say(const FString& What);
+	void Hold(const FKey& InKey, bool bDown);
+	void LetGo();
+	void PlanDrive(const FVector& To);
+	bool DriveTowards(const FVector& To, float Dt);
+	bool WalkTowards(const FVector& To, float Near, float Dt);
+	void EndFlowStep(const FString& Mission, const FString& Objective);
+	void PlayFlow();
 
 	int32 SaveTest = 0;
 	FName SavedMission;

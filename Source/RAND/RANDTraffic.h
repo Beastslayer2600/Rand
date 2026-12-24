@@ -87,6 +87,8 @@ public:
 	int32 CountMoving() const;
 	AActor* FindDriving(TSubclassOf<AActor> Kind) const;
 	double TotalDistance = 0.0;
+	/** One line per driver: where, how fast, what for. */
+	TArray<FString> Describe() const;
 
 	/** A real car that came off the traffic: swept up once he has left it behind. */
 	void Adopt(ARANDVehicle* Car) { if (Car) Abandoned.AddUnique(Car); }

@@ -88,6 +88,8 @@ public:
 	/** Drops every unanswered question (the save being loaded has its own). */
 	void ClearPendingChoices();
 
+	const TArray<FRANDMessage>& GetMessages() const { return Messages; }
+
 	/** The question on screen, empty when there is none. */
 	FString GetPendingText() const { return Messages.IsValidIndex(PendingOptionMessage) ? Messages[PendingOptionMessage].MessageText.ToString() : FString(); }
 

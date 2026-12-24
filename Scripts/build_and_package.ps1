@@ -4,11 +4,14 @@
 #
 # Steps: copy Epic's template content if it is missing, compile, generate the
 # buildings and the Marshalltown map, then cook and package. -SkipMap reuses the map on
-# disk, -FreshCity remakes the textures, materials and building meshes too.
+# disk, -FreshCity remakes the textures, materials and building meshes too, and
+# -FreshPeople the characters. The first time, the characters are downloaded (867 MB,
+# from Microsoft's GitHub: see Scripts\fetch_people.py).
 param(
     [string]$Engine = "C:\Epic\UE_5.8",
     [switch]$SkipMap,
-    [switch]$FreshCity
+    [switch]$FreshCity,
+    [switch]$FreshPeople
 )
 $ErrorActionPreference = "Stop"
 $Root = Split-Path -Parent $PSScriptRoot
@@ -50,6 +53,24 @@ if ($FreshCity -or @(Get-ChildItem $Meshes -ErrorAction SilentlyContinue).Count 
     if ($New.Count -lt 18) { throw "Make buildings made $($New.Count) of 18 meshes: see Saved\Logs\RAND.log" }
 }
 
+$Bodies = Join-Path $Root "Content\RAND\People\Meshes\SK_*.uasset"
+if ($FreshPeople -or @(Get-ChildItem $Bodies -ErrorAction SilentlyContinue).Count -lt 14) {
+    $PeopleScript = (Join-Path $PSScriptRoot "make_people.py").Replace("\", "/")
+    Invoke-Step "Download people" { py (Join-Path $PSScriptRoot "fetch_people.py") }
+    $env:PEOPLE_STEP = "skeleton"
+    Invoke-Step "Read the mannequin's skeleton" {
+        & $Editor $Project -RenderOffscreen -RemakingPeople -unattended -nosplash -nosound "-ExecCmds=py $Guard $PeopleScript, QUIT_EDITOR"
+    }
+    $env:PEOPLE_STEP = ""
+    Invoke-Step "Fit people to it" { py (Join-Path $PSScriptRoot "fit_people.py") }
+    $Since = Get-Date
+    Invoke-Step "Import people" {
+        & $Editor $Project -RenderOffscreen -RemakingPeople -unattended -nosplash -nosound "-ExecCmds=py $Guard $PeopleScript, QUIT_EDITOR"
+    }
+    $New = @(Get-ChildItem $Bodies -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -ge $Since })
+    if ($New.Count -lt 14) { throw "Import people made $($New.Count) of 14: see Saved\Logs\RAND.log" }
+}
+
 if (-not $SkipMap) {
     $MapScript = (Join-Path $PSScriptRoot "make_marshalltown.py").Replace("\", "/")
     $Since = Get-Date
@@ -65,4 +86,5 @@ Invoke-Step "Cook and package" {
         -clientconfig=Development -build -cook -stage -pak -iostore -compressed -package -archive "-archivedirectory=$Out" -unattended -utf8output
 }
 
+Copy-Item (Join-Path $Root "Licenses") (Join-Path $Out "Windows") -Recurse -Force
 Write-Host "Play: $(Join-Path $Out 'Windows\RAND.exe')"

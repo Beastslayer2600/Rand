@@ -180,6 +180,7 @@ private:
 	TWeakObjectPtr<ARANDVehicle> LastVehicle;
 
 	FTimerHandle ReviveTimer;
+	FTimerHandle FallTimer;
 	void ConfigureInputMappings();
 	FVector RespawnLocation = FVector::ZeroVector;
 };

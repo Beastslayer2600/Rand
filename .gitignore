@@ -45,3 +45,11 @@ __pycache__/
 
 # Packaged game (Scripts/build_and_package.ps1)
 Packaged/
+
+# Microsoft Rocketbox characters (MIT), fetched by Scripts/fetch_people.py
+/SourceArt/Rocketbox/
+
+# Made from them and from Epic's mannequin skeleton by Scripts/fit_people.py and make_people.py
+/SourceArt/People/
+/SourceArt/manny.json
+/Content/RAND/People/

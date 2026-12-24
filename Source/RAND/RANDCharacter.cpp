@@ -1,6 +1,7 @@
 // Copyright Fortitudo Studio. All Rights Reserved.
 
 #include "RANDCharacter.h"
+#include "RANDCharacter_NPC.h"
 
 #include "Camera/CameraComponent.h"
 #include "Components/CapsuleComponent.h"
@@ -65,12 +66,10 @@ ARANDCharacter::ARANDCharacter()
 
 	GetMesh()->SetRelativeLocation(FVector(0.0f, 0.0f, -90.0f));
 	GetMesh()->SetRelativeRotation(FRotator(0.0f, -90.0f, 0.0f));
-	static ConstructorHelpers::FObjectFinder<USkeletalMesh> PlaceholderMesh(
-		TEXT("/Game/Characters/Mannequins/Meshes/SKM_Manny_Simple.SKM_Manny_Simple"));
-	if (PlaceholderMesh.Succeeded())
-	{
-		GetMesh()->SetSkeletalMeshAsset(PlaceholderMesh.Object);
-	}
+	// Andre Venter, by Scripts/make_people.py; the mannequin until he has been imported.
+	static ConstructorHelpers::FObjectFinder<USkeletalMesh> Body(ARANDCharacter_NPC::HasBody(TEXT("/Game/RAND/People/Meshes/SK_Business_Male_03"))
+		? TEXT("/Game/RAND/People/Meshes/SK_Business_Male_03.SK_Business_Male_03") : TEXT("/Game/Characters/Mannequins/Meshes/SKM_Manny_Simple.SKM_Manny_Simple"));
+	if (Body.Succeeded()) GetMesh()->SetSkeletalMeshAsset(Body.Object);
 
 	static ConstructorHelpers::FClassFinder<UAnimInstance> LocomotionABP(
 		TEXT("/Game/Characters/Mannequins/Anims/Unarmed/ABP_Unarmed.ABP_Unarmed_C"));
@@ -169,18 +168,6 @@ void ARANDCharacter::BeginPlay()
 	Super::BeginPlay();
 	RespawnLocation = GetActorLocation();
 
-	// Charcoal suit rather than bare mannequin.
-	for (int32 i = 0; i < GetMesh()->GetNumMaterials(); ++i)
-	{
-		if (UMaterialInstanceDynamic* Suit = GetMesh()->CreateAndSetMaterialInstanceDynamic(i))
-		{
-			Suit->SetVectorParameterValue(TEXT("Paint Tint"), i == 0 ? FLinearColor(0.35f, 0.24f, 0.18f) : FLinearColor(0.03f, 0.035f, 0.05f));
-			Suit->SetVectorParameterValue(TEXT("LogoTint"), FLinearColor(0.03f, 0.035f, 0.05f));
-			Suit->SetScalarParameterValue(TEXT("MetalPaintMetallic"), 0.0f);
-			Suit->SetScalarParameterValue(TEXT("MetalPaintRoughness"), 0.75f);
-			Suit->SetScalarParameterValue(TEXT("EmissivePower"), 0.0f);
-		}
-	}
 	if (UMaterialInterface* Flat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/RAND/Materials/M_Flat.M_Flat")))
 	{
 		if (UMaterialInstanceDynamic* Hot = Tracer->CreateDynamicMaterialInstance(0, Flat))
@@ -219,6 +206,7 @@ void ARANDCharacter::SetDriving(ARANDVehicle* Vehicle)
 	GetCharacterMovement()->MaxWalkSpeed = WalkSpeed; // letting go of Shift in the car never reaches him
 	const bool bDriving = Vehicle != nullptr;
 	GetMesh()->SetVisibility(!bDriving, true);
+	Tracer->SetVisibility(false); // it hangs on the mesh, and would light up with it
 	SetActorEnableCollision(!bDriving);
 	GetCharacterMovement()->StopMovementImmediately();
 	if (bDriving)
@@ -263,10 +251,7 @@ void ARANDCharacter::HandleDeath()
 	}
 	GetCharacterMovement()->StopMovementImmediately();
 	GetCharacterMovement()->DisableMovement();
-	if (UAnimSequence* Fall = LoadObject<UAnimSequence>(nullptr, TEXT("/Game/Characters/Mannequins/Anims/Death/MM_Death_Back_01.MM_Death_Back_01")))
-	{
-		GetMesh()->PlayAnimation(Fall, false);
-	}
+	ARANDCharacter_NPC::Collapse(this, TEXT("/Game/Characters/Mannequins/Anims/Death/MM_Death_Back_01.MM_Death_Back_01"), FallTimer);
 	GetWorldTimerManager().SetTimer(ReviveTimer, this, &ARANDCharacter::Respawn, 3.0f, false);
 }
 
@@ -280,6 +265,15 @@ void ARANDCharacter::Respawn()
 void ARANDCharacter::StandUp()
 {
 	GetWorldTimerManager().ClearTimer(ReviveTimer);
+	GetWorldTimerManager().ClearTimer(FallTimer);
+	if (GetMesh()->IsSimulatingPhysics())
+	{
+		// A ragdoll comes loose from its owner: put the body back on him.
+		GetMesh()->SetSimulatePhysics(false);
+		GetMesh()->SetCollisionProfileName(TEXT("CharacterMesh"));
+		GetMesh()->AttachToComponent(GetCapsuleComponent(), FAttachmentTransformRules::SnapToTargetNotIncludingScale);
+		GetMesh()->SetRelativeLocationAndRotation(GetBaseTranslationOffset(), GetBaseRotationOffset());
+	}
 	GetCharacterMovement()->StopMovementImmediately();
 	GetCharacterMovement()->SetMovementMode(MOVE_Falling);
 	if (GetMesh()->GetAnimationMode() != EAnimationMode::AnimationBlueprint) GetMesh()->SetAnimationMode(EAnimationMode::AnimationBlueprint);

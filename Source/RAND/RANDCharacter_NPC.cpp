@@ -20,6 +20,36 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "RANDHUD.h"
+#include "Misc/CommandLine.h"
+#include "Misc/PackageName.h"
+#include "Misc/Parse.h"
+
+namespace
+{
+	/** Who plays what. Made by Scripts/make_people.py from Microsoft's Rocketbox characters. Look "b" is the same body with other skin or clothes. */
+	enum ERole { Street = 1, Office = 2, Rough = 4, Cop = 8 };
+	const struct { const TCHAR* Mesh; const TCHAR* Look; bool bWoman; bool bWhite; int32 Roles; } Extras[] = {
+		{ TEXT("Male_Adult_12"), TEXT(""), false, false, Street | Rough }, { TEXT("Male_Adult_12"), TEXT("b"), false, false, Street | Rough },
+		{ TEXT("Male_Adult_18"), TEXT(""), false, false, Street | Rough }, { TEXT("Male_Adult_18"), TEXT("b"), false, false, Street | Rough },
+		{ TEXT("Male_Adult_04"), TEXT(""), false, false, Street | Rough }, { TEXT("Male_Adult_04"), TEXT("b"), false, false, Street | Rough },
+		{ TEXT("Male_Adult_17"), TEXT(""), false, false, Street }, { TEXT("Male_Adult_17"), TEXT("b"), false, false, Street | Rough },
+		{ TEXT("Construction_Male_03"), TEXT(""), false, false, Street }, { TEXT("Construction_Male_03"), TEXT("b"), false, false, Street },
+		{ TEXT("Construction_Male_08"), TEXT(""), false, true, Street },
+		{ TEXT("Business_Male_05"), TEXT(""), false, false, Street | Office }, { TEXT("Business_Male_05"), TEXT("b"), false, false, Street | Office },
+		{ TEXT("Business_Female_01"), TEXT(""), true, false, Street | Office }, { TEXT("Business_Female_01"), TEXT("b"), true, false, Street | Office },
+		{ TEXT("Pilot_Female_02"), TEXT("b"), true, false, Cop },
+		{ TEXT("Female_Party_02"), TEXT(""), true, false, Street }, { TEXT("Female_Party_02"), TEXT("b"), true, false, Street },
+		{ TEXT("Female_Adult_11"), TEXT(""), true, false, Street }, { TEXT("Female_Adult_11"), TEXT("b"), true, false, Street },
+		{ TEXT("Female_Adult_09"), TEXT(""), true, true, Street | Office },
+		{ TEXT("Police_Male_01"), TEXT(""), false, true, Cop }, { TEXT("Police_Male_01"), TEXT("b"), false, false, Cop } };
+
+	/** People in the story keep their face from one meeting to the next. */
+	const struct { const TCHAR* Name; const TCHAR* Mesh; const TCHAR* Look; } Regulars[] = {
+		{ TEXT("Thandi Mokoena"), TEXT("Business_Female_01"), TEXT("b") }, { TEXT("Sipho Dlamini"), TEXT("Business_Male_05"), TEXT("b") },
+		{ TEXT("Advocate Naidoo"), TEXT("Business_Male_05"), TEXT("") }, { TEXT("Bra Mike"), TEXT("Male_Adult_12"), TEXT("") }, { TEXT("The agent"), TEXT("Male_Adult_17"), TEXT("") } };
+
+	bool IsAfrikaansName(const FString& Name) { return Name == TEXT("Pieter") || Name == TEXT("Johan") || Name == TEXT("Annelie") || Name.Contains(TEXT("van Wyk")); }
+}
 
 
 ARANDCharacter_NPC::ARANDCharacter_NPC()
@@ -37,15 +67,37 @@ ARANDCharacter_NPC::ARANDCharacter_NPC()
 	GetMesh()->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
 	GetMesh()->SetRelativeLocation(FVector(0.0f, 0.0f, -90.0f));
 	GetMesh()->SetRelativeRotation(FRotator(0.0f, -90.0f, 0.0f));
-	static ConstructorHelpers::FObjectFinder<USkeletalMesh> PlaceholderMesh(
-		TEXT("/Game/Characters/Mannequins/Meshes/SKM_Manny_Simple.SKM_Manny_Simple"));
-	static ConstructorHelpers::FObjectFinder<USkeletalMesh> SecondMesh(
-		TEXT("/Game/Characters/Mannequins/Meshes/SKM_Quinn_Simple.SKM_Quinn_Simple"));
+	struct FBodies
+	{
+		TArray<FRANDBody> Found;
+		FBodies()
+		{
+			ConstructorHelpers::FObjectFinder<USkeletalMesh> StandIn(TEXT("/Game/Characters/Mannequins/Meshes/SKM_Manny_Simple.SKM_Manny_Simple"));
+			for (const auto& Extra : Extras)
+			{
+				FRANDBody& Body = Found.AddDefaulted_GetRef();
+				const FString Path = FString::Printf(TEXT("/Game/RAND/People/Meshes/SK_%s"), Extra.Mesh);
+				if (!ARANDCharacter_NPC::HasBody(Path))
+				{
+					Body.Mesh = StandIn.Object;
+					continue;
+				}
+				Body.Mesh = ConstructorHelpers::FObjectFinder<USkeletalMesh>(*(Path + TEXT(".SK_") + Extra.Mesh)).Object;
+				if (!Body.Mesh || !*Extra.Look) continue;
+				for (const FSkeletalMaterial& Slot : Body.Mesh->GetMaterials())
+				{
+					const FString Name = FString::Printf(TEXT("MI_%s_%s_%s"), Extra.Mesh, *Slot.MaterialSlotName.ToString(), Extra.Look);
+					const FString Where = TEXT("/Game/RAND/People/Materials/") + Name;
+					Body.Look.Add(FPackageName::DoesPackageExist(Where) ? ConstructorHelpers::FObjectFinder<UMaterialInterface>(*(Where + TEXT(".") + Name)).Object.Get() : nullptr);
+				}
+			}
+		}
+	};
+	static const FBodies Loaded;
 	static ConstructorHelpers::FClassFinder<UAnimInstance> Locomotion(
 		TEXT("/Game/Characters/Mannequins/Anims/Unarmed/ABP_Unarmed"));
-	MannyMesh = PlaceholderMesh.Object;
-	QuinnMesh = SecondMesh.Object;
-	if (MannyMesh) GetMesh()->SetSkeletalMeshAsset(MannyMesh);
+	Bodies = Loaded.Found;
+	GetMesh()->SetSkeletalMeshAsset(Bodies[0].Mesh);
 	if (Locomotion.Succeeded()) GetMesh()->SetAnimInstanceClass(Locomotion.Class);
 	GetMesh()->bEnableUpdateRateOptimizations = true;
 
@@ -70,11 +122,11 @@ void ARANDCharacter_NPC::BeginPlay()
 	ApplyLook();
 }
 
-void ARANDCharacter_NPC::SetIdentity(const FString& InName, ENPCType InType, bool bFeminine)
+void ARANDCharacter_NPC::SetIdentity(const FString& InName, ENPCType InType, bool bInFeminine)
 {
 	NPCName = InName;
 	NPCType = InType;
-	if (USkeletalMesh* Body = bFeminine ? QuinnMesh : MannyMesh) GetMesh()->SetSkeletalMeshAsset(Body);
+	bFeminine = bInFeminine;
 	ApplyLook();
 }
 
@@ -93,33 +145,52 @@ void ARANDCharacter_NPC::Swing()
 
 void ARANDCharacter_NPC::ApplyLook()
 {
-	// Material 0 is head and legs, material 1 the torso.
-	static const FLinearColor Skins[] = {
-		{ 0.10f, 0.055f, 0.035f }, { 0.16f, 0.09f, 0.055f }, { 0.24f, 0.14f, 0.09f }, { 0.36f, 0.25f, 0.19f } };
-	static const FLinearColor Shirts[] = {
-		{ 0.45f, 0.08f, 0.06f }, { 0.55f, 0.36f, 0.05f }, { 0.07f, 0.22f, 0.12f }, { 0.35f, 0.35f, 0.33f },
-		{ 0.08f, 0.16f, 0.32f }, { 0.30f, 0.10f, 0.26f }, { 0.50f, 0.22f, 0.08f } };
-	FLinearColor Skin = Skins[FMath::RandRange(0, UE_ARRAY_COUNT(Skins) - 1)];
-	FLinearColor Shirt = Shirts[FMath::RandRange(0, UE_ARRAY_COUNT(Shirts) - 1)];
-	switch (NPCType)
+	const int32 Part = NPCType == ENPCType::Police ? Cop : NPCType == ENPCType::Criminal ? Rough : NPCType == ENPCType::Civilian ? Street : Office;
+	TArray<int32> Fits;
+	for (int32 i = 0; i < Bodies.Num(); ++i)
 	{
-	case ENPCType::Police:   Shirt = FLinearColor(0.01f, 0.05f, 0.30f); break;
-	case ENPCType::Criminal: Shirt = FLinearColor(0.015f, 0.015f, 0.015f); break;
-	case ENPCType::Official: Shirt = FLinearColor(0.62f, 0.60f, 0.55f); break;
-	default: break;
+		if (!(Extras[i].Roles & Part)) continue;
+		const bool bAfrikaans = IsAfrikaansName(NPCName);
+		if (Extras[i].bWoman != (bFeminine && !(bAfrikaans && Part == Cop))) continue; // no white policewoman among them
+		if (Extras[i].bWhite != bAfrikaans) continue;
+		Fits.Add(i);
 	}
-	for (int32 i = 0; i < GetMesh()->GetNumMaterials(); ++i)
+	if (Fits.Num() == 0) return;
+	int32 Pick = Fits[FMath::RandHelper(Fits.Num())];
+	for (const auto& Regular : Regulars)
 	{
-		GetMesh()->SetMaterial(i, nullptr); // drop the previous body's instance
-		if (UMaterialInstanceDynamic* Look = GetMesh()->CreateAndSetMaterialInstanceDynamic(i))
-		{
-			Look->SetVectorParameterValue(TEXT("Paint Tint"), i == 0 ? Skin : Shirt);
-			Look->SetVectorParameterValue(TEXT("LogoTint"), i == 0 ? Skin : Shirt);
-			Look->SetScalarParameterValue(TEXT("MetalPaintMetallic"), 0.0f);
-			Look->SetScalarParameterValue(TEXT("MetalPaintRoughness"), 0.8f);
-			Look->SetScalarParameterValue(TEXT("EmissivePower"), 0.0f);
-		}
+		if (NPCName != Regular.Name) continue;
+		for (int32 i = 0; i < Bodies.Num(); ++i) if (!FCString::Strcmp(Extras[i].Mesh, Regular.Mesh) && !FCString::Strcmp(Extras[i].Look, Regular.Look)) Pick = i;
 	}
+	SetBody(Pick);
+}
+
+bool ARANDCharacter_NPC::HasBody(const FString& Package)
+{
+	return !FParse::Param(FCommandLine::Get(), TEXT("RemakingPeople")) && FPackageName::DoesPackageExist(Package);
+}
+
+void ARANDCharacter_NPC::GoLimp(USkeletalMeshComponent* Mesh)
+{
+	Mesh->SetCollisionProfileName(TEXT("Ragdoll"));
+	Mesh->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
+	Mesh->SetSimulatePhysics(true);
+}
+
+void ARANDCharacter_NPC::Collapse(ACharacter* Who, const TCHAR* Animation, FTimerHandle& Timer)
+{
+	UAnimSequence* Fall = LoadObject<UAnimSequence>(nullptr, Animation);
+	if (!Fall) return GoLimp(Who->GetMesh());
+	Who->GetMesh()->PlayAnimation(Fall, false);
+	Who->GetWorldTimerManager().SetTimer(Timer, FTimerDelegate::CreateWeakLambda(Who, [Who] { GoLimp(Who->GetMesh()); }), 0.8f * Fall->GetPlayLength(), false);
+}
+
+void ARANDCharacter_NPC::SetBody(int32 Index)
+{
+	GetMesh()->EmptyOverrideMaterials();
+	if (!Bodies.IsValidIndex(Index)) return;
+	GetMesh()->SetSkeletalMeshAsset(Bodies[Index].Mesh);
+	for (int32 i = 0; i < Bodies[Index].Look.Num(); ++i) if (Bodies[Index].Look[i]) GetMesh()->SetMaterial(i, Bodies[Index].Look[i]);
 }
 
 bool ARANDCharacter_NPC::Strike(const FVector& CarVelocity, float Damage, AController* Driver, AActor* CarActor)
@@ -168,14 +239,10 @@ void ARANDCharacter_NPC::HandleDeath()
 	GetCapsuleComponent()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	if (!StrikeVelocity.IsZero())
 	{
-		GetMesh()->SetCollisionProfileName(TEXT("Ragdoll"));
-		GetMesh()->SetSimulatePhysics(true);
+		GoLimp(GetMesh());
 		GetMesh()->SetAllPhysicsLinearVelocity(StrikeVelocity);
 	}
-	else if (UAnimSequence* Fall = LoadObject<UAnimSequence>(nullptr, TEXT("/Game/Characters/Mannequins/Anims/Death/MM_Death_Front_01.MM_Death_Front_01")))
-	{
-		GetMesh()->PlayAnimation(Fall, false);
-	}
+	else Collapse(this, TEXT("/Game/Characters/Mannequins/Anims/Death/MM_Death_Front_01.MM_Death_Front_01"), FallTimer);
 	SetLifeSpan(12.0f);
 }
 
