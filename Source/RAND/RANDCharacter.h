@@ -72,6 +72,14 @@ public:
 
 	/** Where a round went: the flash and bang for the first of a shot, a streak of light, and the hole it left. */
 	void ShowShot(const FVector& End, const FHitResult* Hit, bool bFirst);
+	/** A bullet hole, whoever made it. */
+	void LeaveHole(const FHitResult& Hit);
+	/** Somebody fired at him from there. */
+	void ShotAt(const FVector& From, bool bByPolice, bool bHit);
+	/** People who are not the police have shot at him in the last few seconds: shooting back is only sensible. */
+	bool IsUnderRivalFire() const;
+	/** What the police make of him hurting somebody. Before is their heat before he did it; bEnemy, that everyone hurt was after him. */
+	void AnswerForViolence(float Heat, float Before, bool bEnemy);
 	/** The gun jumps. */
 	void Recoil(float Degrees);
 
@@ -200,7 +208,7 @@ private:
 	FTimerHandle TracerTimer;
 
 	bool bAimHeld = false, bSprinting = false;
-	double LastShot = -100.0;
+	double LastShot = -100.0, LastRivalFire = -100.0;
 	void UpdateStance(float DeltaSeconds);
 	void HideShot();
 

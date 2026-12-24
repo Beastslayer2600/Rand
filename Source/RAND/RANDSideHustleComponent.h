@@ -28,6 +28,8 @@ public:
 
 	/** Texts him a job now: a given one, or any of them. False while the phone is waiting for another answer. */
 	bool OfferJob(int32 Which = INDEX_NONE);
+	/** Bra Mike does not text strangers: he comes in with mission 3. */
+	static bool KnowsMike(const UObject* Context);
 	/** What a save has to remember: the job he is on (-1 for none) and whether he has the goods. */
 	int32 GetRunning() const { return Running; }
 	bool IsCarrying() const { return bCarrying; }

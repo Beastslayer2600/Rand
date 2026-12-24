@@ -102,6 +102,6 @@ private:
 	int32 ShotsFired = 0;
 
 	/** Everyone in earshot reacts; at most two of them actually phone it in. */
-	void NotifyNearbyWitnesses(const FVector& ShotOrigin);
+	void NotifyNearbyWitnesses(const FVector& ShotOrigin, bool bReport);
 	bool MayShoot() const;
 };

@@ -257,7 +257,9 @@ void URANDCombatComponent::Fire()
 
 	const float Spread = FMath::DegreesToRadians(GetSpread());
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(RANDFire), true, Shooter);
-	bool bStruckSomeone = false;
+	bool bStruckSomeone = false, bBystander = false;
+	UWantedComponent* Wanted = Shooter->GetWantedComponent();
+	const float Before = Wanted ? Wanted->GetRawHeat(EAgency::SAPS) : 0.0f;
 	const bool bRange = ARANDShootingRange::Covers(this, Shooter->GetActorLocation());
 	for (int32 i = 0; i < Info.Pellets; ++i)
 	{
@@ -282,6 +284,7 @@ void URANDCombatComponent::Fire()
 		if (ARANDCharacter_NPC* NPC = Cast<ARANDCharacter_NPC>(Struck))
 		{
 			bStruckSomeone = true;
+			bBystander |= !NPC->IsHostile() && !NPC->GetHealthComponent()->IsDead(); // before it hurts: that may change his mind
 			LastHit = Now;
 			if (Hit.ImpactPoint.Z > NPC->GetActorLocation().Z + 58.0f) Damage *= 4.0f; // the head
 			if (ARANDNPCAIController* AI = Cast<ARANDNPCAIController>(NPC->GetController())) AI->NotifyCrimeWitnessed();
@@ -293,11 +296,14 @@ void URANDCombatComponent::Fire()
 	Shooter->Recoil(Info.Kick);
 
 	if (bRange && !bStruckSomeone) return; // that is what it is for
-	if (UWantedComponent* Wanted = Shooter->GetWantedComponent()) Wanted->AddHeat(EAgency::SAPS, Info.Heat);
+	// Nobody phones it in while both sides are at it, unless it is somebody else he hits; nor is a wounded officer counted twice.
+	const bool bOfficer = Wanted && Wanted->GetRawHeat(EAgency::SAPS) > Before;
+	const bool bReport = !bOfficer && (bBystander || !Shooter->IsUnderRivalFire());
+	if (Wanted) Shooter->AnswerForViolence(Info.Heat, Before, !bBystander);
 	if (Now - LastPing > 0.6)
 	{
 		LastPing = Now;
-		NotifyNearbyWitnesses(Chest);
+		NotifyNearbyWitnesses(Chest, bReport);
 	}
 }
 
@@ -309,13 +315,13 @@ void URANDCombatComponent::Reload()
 	URANDAudio::Play(this, ERANDSound::GunReload, 0.7f);
 }
 
-void URANDCombatComponent::NotifyNearbyWitnesses(const FVector& ShotOrigin)
+void URANDCombatComponent::NotifyNearbyWitnesses(const FVector& ShotOrigin, bool bReport)
 {
 	UWorld* World = GetWorld();
 	if (!World) return;
 	TArray<AActor*> NPCs;
 	UGameplayStatics::GetAllActorsOfClass(World, ARANDCharacter_NPC::StaticClass(), NPCs);
-	int32 Reports = 0;
+	int32 Reports = bReport ? 0 : 2;
 	for (AActor* Actor : NPCs)
 	{
 		if (!Actor || FVector::Dist(Actor->GetActorLocation(), ShotOrigin) > WitnessPingRadius) continue;
@@ -325,7 +331,7 @@ void URANDCombatComponent::NotifyNearbyWitnesses(const FVector& ShotOrigin)
 			{
 				AI->NotifyCrimeWitnessed();
 			}
-			if (Reports < 2 && NPC->WitnessCrime(4.0f)) ++Reports;
+			if (Reports < 2 && !NPC->IsHostile() && NPC->WitnessCrime(4.0f)) ++Reports;
 		}
 	}
 }

@@ -8,7 +8,7 @@
 #include <atomic>
 #include "RANDAudio.generated.h"
 
-enum class ERANDSound : uint8 { Crash, Gun, Punch, Step, Door, Phone, Cash, Good, Bad, Horn, Thunder, GunSmall, GunShotgun, GunRifle, GunClick, GunReload, Steel };
+enum class ERANDSound : uint8 { Crash, Gun, Punch, Step, Door, Phone, Cash, Good, Bad, Horn, Thunder, GunSmall, GunShotgun, GunRifle, GunClick, GunReload, Steel, Whizz };
 
 /** What the city sounds like this instant. Written by the game, read by the audio thread. */
 struct FRANDSoundState

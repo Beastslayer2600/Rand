@@ -569,10 +569,13 @@ void ARANDVehicle::StrikePedestrians()
 			Victim->Dodge(Side * FMath::Clamp(Speed * 16.0f, 220.0f, 520.0f));
 			continue;
 		}
+		UWantedComponent* Heat = DriverCharacter ? DriverCharacter->GetWantedComponent() : nullptr;
+		const float Before = Heat ? Heat->GetRawHeat(EAgency::SAPS) : 0.0f;
+		const bool bEnemy = Victim->IsHostile();
 		// About 40 km/h upward is usually fatal.
 		if (!Victim->Strike(LastVelocity, (Speed - 5.0f) * 3.0f, GetController(), this)) continue;
 		if (!DriverCharacter) continue;
-		if (UWantedComponent* Heat = DriverCharacter->GetWantedComponent()) Heat->AddHeat(EAgency::SAPS, 20.0f);
+		if (Heat) DriverCharacter->AnswerForViolence(20.0f, Before, bEnemy);
 		ARANDCharacter_NPC::AlertNearby(this, Victim->GetActorLocation(), 1800.0f);
 	}
 }

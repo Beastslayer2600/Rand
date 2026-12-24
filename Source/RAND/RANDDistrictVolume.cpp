@@ -20,6 +20,8 @@ ARANDDistrictVolume::ARANDDistrictVolume()
 void ARANDDistrictVolume::BeginPlay()
 {
 	Super::BeginPlay();
+	// Air, not masonry: traces that look for walls must not find one all round everybody in the district.
+	GetBrushComponent()->SetCollisionObjectType(ECC_WorldDynamic);
 
 	UWorld* World = GetWorld();
 	if (!World)

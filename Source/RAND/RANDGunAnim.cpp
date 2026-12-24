@@ -3,6 +3,8 @@
 #include "RANDGunAnim.h"
 #include "RANDCharacter.h"
 #include "RANDCombatComponent.h"
+#include "RANDGunman.h"
+#include "RANDCharacter_NPC.h"
 #include "RANDGuns.h"
 #include "Animation/AimOffsetBlendSpace.h"
 #include "Animation/AnimNodeBase.h"
@@ -58,29 +60,32 @@ UObject* URANDGunAnim::Get(bool bLong, int32 Index) const
 void URANDGunAnim::NativeUpdateAnimation(float Dt)
 {
 	Super::NativeUpdateAnimation(Dt);
-	const ARANDCharacter* Andre = Cast<ARANDCharacter>(TryGetPawnOwner());
+	const ACharacter* Body = Cast<ACharacter>(TryGetPawnOwner());
+	const ARANDCharacter* Andre = Cast<ARANDCharacter>(Body);
 	const URANDCombatComponent* Combat = Andre ? Andre->GetCombatComponent() : nullptr;
-	if (!Combat || Kept.IsEmpty()) return;
+	const ARANDCharacter_NPC* Other = Cast<ARANDCharacter_NPC>(Body);
+	const URANDGunmanComponent* Gunman = Other ? Other->GetGunman() : nullptr;
+	if ((!Combat && !Gunman) || Kept.IsEmpty()) return;
 
-	const bool bGun = Combat->IsArmed() && !Andre->GetVehicle();
-	const bool bReady = bGun && Andre->IsAiming();
+	const bool bGun = Combat ? Combat->IsArmed() && !Andre->GetVehicle() : Gunman->IsOut();
+	const bool bReady = bGun && (Combat ? Andre->IsAiming() : Gunman->IsAiming());
 	State.Weight = FMath::FInterpConstantTo(State.Weight, bGun ? 1.0f : 0.0f, Dt, 5.0f);
 	if (State.Weight <= 0.0f) return;
 	if (bGun)
 	{
-		const FRANDGunInfo& Info = RANDGuns::Info(Combat->GetGun());
+		const FRANDGunInfo& Info = RANDGuns::Info(Combat ? Combat->GetGun() : Gunman->GetGun());
 		const bool bLong = Info.bLong;
 		State.Hold = bLong ? FVector(0.0f, Info.Hold, Info.HoldUp) : FVector::ZeroVector;
-		if (const USkeletalMeshSocket* Socket = Andre->GetMesh()->GetSocketByName(TEXT("HandGrip_R"))) State.Grip = Socket->GetSocketLocalTransform();
+		if (const USkeletalMeshSocket* Socket = Body->GetMesh()->GetSocketByName(TEXT("HandGrip_R"))) State.Grip = Socket->GetSocketLocalTransform();
 		State.Idle = Cast<UAnimSequence>(Get(bLong, 0));
 		State.Reload = Cast<UAnimSequence>(Get(bLong, 1));
 		State.Fire = Cast<UAnimSequence>(Get(bLong, 2));
 		State.Aim = Cast<UAimOffsetBlendSpace>(Get(bLong, 3));
 
 		// Legs: the walk nearest the way he is going, faded in over the last one.
-		const FVector Going = Andre->GetActorRotation().UnrotateVector(Andre->GetVelocity() * FVector(1.0f, 1.0f, 0.0f));
+		const FVector Going = Body->GetActorRotation().UnrotateVector(Body->GetVelocity() * FVector(1.0f, 1.0f, 0.0f));
 		const float Speed = Going.Size();
-		const bool bLegs = bReady && Speed > 20.0f && !Andre->GetCharacterMovement()->IsFalling();
+		const bool bLegs = bReady && Speed > 20.0f && !Body->GetCharacterMovement()->IsFalling();
 		State.LegsWeight = FMath::FInterpConstantTo(State.LegsWeight, bLegs ? 1.0f : 0.0f, Dt, 6.0f);
 		if (bLegs)
 		{
@@ -108,10 +113,10 @@ void URANDGunAnim::NativeUpdateAnimation(float Dt)
 	// At rest the muzzle points at the pavement; aiming it follows the camera.
 	// The aim poses hold every gun a little high; this brings the barrel level.
 	const float High = State.Hold.IsZero() ? 9.0f : 12.5f;
-	const float Pitch = bReady ? FRotator::NormalizeAxis(Andre->GetControlRotation().Pitch) - High : -38.0f;
+	const float Pitch = bReady ? (Combat ? static_cast<float>(FRotator::NormalizeAxis(Andre->GetControlRotation().Pitch)) : Gunman->GetAimPitch()) - High : -38.0f;
 	State.Ready = FMath::FInterpConstantTo(State.Ready, bReady ? 1.0f : 0.0f, Dt, 5.0f);
 	State.Pitch = FMath::FInterpTo(State.Pitch, Pitch, Dt, bReady ? 22.0f : 8.0f);
-	const float Into = Combat->GetReloadProgress();
+	const float Into = Combat ? Combat->GetReloadProgress() : Gunman->GetReloadProgress();
 	State.ReloadWeight = FMath::FInterpConstantTo(State.ReloadWeight, Into >= 0.0f && Into < 0.9f ? 1.0f : 0.0f, Dt, 6.0f);
 	if (Into >= 0.0f && State.Reload) State.ReloadTime = Into * State.Reload->GetPlayLength();
 	if (State.FireTime >= 0.0f) State.FireTime += Dt;

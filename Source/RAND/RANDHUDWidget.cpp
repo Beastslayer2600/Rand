@@ -56,6 +56,26 @@ namespace
 		Texture->UpdateResource();
 		return Texture;
 	}
+
+	/** An arc at the top of a circle, thick in the middle and gone at its ends. */
+	UTexture2D* MakeArc()
+	{
+		constexpr int32 Side = 256;
+		UTexture2D* Texture = UTexture2D::CreateTransient(Side, Side, PF_B8G8R8A8);
+		if (!Texture) return nullptr;
+		FColor* Pixels = static_cast<FColor*>(Texture->GetPlatformData()->Mips[0].BulkData.Lock(LOCK_READ_WRITE));
+		for (int32 i = 0; i < Side * Side; ++i)
+		{
+			const FVector2D P(((i % Side) + 0.5) / Side * 2.0 - 1.0, ((i / Side) + 0.5) / Side * 2.0 - 1.0);
+			const double Off = FMath::Abs(FMath::RadiansToDegrees(FMath::Atan2(P.X, -P.Y))) / 30.0;
+			const double Thick = 0.085 * (1.0 - Off * Off);
+			const double In = Off < 1.0 ? FMath::Clamp((Thick - FMath::Abs(P.Size() - 0.86)) * 40.0, 0.0, 1.0) * (1.0 - Off * Off * 0.6) : 0.0;
+			Pixels[i] = FColor(235, 38, 22, static_cast<uint8>(In * 255.0));
+		}
+		Texture->GetPlatformData()->Mips[0].BulkData.Unlock();
+		Texture->UpdateResource();
+		return Texture;
+	}
 }
 
 URANDHUDWidget::URANDHUDWidget(const FObjectInitializer& ObjectInitializer) : Super(ObjectInitializer) {}
@@ -283,6 +303,19 @@ TSharedRef<SWidget> URANDHUDWidget::RebuildWidget()
 		CrosshairSlot->SetSize(FVector2D(5.0f, 5.0f));
 		Crosshair->SetVisibility(ESlateVisibility::Collapsed);
 
+		UTexture2D* Arc = MakeArc();
+		for (int32 i = 0; i < UE_ARRAY_COUNT(Hurts); ++i)
+		{
+			UImage* Image = WidgetTree->ConstructWidget<UImage>(UImage::StaticClass());
+			Image->SetBrushFromTexture(Arc);
+			Image->SetVisibility(ESlateVisibility::Collapsed);
+			UCanvasPanelSlot* ArcSlot = Root->AddChildToCanvas(Image);
+			ArcSlot->SetAnchors(FAnchors(0.5f, 0.5f));
+			ArcSlot->SetAlignment(FVector2D(0.5f, 0.5f));
+			ArcSlot->SetSize(FVector2D(430.0f, 430.0f));
+			HurtArcs.Add(Image);
+		}
+
 		// Four ticks round the dot that open up as the shot gets wilder.
 		for (int32 i = 0; i < 4; ++i)
 		{
@@ -394,6 +427,7 @@ void URANDHUDWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 	}
 	UpdateObjectiveMarker();
 	UpdateGear();
+	UpdateHurts();
 	UpdateSpeech();
 	UpdateBanner(InDeltaTime);
 	FlashNow = FMath::FInterpConstantTo(FlashNow, 0.0f, InDeltaTime, 1.4f);
@@ -482,6 +516,35 @@ void URANDHUDWidget::UpdateSpeech()
 		const bool bSeen = UWidgetLayoutLibrary::ProjectWorldLocationToWidgetPosition(GetOwningPlayer(), Who->GetActorLocation() + FVector(0.0f, 0.0f, 120.0f), Screen, false);
 		if (bSeen) Cast<UCanvasPanelSlot>(Text->Slot)->SetPosition(Screen);
 		Text->SetVisibility(bSeen ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+	}
+}
+
+void URANDHUDWidget::HitFrom(const FVector& Where)
+{
+	// The same man again, or the arc that has been up longest.
+	FHurt* Use = &Hurts[0];
+	for (FHurt& One : Hurts)
+	{
+		if (FVector::Dist(One.From, Where) < 250.0) { Use = &One; break; }
+		if (One.At < Use->At) Use = &One;
+	}
+	Use->From = Where;
+	Use->At = GetWorld()->GetTimeSeconds();
+}
+
+void URANDHUDWidget::UpdateHurts()
+{
+	const APlayerController* PC = GetOwningPlayer();
+	const ARANDCharacter* Player = ARANDCharacter::Get(this);
+	for (int32 i = 0; i < HurtArcs.Num(); ++i)
+	{
+		const float Age = static_cast<float>(GetWorld()->GetTimeSeconds() - Hurts[i].At);
+		const bool bShow = PC && PC->PlayerCameraManager && Player && Age < 1.6f && !Player->GetHealthComponent()->IsDead();
+		HurtArcs[i]->SetVisibility(bShow ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+		if (!bShow) continue;
+		const FVector Way = FRotator(0.0f, PC->PlayerCameraManager->GetCameraRotation().Yaw, 0.0f).UnrotateVector(Hurts[i].From - Player->GetActorLocation());
+		HurtArcs[i]->SetRenderTransformAngle(static_cast<float>(FMath::RadiansToDegrees(FMath::Atan2(Way.Y, Way.X))));
+		HurtArcs[i]->SetRenderOpacity(FMath::Clamp((1.6f - Age) * 1.4f, 0.0f, 1.0f));
 	}
 }
 

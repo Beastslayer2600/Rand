@@ -68,6 +68,7 @@ void ARANDHUD::Hint(const UObject* WorldContext, FName Id, const FString& Text)
 void ARANDHUD::SetQuiet(bool bQuiet) { if (HUDWidget) HUDWidget->SetQuiet(bQuiet); }
 
 void ARANDHUD::Flash(float Strength) { if (HUDWidget) HUDWidget->Flash(Strength); }
+void ARANDHUD::HitFrom(const FVector& Where) { if (HUDWidget) HUDWidget->HitFrom(Where); }
 
 bool ARANDHUD::BlocksActions() const
 {

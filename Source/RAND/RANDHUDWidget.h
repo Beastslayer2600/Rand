@@ -46,6 +46,8 @@ public:
 	void SetQuiet(bool bInQuiet) { bQuiet = bInQuiet; }
 	void Flash(float Strength) { FlashNow = FMath::Clamp(FMath::Max(FlashNow, Strength), 0.0f, 1.0f); }
 
+	void HitFrom(const FVector& Where);
+
 protected:
 	virtual TSharedRef<SWidget> RebuildWidget() override;
 	virtual void NativeDestruct() override;
@@ -108,6 +110,12 @@ private:
 	struct FSpeech { TWeakObjectPtr<AActor> Speaker; TWeakObjectPtr<UTextBlock> Text; double Until = 0.0; };
 	TArray<FSpeech> Speeches;
 	void UpdateSpeech();
+	/** Red arcs round the crosshair, one for each side he is being hit from. */
+	struct FHurt { FVector From = FVector::ZeroVector; double At = -100.0; };
+	FHurt Hurts[3];
+	UPROPERTY() TArray<TObjectPtr<UImage>> HurtArcs;
+	void UpdateHurts();
+
 	FString GearShown;
 	/** Crosshair and ammo on foot, speed in a car. */
 	void UpdateGear();

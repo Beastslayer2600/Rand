@@ -29,6 +29,12 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Response")
 	float SpawnRadius = 1800.0f;
 
+	/** A save has been loaded: whoever was after him belongs to the life he just left. */
+	void Reset();
+
+	/** The other rank sends this many people, with guns to match how much they mind. */
+	void SendEnforcers(EHeatLevel Level);
+
 protected:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
@@ -58,5 +64,5 @@ private:
 	void BindToPlayer();
 	void EnsureUnitCount(int32 Desired);
 	void DespawnAll();
-	ARANDCharacter_NPC* SpawnUnit(const FVector& Around);
+	ARANDCharacter_NPC* SpawnUnit(const FVector& Around, float Nearest);
 };

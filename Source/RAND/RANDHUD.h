@@ -56,6 +56,9 @@ public:
 	/** Red at the edges for a moment. 0 to 1. */
 	void Flash(float Strength);
 
+	/** A round has hit him: show which side it came from. */
+	void HitFrom(const FVector& Where);
+
 	/** The phone, a conversation or a menu has his hands: no shooting, no jumping. */
 	bool BlocksActions() const;
 

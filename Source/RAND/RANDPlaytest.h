@@ -25,6 +25,10 @@
  *   -RANDPlaytest=people   lines up everyone who can turn up and photographs them (with -RANDShots)
  *   -RANDPlaytest=guns     buys, fires, reloads, changes and saves every gun, buys the house, and shoots a drill on its range
  *   -RANDPlaytest=gunlook  photographs him holding each gun (with -RANDShots)
+ *   -RANDPlaytest=shootout people who shoot back: how fast, how well, and when they stop;
+ *                          shootout2 is the police, men on the street, and shooting at his car
+ *   -RANDPlaytest=turf     walks into the yard behind the rank, is warned, stays, takes the bag
+ *   -RANDPlaytest=shootlook photographs the gunmen and the yard (with -RANDShots)
  *   -RANDPlaytest=house    photographs the estate, room by room (with -RANDShots, and -RANDHour=20 for after dark)
  *   -RANDPlaytest=look     screenshots of the street and buildings (with -RANDShots), for -RANDHour=19 and the like
  *   -RANDPlaytest=flow     plays the story like a person: walks and drives with the keys, reads at reading speed,
@@ -73,6 +77,9 @@ private:
 	void GunLab();
 	void GunLook();
 	void HouseLook();
+	void Shootout();
+	void TurfLab();
+	void ShootLook();
 	void PeopleLab();
 	void SoakLab();
 	double SoakMark = 0.0;

@@ -103,21 +103,24 @@ void URANDWantedResponseComponent::EnsureUnitCount(int32 Desired)
 
 	while (ActiveUnits.Num() < Desired)
 	{
-		if (ARANDCharacter_NPC* Unit = SpawnUnit(Player->GetActorLocation()))
+		if (ARANDCharacter_NPC* Unit = SpawnUnit(Player->GetActorLocation(), Desired > UnitsAtWanted ? 2000.0f : 1200.0f))
 		{
+			// Long guns only once they have given up on taking him alive.
+			if (Desired >= UnitsAtBurned) Unit->Carries = ActiveUnits.Num() % 3 == 0 ? ERANDGun::Rifle : ActiveUnits.Num() % 3 == 1 ? ERANDGun::Shotgun : ERANDGun::Pistol;
 			ActiveUnits.Add(Unit);
 		}
 		else break;
 	}
 }
 
-ARANDCharacter_NPC* URANDWantedResponseComponent::SpawnUnit(const FVector& Around)
+ARANDCharacter_NPC* URANDWantedResponseComponent::SpawnUnit(const FVector& Around, float Nearest)
 {
 	UWorld* World = GetWorld();
 	if (!World) return nullptr;
 
 	// Reachable, not on top of him, round a corner or behind his back, and not all from the same side.
 	FVector SpawnLoc = Around + FVector(SpawnRadius, 0.0f, 0.0f);
+	FCollisionQueryParams NotHim(SCENE_QUERY_STAT(SpawnSeen), false, ARANDCharacter::Get(this));
 	const APlayerCameraManager* Eye = UGameplayStatics::GetPlayerCameraManager(this, 0);
 	float Best = -1.0f;
 	if (UNavigationSystemV1* Nav = UNavigationSystemV1::GetCurrent(World))
@@ -127,9 +130,9 @@ ARANDCharacter_NPC* URANDWantedResponseComponent::SpawnUnit(const FVector& Aroun
 			FNavLocation Result;
 			if (!Nav->GetRandomReachablePointInRadius(Around, SpawnRadius * 2.0f, Result)) break;
 			const FVector Spot = Result.Location + FVector(0.0f, 0.0f, 100.0f);
-			if (FVector::Dist2D(Spot, Around) < 1200.0f) continue;
+			if (FVector::Dist2D(Spot, Around) < Nearest) continue;
 			const bool bSeen = Eye && ((Spot - Eye->GetCameraLocation()).GetSafeNormal() | Eye->GetCameraRotation().Vector()) > 0.5f
-				&& !World->LineTraceTestByObjectType(Eye->GetCameraLocation(), Spot, FCollisionObjectQueryParams(ECC_WorldStatic));
+				&& !World->LineTraceTestByObjectType(Eye->GetCameraLocation(), Spot, FCollisionObjectQueryParams(ECC_WorldStatic), NotHim);
 			float Score = bSeen ? 0.0f : 10.0f;
 			float Apart = 2.0f;
 			for (const ARANDCharacter_NPC* Other : ActiveUnits)
@@ -207,17 +210,44 @@ void URANDWantedResponseComponent::HandleHourPassed(int32, int32)
 
 	if (Player->GetWantedComponent()->GetHeatLevel(EAgency::Rivals) >= EHeatLevel::Wanted && !Player->GetVehicle() && FMath::FRand() < 0.4f)
 	{
-		for (int32 i = 0; i < 2; ++i)
+		SendEnforcers(Player->GetWantedComponent()->GetHeatLevel(EAgency::Rivals));
+	}
+}
+
+void URANDWantedResponseComponent::SendEnforcers(EHeatLevel Level)
+{
+	const ARANDCharacter* Player = ARANDCharacter::Get(this);
+	if (!Player) return;
+	static const ERANDGun Two[] = { ERANDGun::Pistol, ERANDGun::Pistol };
+	static const ERANDGun Three[] = { ERANDGun::SMG, ERANDGun::Pistol, ERANDGun::Pistol };
+	static const ERANDGun Four[] = { ERANDGun::Rifle, ERANDGun::SMG, ERANDGun::Shotgun, ERANDGun::Pistol };
+	const TConstArrayView<ERANDGun> Guns = Level >= EHeatLevel::Burned ? TConstArrayView<ERANDGun>(Four) : Level == EHeatLevel::Manhunt ? TConstArrayView<ERANDGun>(Three) : TConstArrayView<ERANDGun>(Two);
+	for (const ERANDGun Gun : Guns)
+	{
+		if (ARANDCharacter_NPC* Man = SpawnUnit(Player->GetActorLocation(), 2000.0f))
 		{
-			if (ARANDCharacter_NPC* Man = SpawnUnit(Player->GetActorLocation()))
-			{
-				Man->SetIdentity(TEXT("Rank enforcer"), ENPCType::Criminal, false);
-				Man->bHunter = true;
-				Man->SetLifeSpan(75.0f);
-			}
+			Man->SetIdentity(TEXT("Rank enforcer"), ENPCType::Criminal, false);
+			Man->bHunter = true;
+			Man->HuntUntil = GetWorld()->GetTimeSeconds() + 75.0;
+			Man->Carries = Gun;
 		}
-		Phone->ReceiveMessage(TEXT("Bra Mike"), FText::FromString(TEXT("Two boys from the other rank just asked where you are. I said I don't know you.")));
-		ARANDHUD::Notify(this, TEXT("Two men from the other rank are looking for you."), RANDUI::Bad);
+	}
+	const TCHAR* const Count = Guns.Num() == 2 ? TEXT("Two") : Guns.Num() == 3 ? TEXT("Three") : TEXT("Four");
+	if (URANDPhoneWidget* Phone = URANDPhoneWidget::GetPhone(this))
+	{
+		Phone->ReceiveMessage(TEXT("Bra Mike"), FText::FromString(FString::Printf(TEXT("%s boys from the other rank just asked where you are. They have guns under those jackets. I said I don't know you."), Count)));
+	}
+	ARANDHUD::Notify(this, FString::Printf(TEXT("%s armed men from the other rank are looking for you."), Count), RANDUI::Bad);
+}
+
+void URANDWantedResponseComponent::Reset()
+{
+	DespawnAll();
+	HeldSeconds = 0.0f;
+	for (TActorIterator<ARANDCharacter_NPC> It(GetWorld()); It; ++It)
+	{
+		if (It->bHunter) It->Destroy();
+		else It->CalmDown();
 	}
 }
 

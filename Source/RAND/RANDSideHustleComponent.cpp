@@ -107,6 +107,13 @@ void URANDSideHustleComponent::HandleHourPassed(int32, int32)
 
 int32 URANDSideHustleComponent::NumJobs() { return static_cast<int32>(UE_ARRAY_COUNT(SideJobs)); }
 
+bool URANDSideHustleComponent::KnowsMike(const UObject* Context)
+{
+	const URANDMissionManager* Missions = URANDMissionManager::Get(Context);
+	const FName Story = Missions ? Missions->GetStoryPosition() : NAME_None;
+	return Story != ARANDMission_Consultation::MissionID && Story != URANDCampaignDirector::Mission2ID && Story != URANDCampaignDirector::Mission3ID;
+}
+
 bool URANDSideHustleComponent::OfferJob(int32 Which)
 {
 	URANDPhoneWidget* Phone = URANDPhoneWidget::GetPhone(this);
@@ -117,10 +124,7 @@ bool URANDSideHustleComponent::OfferJob(int32 Which)
 		const URANDMissionSteps* Steps = URANDMissionSteps::Get(this);
 		const ARANDCharacter* Player = ARANDCharacter::Get(this);
 		if ((Steps && Steps->IsUrgent()) || (Player && Player->GetWantedComponent()->GetHeatLevel(EAgency::SAPS) >= EHeatLevel::Wanted)) return false;
-		// Bra Mike does not text strangers: he comes in with mission 3.
-		const URANDMissionManager* Missions = URANDMissionManager::Get(this);
-		const FName Story = Missions ? Missions->GetStoryPosition() : NAME_None;
-		const bool bKnowsMike = Story != ARANDMission_Consultation::MissionID && Story != URANDCampaignDirector::Mission2ID && Story != URANDCampaignDirector::Mission3ID;
+		const bool bKnowsMike = KnowsMike(this);
 		do Which = FMath::RandRange(0, NumJobs() - 1); while (!bKnowsMike && FCString::Strcmp(SideJobs[Which].Sender, TEXT("Bra Mike")) == 0);
 	}
 	HoursSinceOffer = 0;

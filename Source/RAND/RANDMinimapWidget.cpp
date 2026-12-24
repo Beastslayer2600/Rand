@@ -2,6 +2,8 @@
 
 #include "RANDMinimapWidget.h"
 #include "RANDCharacter_NPC.h"
+#include "RANDGunman.h"
+#include "HealthComponent.h"
 #include "RANDProperty.h"
 #include "RANDMissionManager.h"
 #include "RANDTraffic.h"
@@ -24,6 +26,8 @@ namespace
 	const FLinearColor PlayerColor(0.20f, 0.85f, 0.35f, 1.0f);
 	const FLinearColor NPCColor(0.95f, 0.95f, 0.95f, 1.0f);
 	const FLinearColor PoliceColor(0.20f, 0.45f, 1.0f, 1.0f);
+	const FLinearColor DangerColor(1.0f, 0.10f, 0.06f, 1.0f);
+	const FLinearColor GuardColor(0.85f, 0.12f, 0.80f, 1.0f);
 	const FLinearColor CarColor(0.45f, 0.45f, 0.45f, 1.0f);
 	const FLinearColor ObjectiveColor(1.0f, 0.45f, 0.05f, 1.0f);
 	const FLinearColor PropertyColor(0.95f, 0.78f, 0.15f, 1.0f);
@@ -151,7 +155,9 @@ void URANDMinimapWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTi
 
 	for (TActorIterator<ARANDCharacter_NPC> It(World); It; ++It)
 	{
-		PlaceDot(It->GetActorLocation(), It->NPCType == ENPCType::Police ? PoliceColor : NPCColor);
+		// Red has a gun out for him; purple guards something and would rather he left.
+		const bool bGun = It->GetGunman() && It->GetGunman()->IsOut() && !It->GetHealthComponent()->IsDead();
+		PlaceDot(It->GetActorLocation(), bGun || It->IsHostile() ? DangerColor : It->Leash > 0.0f ? GuardColor : It->NPCType == ENPCType::Police ? PoliceColor : NPCColor);
 	}
 	for (TActorIterator<ARANDProperty> It(World); It; ++It)
 	{

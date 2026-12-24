@@ -61,4 +61,8 @@ public:
 	UPROPERTY() TArray<int32> GunMags;
 	UPROPERTY() TArray<int32> GunReserves;
 	UPROPERTY() int32 RangeBest = 0;
+	/** The day he last emptied the yard behind the rank. */
+	UPROPERTY() int32 TurfTakenDay = 0;
+	/** The day the crew there fell and he left the money lying. */
+	UPROPERTY() int32 TurfFellDay = 0;
 };

@@ -12,6 +12,8 @@
 #include "RANDReputationComponent.h"
 #include "RANDCombatComponent.h"
 #include "RANDShootingRange.h"
+#include "RANDTurf.h"
+#include "RANDWantedResponseComponent.h"
 #include "RANDInventoryComponent.h"
 #include "RANDSARSComponent.h"
 #include "RANDVehicle.h"
@@ -221,6 +223,11 @@ bool URANDSaveGameManager::SaveGame(bool bAuto)
 		Save->bSideCarrying = Jobs->IsCarrying();
 	}
 	for (TActorIterator<ARANDShootingRange> It(GetWorld()); It; ++It) Save->RangeBest = FMath::Max(Save->RangeBest, It->GetBest());
+	for (TActorIterator<ARANDTurf> It(GetWorld()); It; ++It)
+	{
+		Save->TurfTakenDay = It->GetTakenDay();
+		Save->TurfFellDay = It->GetFellDay();
+	}
 	return UGameplayStatics::SaveGameToSlot(Save, URANDSaveGame::GetSlotName(bAuto), 0);
 }
 
@@ -246,6 +253,7 @@ bool URANDSaveGameManager::LoadGame(const FString& Slot)
 		}
 	}
 	if (Save->Run.IsValid()) Run = Save->Run;
+	if (const ARANDGameMode* GM = GetWorld()->GetAuthGameMode<ARANDGameMode>()) GM->GetWantedResponse()->Reset();
 	if (ARANDHUD* HUD = ARANDHUD::Get(this)) HUD->SetQuiet(true); // a restored balance is not income
 	// The clock first: setting it runs one minute of business, which the saved figures then replace.
 	if (URANDTimeComponent* Clock = URANDTimeComponent::Get(this)) Clock->SetTime(Save->Day, Save->Hour, Save->Minute);
@@ -254,6 +262,8 @@ bool URANDSaveGameManager::LoadGame(const FString& Slot)
 	{
 		if (Player->GetVehicle()) Player->GetVehicle()->ExitVehicle();
 		Player->StandUp();
+		// Before the heat: whoever that brings turns up round him.
+		Player->TeleportTo(Save->PlayerLocation + FVector(0.0f, 0.0f, 20.0f), Player->GetActorRotation());
 		if (URANDEconomyComponent* Econ = Player->GetEconomyComponent()) Econ->LoadState(Save->Balance, Save->TransactionLog);
 		if (URANDBusinessManager* Biz = Player->GetBusinessManager()) Biz->SetBusinesses(Save->OwnedBusinesses);
 		if (UWantedComponent* Wanted = Player->GetWantedComponent())
@@ -262,7 +272,6 @@ bool URANDSaveGameManager::LoadGame(const FString& Slot)
 			Wanted->SetHeat(EAgency::Hawks, Save->HeatHawks);
 			Wanted->SetHeat(EAgency::Rivals, Save->HeatRivals);
 		}
-		Player->TeleportTo(Save->PlayerLocation + FVector(0.0f, 0.0f, 20.0f), Player->GetActorRotation());
 		Player->bAcceptedBribe = Save->bAcceptedBribe;
 		if (URANDCareerComponent* Career = Player->GetCareerComponent()) 
 		{
@@ -294,6 +303,7 @@ bool URANDSaveGameManager::LoadGame(const FString& Slot)
 		It->Reset();
 		It->SetBest(Save->RangeBest);
 	}
+	for (TActorIterator<ARANDTurf> It(GetWorld()); It; ++It) It->Reset(Save->TurfTakenDay, Save->TurfFellDay);
 
 	RestoreCampaign(Save->ActiveMission);
 	if (URANDSideHustleComponent* Jobs = URANDSideHustleComponent::Get(this)) Jobs->Resume(Save->SideJob, Save->bSideCarrying);

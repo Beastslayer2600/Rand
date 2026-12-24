@@ -362,6 +362,41 @@ for i in range(5):
     taxi(rx - 1700 + i * 850, ry + (260 if i % 2 else 200), 90 + random.uniform(-5, 5))
 place("Place_ParkStation", (rx + 300, ry - 1250, 120), -90)
 
+# The yard behind it, which the other rank holds with guns. Everything in it is something to stand behind.
+YX, YY = rx, ry + 1850
+for x0, x1 in ((-2150, -420), (420, 2150)):                      # a sheet-iron fence, with a gap to walk through
+    box(rx + (x0 + x1) / 2, ry + 1080, KERB, x1 - x0, 8, 210, M["concrete"], label="YardFence")
+    for x in range(int(x0), int(x1) + 1, 346):
+        box(rx + x, ry + 1088, KERB, 10, 10, 224, M["dark"], collide=False)
+
+
+def container(x, y, yaw, mat):
+    box(x, y, KERB + 8, 606, 244, 251, M[mat], yaw=yaw, label="Container")
+    c_, s_ = math.cos(math.radians(yaw)), math.sin(math.radians(yaw))
+    for u in range(-280, 281, 40):                               # the ribs down its sides
+        for side in (-1, 1):
+            box(x + u * c_ - side * 123 * s_, y + u * s_ + side * 123 * c_, KERB + 16, 16, 6, 234, M[mat], yaw=yaw, collide=False, shadow=False)
+    for u in (-301, 301):
+        box(x + u * c_, y + u * s_, KERB, 10, 250, 262, M["dark"], yaw=yaw, collide=False)
+
+
+container(YX - 1500, YY + 330, 8, "red")
+container(YX + 1420, YY + 120, 97, "yellow")
+for x, y, yaw in ((-560, -330, 12), (470, -360, -9), (640, 520, 64), (-300, 640, -20)):   # road barriers
+    box(YX + x, YY + y, KERB, 230, 46, 34, M["concrete"], yaw=yaw, label="Barrier")
+    box(YX + x, YY + y, KERB + 34, 230, 24, 78, M["concrete"], yaw=yaw, label="Barrier")
+for x, y, high in ((-960, -420, 5), (-900, -350, 3), (980, -480, 6), (150, 560, 4), (860, 640, 5)):   # old taxi tyres
+    for k in range(high):
+        shape("Cylinder", (YX + x + 4 * (k % 2), YY + y - 3 * (k % 3), KERB + 11 + 22 * k), (68, 68, 21), M["dark"], label="Tyre")
+for x, y in ((-690, 210), (-760, 260), (900, -180)):
+    shape("Cylinder", (YX + x, YY + y, KERB + 45), (58, 58, 90), M["mine"], label="Drum")
+box(YX, YY, KERB + 72, 170, 80, 5, M["trunk"], label="CountingTable")
+for x in (-75, 75):
+    for y in (-32, 32):
+        box(YX + x, YY + y, KERB, 6, 6, 72, M["dark"], collide=False)
+sign("HIGHVELD LONG DISTANCE\nMEMBERS ONLY", (YX - 1483, YY + 204, KERB + 150), -82, 44, (250, 240, 215))
+turf = spawn(unreal.RANDTurf, (YX + 18, YY, KERB + 91), 0, "Turf_RankYard")
+
 # The park, and Sipho's braai.
 gx, gy = CENTRES[2], CENTRES[0]
 for _ in range(16):

@@ -415,13 +415,38 @@ void ARANDCharacter::ShowShot(const FVector& End, const FHitResult* Hit, bool bF
 	Spark->SetWorldLocation(End);
 	Spark->SetWorldScale3D(FVector(0.05f));
 	Spark->SetVisibility(true);
+	LeaveHole(*Hit);
+}
+
+void ARANDCharacter::LeaveHole(const FHitResult& Hit)
+{
+	if (Hit.GetActor() && Hit.GetActor()->IsHidden()) return;
 	// A hole stays where it was made, so only in things that stay put.
-	const UPrimitiveComponent* In = Hit->GetComponent();
+	const UPrimitiveComponent* In = Hit.GetComponent();
 	if (!In || In->Mobility != EComponentMobility::Static) return;
 	UStaticMeshComponent* Hole = Holes[NextHole++ % Holes.Num()];
-	Hole->SetWorldLocationAndRotation(End + Hit->ImpactNormal * 0.15f, FRotationMatrix::MakeFromZ(Hit->ImpactNormal).Rotator());
+	Hole->SetWorldLocationAndRotation(Hit.ImpactPoint + Hit.ImpactNormal * 0.15f, FRotationMatrix::MakeFromZ(Hit.ImpactNormal).Rotator());
 	Hole->SetWorldScale3D(FVector(0.028f, 0.028f, 0.002f));
 	Hole->SetVisibility(true);
+}
+
+void ARANDCharacter::ShotAt(const FVector& From, bool bByPolice, bool bHit)
+{
+	if (!bByPolice) LastRivalFire = GetWorld()->GetTimeSeconds();
+	if (ARANDHUD* HUD = ARANDHUD::Get(this); HUD && bHit) HUD->HitFrom(From);
+}
+
+bool ARANDCharacter::IsUnderRivalFire() const { return GetWorld()->GetTimeSeconds() - LastRivalFire < 8.0; }
+
+void ARANDCharacter::AnswerForViolence(float Heat, float Before, bool bEnemy)
+{
+	/** As hot as SAPS get about a man defending himself. */
+	constexpr float SelfDefenceCap = 45.0f;
+	const float Raw = WantedComponent->GetRawHeat(EAgency::SAPS);
+	if (Raw > Before) return; // he hurt one of their own, and that has been counted already
+	if (!bEnemy || !IsUnderRivalFire()) WantedComponent->AddHeat(EAgency::SAPS, Heat);
+	// Hitting back at people who are shooting at him: they will want a word, not a manhunt.
+	else if (Raw < SelfDefenceCap) WantedComponent->AddHeat(EAgency::SAPS, FMath::Min(Heat * 0.12f, SelfDefenceCap - Raw));
 }
 
 void ARANDCharacter::Recoil(float Degrees)

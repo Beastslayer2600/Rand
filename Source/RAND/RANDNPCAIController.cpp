@@ -3,7 +3,7 @@
 #include "RANDNPCAIController.h"
 #include "RANDCharacter_NPC.h"
 #include "RANDCharacter.h"
-#include "RANDAudio.h"
+#include "RANDGunman.h"
 #include "RANDHUD.h"
 #include "HealthComponent.h"
 #include "WantedComponent.h"
@@ -17,7 +17,6 @@
 #include "NavigationSystem.h"
 #include "Navigation/PathFollowingComponent.h"
 #include "Kismet/GameplayStatics.h"
-#include "GameFramework/DamageType.h"
 #include "Engine/World.h"
 #include "TimerManager.h"
 
@@ -109,6 +108,7 @@ void ARANDNPCAIController::UpdateProximity()
 		BlackboardComp->SetValueAsBool(Key_PlayerNearby, bNearby);
 	}
 	if (!bUsingCodeLogic) return;
+	if (State == EAIState::Pursue) return; // they are past greetings
 	if (bNearby && !bGreetedCurrentApproach)
 	{
 		bGreetedCurrentApproach = true;
@@ -136,7 +136,7 @@ void ARANDNPCAIController::HandleCrimeReaction()
 	if (!NPC) return;
 	bReactedToCrime = true;
 	CrimeSeenTime = GetWorld()->GetTimeSeconds();
-	ShowLine(NPC->GetReactionLine(ESituationType::CrimeWitnessed));
+	if (State != EAIState::Pursue) ShowLine(NPC->GetReactionLine(ESituationType::CrimeWitnessed));
 	if (NPC->NPCType == ENPCType::Civilian)
 	{
 		if (UWorld* World = GetWorld()) World->GetTimerManager().ClearTimer(IdleTimer);
@@ -167,7 +167,9 @@ bool ARANDNPCAIController::CanSeePlayer(const APawn& Self, const AActor& Player)
 	const FVector Eyes = Self.GetPawnViewLocation();
 	const FVector Him = Player.GetActorLocation() + FVector(0.0f, 0.0f, 50.0f);
 	if (FVector::DistSquared(Eyes, Him) > FMath::Square(3500.0f)) return false;
-	return !GetWorld()->LineTraceTestByObjectType(Eyes, Him, FCollisionObjectQueryParams(ECC_WorldStatic));
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(PoliceSight), false, &Self);
+	Params.AddIgnoredActor(&Player); // the sphere he reaches for things with counts as solid to this kind of trace
+	return !GetWorld()->LineTraceTestByObjectType(Eyes, Him, FCollisionObjectQueryParams(ECC_WorldStatic), Params);
 }
 
 void ARANDNPCAIController::UpdateWantedPursuit()
@@ -176,11 +178,28 @@ void ARANDNPCAIController::UpdateWantedPursuit()
 	ARANDCharacter* Player = ARANDCharacter::Get(this);
 	if (!NPC || !Player || !Player->GetWantedComponent()) return;
 	const bool bPolice = NPC->NPCType == ENPCType::Police;
-	if (!bPolice && !NPC->bHunter) return;
+	URANDGunmanComponent* Gunman = NPC->GetGunman();
+	if (!bPolice && !NPC->IsHostile() && State != EAIState::Pursue) return;
 
+	const bool bDead = Player->GetHealthComponent()->IsDead();
+	if (!bPolice && NPC->IsHostile())
+	{
+		// Paid for the one job, or out of time: they go home.
+		const bool bLost = !Gunman || Gunman->GetSinceSaw() > 3.0f;
+		if (NPC->bHunter && (bDead || (bLost && GetWorld()->GetTimeSeconds() > NPC->HuntUntil))) NPC->WalkOff();
+		if (bDead) NPC->CalmDown();
+	}
 	// Uniformed police answer to street heat; Hawks files are not a foot chase.
 	const EHeatLevel Street = Player->GetWantedComponent()->GetHeatLevel(EAgency::SAPS);
-	const bool bAfterHim = !NPC->IsLeaving() && !Player->GetHealthComponent()->IsDead() && (NPC->bHunter || Street >= EHeatLevel::Wanted);
+	const bool bTooFar = NPC->Leash > 0.0f && FVector::Dist2D(HomeLocation, Player->GetActorLocation()) > NPC->Leash;
+	const bool bAfterHim = !bDead && !NPC->IsLeaving() && (bPolice ? Street >= EHeatLevel::Wanted : NPC->IsHostile());
+	// At Wanted they want him in cuffs (URANDWantedResponseComponent). Past that, and for anyone who is not police, guns.
+	const bool bShoot = bAfterHim && (!bPolice || Street >= EHeatLevel::Manhunt);
+	if (Gunman && Gunman->IsOut() && !bShoot)
+	{
+		Gunman->StandDown();
+		SetActorTickInterval(0.2f);
+	}
 	if (!bAfterHim)
 	{
 		if (State == EAIState::Pursue)
@@ -198,31 +217,17 @@ void ARANDNPCAIController::UpdateWantedPursuit()
 		GetWorld()->GetTimerManager().ClearTimer(IdleTimer);
 		StopMovement();
 	}
-	SetRunning(true);
 	if (bPolice && CanSeePlayer(*NPC, *Player)) Player->GetWantedComponent()->Spotted();
-
-	const float Dist = FVector::Dist(NPC->GetActorLocation(), Player->GetActorLocation());
-	// At Wanted they want him in cuffs (URANDWantedResponseComponent), past that they swing.
-	const bool bViolent = NPC->bHunter || Street >= EHeatLevel::Manhunt;
-	if (bViolent && Dist <= 170.0f && !Player->GetVehicle()) AttackPlayer(NPC->bHunter ? 9.0f : 12.0f);
-	else if (GetMoveStatus() != EPathFollowingStatus::Moving) MoveToActor(Player, 60.0f);
-}
-
-void ARANDNPCAIController::AttackPlayer(float Damage)
-{
-	ARANDCharacter_NPC* Self = Cast<ARANDCharacter_NPC>(GetPawn());
-	ACharacter* Player = ARANDCharacter::Get(this);
-	if (!Self || !Player) return;
-	if (const ARANDHUD* HUD = ARANDHUD::Get(this); HUD && HUD->IsInDialogue()) return; // he cannot move: let him finish
-	// One blow a second: enough to hurt, slow enough to run from.
-	const float Now = GetWorld()->GetTimeSeconds();
-	if (Now - LastAttackTime < 1.0f) return;
-	LastAttackTime = Now;
-	StopMovement();
-	Self->SetActorRotation(FRotator(0.0f, (Player->GetActorLocation() - Self->GetActorLocation()).Rotation().Yaw, 0.0f));
-	Self->Swing();
-	URANDAudio::Play(this, ERANDSound::Punch, Self->GetActorLocation());
-	UGameplayStatics::ApplyDamage(Player, Damage, this, Self, UDamageType::StaticClass());
+	if (bShoot)
+	{
+		if (!Gunman) Gunman = URANDGunmanComponent::Arm(NPC, NPC->Carries);
+		SetActorTickInterval(0.1f);
+		const ARANDHUD* HUD = ARANDHUD::Get(this);
+		Gunman->Fight(*Player, !HUD || !HUD->IsInDialogue(), !bTooFar); // he cannot move while he talks: let him finish
+		return;
+	}
+	SetRunning(true);
+	if (GetMoveStatus() != EPathFollowingStatus::Moving) MoveToActor(Player, 60.0f);
 }
 
 void ARANDNPCAIController::EnterIdle()

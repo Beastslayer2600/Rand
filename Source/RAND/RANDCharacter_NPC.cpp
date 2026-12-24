@@ -5,6 +5,7 @@
 #include "EngineUtils.h"
 #include "GameFramework/DamageType.h"
 #include "RANDCharacter.h"
+#include "RANDGunman.h"
 #include "DialogueComponent.h"
 #include "HealthComponent.h"
 #include "RANDDialogueBank.h"
@@ -215,6 +216,49 @@ void ARANDCharacter_NPC::Dodge(const FVector& Push)
 	LaunchCharacter(Push + FVector(0.0f, 0.0f, 140.0f), true, true);
 }
 
+bool ARANDCharacter_NPC::IsHostile() const
+{
+	return !HealthComponent->IsDead() && ((bHunter && !IsLeaving()) || GetWorld()->GetTimeSeconds() < AngryUntil);
+}
+
+void ARANDCharacter_NPC::Enrage(float Seconds)
+{
+	if (NPCType != ENPCType::Criminal || HealthComponent->IsDead() || HealthComponent->bInvulnerable || DialogueComponent->HasDialogue()) return;
+	const double Until = GetWorld()->GetTimeSeconds() + Seconds;
+	if (bHunter)
+	{
+		HuntUntil = FMath::Max(HuntUntil, Until);
+		if (IsLeaving()) Stay();
+	}
+	else AngryUntil = FMath::Max(AngryUntil, Until);
+}
+
+float ARANDCharacter_NPC::TakeDamage(float Damage, const FDamageEvent& Event, AController* By, AActor* With)
+{
+	const float Dealt = Super::TakeDamage(Damage, Event, By, With);
+	if (Dealt <= 0.0f || !By || !By->IsPlayerController()) return Dealt;
+	HurtAt = GetWorld()->GetTimeSeconds();
+	if (Gunman) Gunman->Flinch();
+	if (NPCType == ENPCType::Police)
+	{
+		// Hurting one of them is a manhunt, whatever it was before.
+		if (const ARANDCharacter* Andre = ARANDCharacter::Get(this); Andre && !HealthComponent->bInvulnerable)
+		{
+			UWantedComponent* Heat = Andre->GetWantedComponent();
+			Heat->SetHeat(EAgency::SAPS, FMath::Max(60.0f, Heat->GetRawHeat(EAgency::SAPS)));
+		}
+	}
+	else if (NPCType == ENPCType::Criminal)
+	{
+		// He has friends.
+		for (TActorIterator<ARANDCharacter_NPC> It(GetWorld()); It; ++It)
+		{
+			if (FVector::DistSquared(It->GetActorLocation(), GetActorLocation()) < FMath::Square(1800.0f)) It->Enrage(40.0f);
+		}
+	}
+	return Dealt;
+}
+
 void ARANDCharacter_NPC::WalkOff()
 {
 	SetLifeSpan(180.0f);
@@ -248,6 +292,7 @@ void ARANDCharacter_NPC::HandleDeath()
 		// One fewer to send.
 		if (const ARANDCharacter* Andre = ARANDCharacter::Get(this)) Andre->GetWantedComponent()->SetHeat(EAgency::Rivals, FMath::Max(0.0f, Andre->GetWantedComponent()->GetRawHeat(EAgency::Rivals) - 10.0f));
 	}
+	if (Gunman) Gunman->Finish();
 	if (AController* Brain = GetController())
 	{
 		Brain->UnPossess();
@@ -278,6 +323,11 @@ void ARANDCharacter_NPC::OnInteract_Implementation(AActor* Interactor)
 	{
 		// He would be rooted to the spot while they close in.
 		ARANDHUD::Notify(this, TEXT("Not with the police behind you. Lose them first."), RANDUI::Bad);
+		return;
+	}
+	if (Player && Player->IsUnderRivalFire())
+	{
+		ARANDHUD::Notify(this, TEXT("Not while they are shooting at you."), RANDUI::Bad);
 		return;
 	}
 	if (Interactor)

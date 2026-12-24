@@ -124,6 +124,11 @@ float FRANDMixer::PlayVoice(FVoice& V)
 		Out = (Tone(1420.0f) + 0.7f * Tone(2310.0f) + 0.5f * Tone(3870.0f)) * Decay(0.22f) * 0.16f + Noise() * Decay(0.006f) * 0.5f;
 		Ends = 1.2f;
 		break;
+	case ERANDSound::Whizz:
+		// One that missed: the crack, and what it does to the air going past.
+		Out = Noise() * Decay(0.004f) * 0.9f + (Muffled(5200.0f - 9000.0f * FMath::Min(T, 0.4f)) * 0.7f + Tone(2100.0f - 3600.0f * FMath::Min(T, 0.3f)) * 0.10f) * FMath::Min(1.0f, T * 90.0f) * Decay(0.07f);
+		Ends = 0.4f;
+		break;
 	case ERANDSound::Punch:
 		Out = Muffled(700.0f) * Decay(0.05f) * 2.2f + Tone(95.0f) * Decay(0.05f) * 0.7f;
 		break;
@@ -457,7 +462,7 @@ bool URANDAudio::WriteDemo(const FString& Path)
 	S.Siren = 0.0f; S.Crowd = S.Traffic = 0.1f; S.Music = 0.8f;
 	for (int32 i = 0; i < 4; ++i) { S.Station = i; Run(2.0f); }
 	S.Music = 0.0f; Run(0.5f);
-	for (int32 i = 0; i <= static_cast<int32>(ERANDSound::Steel); ++i) { Mixer.Start(static_cast<ERANDSound>(i), 1.0f); Run(1.0f); }
+	for (int32 i = 0; i <= static_cast<int32>(ERANDSound::Whizz); ++i) { Mixer.Start(static_cast<ERANDSound>(i), 1.0f); Run(1.0f); }
 
 	TArray<uint8> File;
 	auto Put = [&File](const void* Data, int32 Size) { File.Append(static_cast<const uint8*>(Data), Size); };

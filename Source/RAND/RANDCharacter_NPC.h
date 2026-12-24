@@ -7,10 +7,12 @@
 #include "IInteractable.h"
 #include "WantedComponent.h"
 #include "RANDLanguageTypes.h"
+#include "RANDGuns.h"
 #include "RANDCharacter_NPC.generated.h"
 
 class URANDDialogueComponent;
 class UHealthComponent;
+class URANDGunmanComponent;
 
 UENUM(BlueprintType)
 enum class ENPCType : uint8
@@ -82,14 +84,33 @@ protected:
 	virtual void BeginPlay() override;
 
 public:
-	/** Pace: strolling, or running away / running someone down. */
-/** Swing at someone: the move only, the damage is the controller's business. */
+	/** Swing at someone: the move only, the damage is the controller's business. */
 	void Swing();
 
-	/** Sent for him by the other rank: comes after him whatever the police think. */
+	/** Sent for him by the other rank: comes after him whatever the police think, until HuntUntil. */
 	bool bHunter = false;
+	double HuntUntil = 0.0;
 
-		void SetRunning(bool bRunning);
+	/** What he has under his jacket, if it comes to that. */
+	ERANDGun Carries = ERANDGun::Pistol;
+	/** The gun and the use of it, once he has needed it. */
+	URANDGunmanComponent* GetGunman() const { return Gunman; }
+	void SetGunman(URANDGunmanComponent* InGunman) { Gunman = InGunman; }
+
+	/** Somebody Andre has made an enemy of: he shoots until this wears off. Nobody with a line in the story does. */
+	void Enrage(float Seconds);
+	void CalmDown() { AngryUntil = 0.0; }
+	/** After Andre, and not in uniform. */
+	bool IsHostile() const;
+	/** Guards a place: goes no further from his post than this. 0 for everyone else. */
+	float Leash = 0.0f;
+	/** When Andre last hurt him. */
+	double HurtAt = -100.0;
+
+	/** Pace: strolling, or running away / running someone down. */
+	void SetRunning(bool bRunning);
+
+	virtual float TakeDamage(float Damage, const struct FDamageEvent& Event, AController* By, AActor* With) override;
 
 	/** Play one particular person, for the playtest line-up. */
 	void SetBody(int32 Index);
@@ -138,6 +159,9 @@ private:
 	FTimerHandle FallTimer;
 	FTimerHandle LeaveTimer;
 	bool bFeminine = false;
+
+	UPROPERTY() TObjectPtr<URANDGunmanComponent> Gunman;
+	double AngryUntil = 0.0;
 
 	float LastStrike = -10.0f;
 	FVector StrikeVelocity = FVector::ZeroVector;
