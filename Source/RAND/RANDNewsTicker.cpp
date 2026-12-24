@@ -32,26 +32,20 @@ void URANDNewsTicker::Broadcast()
 	URANDPhoneWidget* Phone = URANDPhoneWidget::GetPhone(this);
 	if (!Phone) return;
 	ARANDCharacter* Player = ARANDCharacter::Get(this);
-	const EHeatLevel Peak = (Player && Player->GetWantedComponent()) ? Player->GetWantedComponent()->GetPeakHeatLevel() : EHeatLevel::None;
+	const UWantedComponent* Heat = Player ? Player->GetWantedComponent() : nullptr;
+	if (!Heat) return;
+	const EHeatLevel Street = Heat->GetHeatLevel(EAgency::SAPS), Paper = Heat->GetHeatLevel(EAgency::Hawks), Rank = Heat->GetHeatLevel(EAgency::Rivals);
 
+	// Only what happened: gunfire is street heat, the Hawks are paper, the corridor is the other rank.
 	FString Line;
-	switch (Peak)
-	{
-	case EHeatLevel::Burned:
-		Line = TEXT("BREAKING: SAPS issues shoot-on-sight bulletin for a Marshalltown businessman.");
-		break;
-	case EHeatLevel::Manhunt:
-		Line = TEXT("eNCA: Hawks raid linked to Tshwane fleet contracts. Roadblocks in the CBD.");
-		break;
-	case EHeatLevel::Wanted:
-		Line = TEXT("702: Witnesses report gunfire near Park Station. SAPS asking for dashcam.");
-		break;
-	case EHeatLevel::Noticed:
-		Line = TEXT("Business Day: Tender committee irregularities in Tshwane. Names withheld.");
-		break;
-	default:
-		Line = TEXT("SABC: Another quiet morning in the CBD. Taxi associations deny a corridor war.");
-		break;
-	}
+	if (Street >= EHeatLevel::Burned) Line = TEXT("BREAKING: SAPS issues shoot-on-sight bulletin for a Marshalltown businessman.");
+	else if (Street >= EHeatLevel::Wanted) Line = TEXT("702: Police all over the CBD this hour. SAPS asking for dashcam.");
+	else if (Paper >= EHeatLevel::Manhunt) Line = TEXT("eNCA: Hawks widen their Tshwane tender probe. Arrests expected.");
+	else if (Rank >= EHeatLevel::Wanted) Line = TEXT("SABC: Taxi associations trade threats over the Pretoria corridor.");
+	else if (Paper >= EHeatLevel::Wanted) Line = TEXT("Business Day: Hawks confirm a file on Tshwane tenders. Names withheld.");
+	else if (Paper >= EHeatLevel::Noticed) Line = TEXT("Business Day: Tender committee irregularities in Tshwane. Names withheld.");
+	else Line = TEXT("SABC: Another quiet day in the CBD. Taxi associations deny a corridor war.");
+	if (Line == Last) return; // old news
+	Last = Line;
 	Phone->ReceiveMessage(TEXT("News 24"), FText::FromString(Line));
 }

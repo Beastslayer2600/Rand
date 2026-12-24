@@ -85,6 +85,8 @@ public:
 
 	/** Cuffed: fined, disarmed, and let go down the road with the street heat gone. */
 	void Arrest();
+	/** Mid-conversation or mid-chase, it is over. */
+	void LoseEverything();
 
 	UPROPERTY(BlueprintReadWrite, Category = "Story")
 	bool bAcceptedBribe = false;

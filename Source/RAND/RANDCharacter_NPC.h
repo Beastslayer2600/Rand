@@ -106,6 +106,12 @@ public:
 	/** Steps out of the way of something that will not stop. */
 	void Dodge(const FVector& Push);
 
+	/** Nothing more to say: strolls off, and is only gone once nobody is looking. */
+	void WalkOff();
+	bool IsLeaving() const { return GetWorldTimerManager().IsTimerActive(LeaveTimer); }
+	/** Wanted again before he had left. */
+	void Stay();
+
 	/** Everyone within Radius saw that: civilians scatter. */
 	static void AlertNearby(const UObject* WorldContext, const FVector& Where, float Radius);
 
@@ -130,6 +136,7 @@ private:
 	/** Everyone who can turn up, in the order of the table in the cpp. The mannequin stands in for anyone not imported. */
 	UPROPERTY() TArray<FRANDBody> Bodies;
 	FTimerHandle FallTimer;
+	FTimerHandle LeaveTimer;
 	bool bFeminine = false;
 
 	float LastStrike = -10.0f;

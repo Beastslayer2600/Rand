@@ -28,6 +28,10 @@ public:
 
 	/** Texts him a job now: a given one, or any of them. False while the phone is waiting for another answer. */
 	bool OfferJob(int32 Which = INDEX_NONE);
+	/** What a save has to remember: the job he is on (-1 for none) and whether he has the goods. */
+	int32 GetRunning() const { return Running; }
+	bool IsCarrying() const { return bCarrying; }
+	void Resume(int32 Job, bool bInCarrying);
 	bool IsBusy() const { return Offered != INDEX_NONE || Running != INDEX_NONE; }
 	static int32 NumJobs();
 

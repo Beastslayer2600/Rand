@@ -180,7 +180,7 @@ void ARANDNPCAIController::UpdateWantedPursuit()
 
 	// Uniformed police answer to street heat; Hawks files are not a foot chase.
 	const EHeatLevel Street = Player->GetWantedComponent()->GetHeatLevel(EAgency::SAPS);
-	const bool bAfterHim = !Player->GetHealthComponent()->IsDead() && (NPC->bHunter || Street >= EHeatLevel::Wanted);
+	const bool bAfterHim = !NPC->IsLeaving() && !Player->GetHealthComponent()->IsDead() && (NPC->bHunter || Street >= EHeatLevel::Wanted);
 	if (!bAfterHim)
 	{
 		if (State == EAIState::Pursue)
@@ -213,6 +213,7 @@ void ARANDNPCAIController::AttackPlayer(float Damage)
 	ARANDCharacter_NPC* Self = Cast<ARANDCharacter_NPC>(GetPawn());
 	ACharacter* Player = ARANDCharacter::Get(this);
 	if (!Self || !Player) return;
+	if (const ARANDHUD* HUD = ARANDHUD::Get(this); HUD && HUD->IsInDialogue()) return; // he cannot move: let him finish
 	// One blow a second: enough to hurt, slow enough to run from.
 	const float Now = GetWorld()->GetTimeSeconds();
 	if (Now - LastAttackTime < 1.0f) return;

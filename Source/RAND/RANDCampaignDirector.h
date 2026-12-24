@@ -50,6 +50,9 @@ private:
 	void EnsureConsultationExists();
 	void BindPhone();
 
+	/** The first parcel and the chase after it, from the phone answer or from a save made after it. */
+	TArray<struct FRANDStep> FirstParcel();
+
 	void StartMission2();
 	void StartMission3();
 	void StartMission4();

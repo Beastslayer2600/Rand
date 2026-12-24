@@ -8,12 +8,14 @@
 #include "RANDCharacter.h"
 #include "RANDCharacter_NPC.h"
 #include "RANDGameMode.h"
+#include "RANDHUD.h"
 #include "RANDMissionManager.h"
 #include "RANDPhoneWidget.h"
 #include "RANDUIStyle.h"
 #include "RANDWaypoint.h"
 #include "WantedComponent.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
 #include "TimerManager.h"
 
 FRANDStep FRANDStep::TalkTo(const FString& Text, const FString& Who, FName Place, const FString& Line)
@@ -32,9 +34,9 @@ FRANDStep FRANDStep::Ask(const FString& Text, TFunction<void()> Send)
 {
 	FRANDStep S; S.Kind = Phone; S.Text = Text; S.OnStart = MoveTemp(Send); return S;
 }
-FRANDStep FRANDStep::Hide(const FString& Text)
+FRANDStep FRANDStep::Hide(const FString& Who, const FString& CaughtText)
 {
-	FRANDStep S; S.Kind = LoseHeat; S.Text = Text; return S;
+	FRANDStep S; S.Kind = LoseHeat; S.Text = TEXT("Lose the police: get out of their sight and stay out"); S.Who = Who; S.LateText = CaughtText; return S;
 }
 
 URANDMissionSteps::URANDMissionSteps()
@@ -58,6 +60,7 @@ void URANDMissionSteps::Begin(FName MissionID, const FString& Name, TArray<FRAND
 	Mission = MissionID;
 	Steps = MoveTemp(InSteps);
 	Current = 0;
+	TimesLate = TimesCaught = 0;
 
 	FRANDMission M;
 	M.MissionID = MissionID;
@@ -94,6 +97,7 @@ void URANDMissionSteps::ClearProps()
 {
 	TimeLeft = -1.0f;
 	StepAge = 0.0f;
+	bCaught = false;
 	if (IsValid(Speaker))
 	{
 		// Said their piece: they go about their day.
@@ -102,7 +106,7 @@ void URANDMissionSteps::ClearProps()
 			Old->Cancel();
 			Old->DialogueLines.Reset();
 		}
-		Speaker->SetLifeSpan(20.0f);
+		Speaker->WalkOff();
 	}
 	Speaker = nullptr;
 	if (IsValid(Point)) Point->Destroy();
@@ -123,12 +127,22 @@ void URANDMissionSteps::StartStep()
 	{
 		FTransform Where(FRotator::ZeroRotator, Player->GetActorLocation() + Player->GetActorForwardVector() * 450.0f);
 		if (const AActor* Spot = URANDMissionManager::FindPlace(this, Step.Place)) Where = FTransform(Spot->GetActorRotation(), Spot->GetActorLocation());
-		FActorSpawnParameters Params;
-		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn;
-		Speaker = World->SpawnActor<ARANDCharacter_NPC>(ARANDCharacter_NPC::StaticClass(), Where, Params);
-		if (!Speaker) return;
-		Speaker->SetIdentity(Step.Who, ENPCType::Contact, Step.Who.StartsWith(TEXT("Thandi")));
-		Speaker->GetHealthComponent()->bInvulnerable = true;
+		// Still standing there from last time: the same person carries on.
+		Speaker = nullptr;
+		for (TActorIterator<ARANDCharacter_NPC> It(World); It && !Speaker; ++It)
+		{
+			if (It->NPCName == Step.Who && !It->GetHealthComponent()->IsDead() && FVector::Dist2D(It->GetActorLocation(), Where.GetLocation()) < 1500.0f) Speaker = *It;
+		}
+		if (Speaker) Speaker->Stay();
+		else
+		{
+			FActorSpawnParameters Params;
+			Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn;
+			Speaker = World->SpawnActor<ARANDCharacter_NPC>(ARANDCharacter_NPC::StaticClass(), Where, Params);
+			if (!Speaker) return;
+			Speaker->SetIdentity(Step.Who, ENPCType::Contact, Step.Who.StartsWith(TEXT("Thandi")));
+			Speaker->GetHealthComponent()->bInvulnerable = true;
+		}
 
 		TArray<FString> Lines;
 		Step.Line.ParseIntoArray(Lines, TEXT("|"));
@@ -148,7 +162,7 @@ void URANDMissionSteps::StartStep()
 			}
 			Dialogue->DialogueLines.Add(L);
 		}
-		Dialogue->OnDialogueEnded.AddDynamic(this, &URANDMissionSteps::HandleTalkEnded);
+		Dialogue->OnDialogueEnded.AddUniqueDynamic(this, &URANDMissionSteps::HandleTalkEnded);
 		Missions->SetObjectiveTarget(Speaker);
 	}
 	else if (Step.Kind == FRANDStep::GoTo || Step.Kind == FRANDStep::PickUp)
@@ -158,7 +172,33 @@ void URANDMissionSteps::StartStep()
 		if (Step.Seconds > 0.0f) TimeLeft = Step.Seconds;
 		Missions->SetObjectiveTarget(Point);
 	}
-	else if (Step.OnStart) Step.OnStart();
+	else
+	{
+		if (Step.OnStart) Step.OnStart();
+		if (Step.Kind == FRANDStep::LoseHeat) ARANDHUD::Banner(this, TEXT("They saw you"), TEXT("Get out of their sight and stay out"), RANDUI::Bad);
+	}
+}
+
+bool URANDMissionSteps::IsUrgent() const { return TimeLeft > 0.0f || (Steps.IsValidIndex(Current) && Steps[Current].Kind == FRANDStep::LoseHeat); }
+
+void URANDMissionSteps::SayPart(const FRANDStep& Step, int32 Part) const
+{
+	TArray<FString> Parts;
+	Step.LateText.ParseIntoArray(Parts, TEXT("|"));
+	URANDPhoneWidget* Phone = URANDPhoneWidget::GetPhone(this);
+	if (Phone && Parts.IsValidIndex(Part)) Phone->ReceiveMessage(Step.Who, FText::FromString(Parts[Part]));
+}
+
+void URANDMissionSteps::StartOver()
+{
+	// Once he fetches it again. Twice, and somebody else sorts it out: the story does not stop on a foot race.
+	SayPart(Steps[Current], TimesCaught++);
+	URANDMissionManager* Missions = URANDMissionManager::Get(this);
+	if (TimesCaught > 1 || Current == 0 || !Missions) { FinishStep(); return; }
+	--Current;
+	Missions->ReopenObjective(Mission, Current);
+	StartStep();
+	if (ARANDHUD* HUD = ARANDHUD::Get(this)) HUD->AnnounceMission();
 }
 
 void URANDMissionSteps::HandleTalkEnded()
@@ -193,14 +233,19 @@ void URANDMissionSteps::TickComponent(float DeltaTime, ELevelTick TickType, FAct
 	if (Step.Kind == FRANDStep::LoseHeat)
 	{
 		const ARANDCharacter* Player = ARANDCharacter::Get(this);
+		if (bCaught)
+		{
+			if (Player && !Player->GetHealthComponent()->IsDead()) StartOver();
+			return;
+		}
 		if (StepAge > 3.0f && Player && Player->GetWantedComponent()->GetHeatLevel(EAgency::SAPS) < EHeatLevel::Wanted) FinishStep();
 	}
 	else if (TimeLeft > 0.0f)
 	{
 		TimeLeft -= DeltaTime;
 		if (TimeLeft > 0.0f) return;
-		if (URANDPhoneWidget* Phone = URANDPhoneWidget::GetPhone(this)) Phone->ReceiveMessage(Step.Who, FText::FromString(Step.LateText));
-		TimeLeft = Step.Seconds;
+		SayPart(Step, TimesLate++);
+		TimeLeft = TimesLate < 2 ? 60.0f : -1.0f;
 	}
 }
 

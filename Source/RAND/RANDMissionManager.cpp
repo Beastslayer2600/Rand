@@ -97,6 +97,12 @@ bool URANDMissionManager::CompleteObjective(FName MissionID, int32 ObjectiveInde
 	return true;
 }
 
+void URANDMissionManager::ReopenObjective(FName MissionID, int32 ObjectiveIndex)
+{
+	FRANDMission* Mission = Missions.Find(MissionID);
+	if (Mission && Mission->Objectives.IsValidIndex(ObjectiveIndex)) Mission->Objectives[ObjectiveIndex].bIsComplete = false;
+}
+
 bool URANDMissionManager::CompleteMission(FName MissionID)
 {
 	FRANDMission* Mission = Missions.Find(MissionID);

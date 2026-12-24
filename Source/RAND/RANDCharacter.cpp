@@ -23,6 +23,7 @@
 #include "InteractionComponent.h"
 #include "RANDAudio.h"
 #include "RANDHUD.h"
+#include "RANDMissionSteps.h"
 #include "RANDOptions.h"
 #include "RANDUIStyle.h"
 #include "Animation/AnimInstance.h"
@@ -241,6 +242,7 @@ void ARANDCharacter::HandleDeath()
 	}
 	// The docket is written up while he is on the ground: the street chase ends here.
 	if (WantedComponent) WantedComponent->ClearHeat(EAgency::SAPS);
+	LoseEverything();
 
 	// Pulled from a car he starts in the air; lay him on the road, not above it.
 	FHitResult Floor;
@@ -253,6 +255,12 @@ void ARANDCharacter::HandleDeath()
 	GetCharacterMovement()->DisableMovement();
 	ARANDCharacter_NPC::Collapse(this, TEXT("/Game/Characters/Mannequins/Anims/Death/MM_Death_Back_01.MM_Death_Back_01"), FallTimer);
 	GetWorldTimerManager().SetTimer(ReviveTimer, this, &ARANDCharacter::Respawn, 3.0f, false);
+}
+
+void ARANDCharacter::LoseEverything()
+{
+	if (ARANDHUD* HUD = ARANDHUD::Get(this)) HUD->DropDialogue();
+	if (URANDMissionSteps* Steps = URANDMissionSteps::Get(this)) Steps->Caught();
 }
 
 void ARANDCharacter::Respawn()
@@ -288,6 +296,7 @@ void ARANDCharacter::Arrest()
 	CombatComponent->LoadState(false, 0, 0);
 	InventoryComponent->RemoveItem(ERANDItem::Sidearm);
 	WantedComponent->ClearHeat(EAgency::SAPS);
+	LoseEverything();
 	ARANDHUD::Banner(this, TEXT("Arrested"), bHadGun ? TEXT("Bail paid. They kept the gun.") : TEXT("Bail paid. They kept your belt."), RANDUI::Bad);
 	Respawn();
 }

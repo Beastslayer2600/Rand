@@ -109,10 +109,13 @@ void ARANDMission_Consultation::Retire()
 {
 	bReachedOffice = bTalkedToThandi = bSubmittedTender = bResolved = true;
 	GetWorldTimerManager().ClearTimer(BriefingTimer);
-	if (Thandi)
+	if (IsValid(Thandi))
 	{
+		// She has said what she came to say. She walks, she does not vanish.
 		Thandi->GetDialogueComponent()->Cancel();
-		Thandi->Destroy();
+		Thandi->GetDialogueComponent()->DialogueLines.Reset();
+		Thandi->WalkOff();
+		Thandi = nullptr;
 	}
 	if (Desk) Desk->bAcceptingSubmission = false;
 }

@@ -49,6 +49,18 @@ void URANDDialogueWidget::Show(URANDDialogueComponent* InDialogue)
 	Refresh();
 }
 
+FString URANDDialogueWidget::GetSpeaker() const
+{
+	FRANDDialogueLine Line;
+	return IsActive() && Dialogue->GetCurrentLine(Line) ? Line.Speaker : FString();
+}
+
+void URANDDialogueWidget::Drop()
+{
+	if (IsActive()) Dialogue->Cancel();
+	Refresh();
+}
+
 bool URANDDialogueWidget::Advance()
 {
 	if (!IsActive()) return false;

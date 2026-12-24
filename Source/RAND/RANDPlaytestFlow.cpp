@@ -4,6 +4,15 @@
 // keys, at reading speed, and writes down where every second of every step went.
 
 #include "RANDPlaytest.h"
+#include "IInteractable.h"
+#include "BusinessManager.h"
+#include "RANDMenuWidget.h"
+#include "RANDGameMode.h"
+#include "RANDCampaignDirector.h"
+#include "RANDSideHustleComponent.h"
+#include "RANDSaveGameManager.h"
+#include "RANDSaveGame.h"
+#include "RANDStory.h"
 #include "DialogueComponent.h"
 #include "EconomyComponent.h"
 #include "HealthComponent.h"
@@ -21,6 +30,7 @@
 #include "WantedComponent.h"
 #include "EngineUtils.h"
 #include "GameFramework/PlayerController.h"
+#include "Kismet/GameplayStatics.h"
 #include "Misc/App.h"
 #include "NavigationPath.h"
 #include "NavigationSystem.h"
@@ -165,7 +175,8 @@ bool URANDPlaytest::DriveTowards(const FVector& To, float Dt)
 	};
 	for (TActorIterator<ARANDTrafficCar> It(GetWorld()); It; ++It) Look(*It, 230.0f);
 	for (TActorIterator<ARANDTaxi> It(GetWorld()); It; ++It) Look(*It, 240.0f);
-	for (TActorIterator<ARANDVehicle> It(GetWorld()); It; ++It) Look(*It, 220.0f);
+	// A car parked at the kerb is not going to move: creep past it.
+	for (TActorIterator<ARANDVehicle> It(GetWorld()); It; ++It) if (It->IsOccupied() || Total > CreepUntil) Look(*It, 200.0f);
 	for (TActorIterator<ARANDCharacter_NPC> It(GetWorld()); It; ++It) Look(*It, 150.0f);
 
 	float Want = 48.0f;
@@ -175,7 +186,10 @@ bool URANDPlaytest::DriveTowards(const FVector& To, float Dt)
 	const bool bThere = Left < 260.0f;
 	if (bThere || bBlocked) Want = 0.0f;
 
-	Blocked = bBlocked && Kmh < 4.0f ? Blocked + Dt : 0.0f;
+	Creep = bBlocked && Kmh < 4.0f && InTheWay.IsValid() && InTheWay->IsA<ARANDVehicle>() ? Creep + Dt : 0.0f;
+	if (Creep > 4.0f) { Creep = 0.0f; CreepUntil = Total + 6.0f; }
+	// Any kind of getting nowhere counts, or a wreck he keeps nudging would hold him for ever.
+	if (Kmh > 8.0f || bThere) Blocked = 0.0f; else if (Kmh < 4.0f) Blocked += Dt;
 	if (bBlocked && Kmh < 4.0f) Flow.Held += Dt;
 
 	// Pressing the pedal and going nowhere: back out with the wheel the other way.
@@ -250,7 +264,7 @@ void URANDPlaytest::EndFlowStep(const FString& Mission, const FString& Objective
 		Add(Flow.Hurt > 5.0f, FString::Printf(TEXT("lost %.0f health"), Flow.Hurt));
 		Add(Flow.Stuck > 0, FString::Printf(TEXT("stuck %d"), Flow.Stuck));
 		Add(Flow.Offers > 0, FString::Printf(TEXT("side offers %d"), Flow.Offers));
-		Add(Flow.Unread > 4.0f, FString::Printf(TEXT("message unread %.0f s"), Flow.Unread));
+		Add(Flow.Unread > 12.0f, FString::Printf(TEXT("a message waited %.0f s"), Flow.Unread));
 		Add(Flow.WrongPrompt > 1.0f, FString::Printf(TEXT("E meant something else %.0f s (%s)"), Flow.WrongPrompt, *Flow.WrongWho));
 		Say(FString::Printf(TEXT("FLOW | %s | %s | %.0f m | %.0f s | walk %.0f | drive %.0f | talk %.0f | phone %.0f | flee %.0f | %d msgs | %s"),
 			*Flow.Mission, Flow.Objective.IsEmpty() ? TEXT("(between missions)") : *Flow.Objective, Flow.Far / 100.0f, Flow.Seconds, Flow.Walk, Flow.Drive, Flow.Talk, Flow.Phone, Flow.Flee, Flow.Messages, *Notes));
@@ -312,7 +326,15 @@ void URANDPlaytest::PlayFlow()
 
 	const TArray<FRANDMessage>& Messages = Phone->GetMessages();
 	if (Messages.Num() > MessagesSeen) { Flow.Messages += Messages.Num() - MessagesSeen; MessagesSeen = Messages.Num(); BuzzAt = Total; }
-	const FRANDMessage* Question = Messages.FindByPredicate([](const FRANDMessage& M) { return M.Options.Num() > 0; });
+	while (Arrived.Num() < Messages.Num()) Arrived.Add(Total);
+	bool bReadingText = false;
+	for (int32 i = MessagesRead; i < Messages.Num(); ++i)
+	{
+		if (!Messages[i].bIsRead) { bReadingText = true; Flow.Unread = FMath::Max(Flow.Unread, Total - Arrived[i]); }
+		else if (i == MessagesRead) ++MessagesRead;
+	}
+	const FRANDMessage* Question = Messages.FindByPredicate([](const FRANDMessage& M) { return M.Options.Num() > 0 && !M.Options[0].ActionId.ToString().StartsWith(TEXT("Hustle")); });
+	if (!Question) Question = Messages.FindByPredicate([](const FRANDMessage& M) { return M.Options.Num() > 0; });
 
 	if (Flow.Seconds > 200.0f && Target && !bRescued)
 	{
@@ -347,7 +369,6 @@ void URANDPlaytest::PlayFlow()
 	{
 		LetGo();
 		Flow.Phone += Dt;
-		MessagesRead = Messages.Num();
 		if (Total < ReadUntil) return;
 		if (Question)
 		{
@@ -365,13 +386,12 @@ void URANDPlaytest::PlayFlow()
 		ReadUntil = Total + 0.5f;
 		return;
 	}
-	const bool bUnread = MessagesRead < Messages.Num() || Question;
-	if (bUnread) Flow.Unread += Dt;
+	// Plain texts are on screen as they come in; the phone only comes out to answer.
+	const bool bUnread = Question != nullptr;
 	if (bUnread && !bFlee && !Andre->GetVehicle() && Total > BuzzAt + 1.2f)
 	{
 		LetGo();
-		int32 Chars = 0;
-		for (int32 i = MessagesRead; i < Messages.Num(); ++i) Chars += Messages[i].MessageText.ToString().Len();
+		int32 Chars = Question->MessageText.ToString().Len();
 		Tap(EKeys::Tab);
 		ReadUntil = Total + 1.0f + Chars / FlowReadRate;
 		BuzzAt = Total;
@@ -404,7 +424,7 @@ void URANDPlaytest::PlayFlow()
 		if (!Target)
 		{
 			LetGo();
-			if (!bUnread) Flow.Nothing += Dt;
+			if (!bUnread && !bReadingText) Flow.Nothing += Dt;
 			else if (Andre->GetVehicle()) Tap(EKeys::F); // stops to answer
 			return;
 		}
@@ -459,4 +479,151 @@ void URANDPlaytest::PlayFlow()
 	}
 	if (!bFlee && Away < 200.0f && InReach) { Flow.WrongPrompt += Dt; Flow.WrongWho = InReach->GetClass()->GetName(); }
 	WalkTowards(Goal, 60.0f, Dt);
+}
+
+/** The ways a mission can go wrong for him, one after the other. */
+void URANDPlaytest::CaughtLab()
+{
+	ARANDCharacter* Andre = ARANDCharacter::Get(this);
+	ARANDHUD* HUD = ARANDHUD::Get(this);
+	const ARANDGameMode* GM = GetWorld()->GetAuthGameMode<ARANDGameMode>();
+	URANDSaveGameManager* Saves = GM->GetSaveManager();
+	URANDMissionManager* Missions = URANDMissionManager::Get(this);
+	URANDMissionSteps* Steps = URANDMissionSteps::Get(this);
+	URANDSideHustleComponent* Jobs = URANDSideHustleComponent::Get(this);
+	URANDCareerComponent* Career = Andre->GetCareerComponent();
+	UWantedComponent* Heat = Andre->GetWantedComponent();
+	const TArray<FRANDMessage>& Messages = HUD->GetPhoneWidget()->GetMessages();
+	LabTime += FApp::GetDeltaTime();
+	auto Go = [this]() { ++Lab; LabTime = 0.0f; };
+
+	FRANDMission Mission;
+	FString Objective;
+	if (Missions->GetActiveMission(Mission))
+	{
+		const int32 Now = Mission.Objectives.IndexOfByPredicate([](const FRANDObjective& O) { return !O.bIsComplete; });
+		if (Mission.Objectives.IsValidIndex(Now)) Objective = Mission.Objectives[Now].ObjectiveText.ToString();
+	}
+	auto Reach = [&]()
+	{
+		AActor* Target = Missions->GetObjectiveTarget();
+		if (!Target) return;
+		Andre->TeleportTo(Target->GetActorLocation() - Target->GetActorForwardVector() * 130.0f + FVector(0.0f, 0.0f, 30.0f), FRotator::ZeroRotator, false, true);
+		if (Target->Implements<UInteractable>() && IInteractable::Execute_CanInteract(Target, Andre)) IInteractable::Execute_OnInteract(Target, Andre);
+	};
+	// Puts him in the middle of the story by way of a save, as a player would come back to it.
+	auto LoadAt = [&](FName Story, int32 Side, bool bCarrying)
+	{
+		const FString Own = URANDSaveGame::GetSlotName();
+		Saves->SaveGame();
+		URANDSaveGame* Save = Cast<URANDSaveGame>(UGameplayStatics::LoadGameFromSlot(Own, 0));
+		if (!Save) return;
+		Save->ActiveMission = Story;
+		Save->SideJob = Side;
+		Save->bSideCarrying = bCarrying;
+		FRANDBusiness Route;
+		Route.BusinessName = RANDStory::Corridor;
+		Route.PassiveIncomePerHour = 4200.0f;
+		if (!RANDStory::Owns(Andre, RANDStory::Corridor)) Save->OwnedBusinesses.Add(Route);
+		UGameplayStatics::SaveGameToSlot(Save, Own, 0);
+		Saves->LoadGame(Own);
+	};
+
+	switch (Lab)
+	{
+	case 0:
+		if (LabTime < 4.0f || !GM->GetCampaignDirector()->IsReady()) break;
+		LoadAt(URANDCampaignDirector::Mission3ID, 1, true);
+		Go();
+		break;
+	case 1: // paid for the route, saved, came back
+		if (LabTime < 1.0f) break;
+		Check(Mission.Objectives.Num() == 2 && Objective.Contains(TEXT("first parcel")), FString::Printf(TEXT("back in mission 3 with the route paid: straight to '%s'"), *Objective));
+		Check(Jobs->GetRunning() == 1 && Jobs->IsCarrying() && Missions->GetSideTarget(), TEXT("the side job he was on is still on, and he still has the letter"));
+		Reach();
+		Go();
+		break;
+	case 2:
+	case 4: // the police, twice: once they take him, once they put him down
+	{
+		if (LabTime < 1.0f) break;
+		Check(Objective.Contains(TEXT("Lose the police")) && Heat->GetHeatLevel(EAgency::SAPS) >= EHeatLevel::Wanted, FString::Printf(TEXT("he has the parcel: '%s'"), *Objective));
+		Jobs->ResetOffer(); // free for work, so only the chase can be the reason
+		Check(!Jobs->OfferJob(), TEXT("nobody offers him work in the middle of a chase"));
+		ARANDCharacter_NPC* Someone = nullptr;
+		for (TActorIterator<ARANDCharacter_NPC> It(GetWorld()); It && !Someone; ++It) if (It->NPCType == ENPCType::Civilian) Someone = *It;
+		if (Someone) IInteractable::Execute_OnInteract(Someone, Andre);
+		Check(Someone && !HUD->IsInDialogue(), TEXT("nobody chats to him with the police behind him"));
+		if (Lab == 2) Andre->Arrest();
+		else UGameplayStatics::ApplyDamage(Andre, 1000.0f, nullptr, nullptr, nullptr);
+		MarkValue = 0.0f;
+		Go();
+		break;
+	}
+	case 3:
+		if (LabTime < 1.0f) break;
+		Check(Objective.Contains(TEXT("first parcel")) && Messages.ContainsByPredicate([](const FRANDMessage& M) { return M.MessageText.ToString().Contains(TEXT("They kept the parcel")); }),
+			FString::Printf(TEXT("arrested: they kept it, and he has to '%s'"), *Objective));
+		Reach();
+		Go();
+		break;
+	case 5:
+		if (Andre->GetHealthComponent()->IsDead()) MarkValue = LabTime; // give the mission a second once he is up
+		if (LabTime < MarkValue + 1.0f && LabTime < 30.0f) break;
+		Check(!Objective.Contains(TEXT("parcel")) && !Objective.Contains(TEXT("Lose")) && Messages.ContainsByPredicate([](const FRANDMessage& M) { return M.MessageText.ToString().Contains(TEXT("a boy who can run")); }),
+			TEXT("caught a second time: somebody else goes, and the story moves on"));
+		LoadAt(URANDCampaignDirector::Mission7ID, -1, false);
+		Go();
+		break;
+	case 6: // mid-sentence
+		if (LabTime < 1.0f) break;
+		Heat->SetHeat(EAgency::SAPS, 0.0f);
+		Reach();
+		MarkValue = HUD->IsInDialogue() ? 1.0f : 0.0f;
+		Heat->SetHeat(EAgency::SAPS, 30.0f);
+		Andre->Arrest();
+		Check(MarkValue > 0.0f && !HUD->IsInDialogue() && Objective.Contains(TEXT("Thandi")), TEXT("arrested in mid-conversation: it stops, and does not count"));
+		Go();
+		break;
+	case 7:
+		if (LabTime < 1.0f) break;
+		if (Objective.Contains(TEXT("Thandi")) && LabTime < 20.0f)
+		{
+			if (!HUD->IsInDialogue()) Reach(); else HUD->AdvanceDialogue();
+			break;
+		}
+		Check(Objective.Contains(TEXT("into the box")) && Steps->GetTimeLeft() > 40.0f && Steps->IsUrgent(), FString::Printf(TEXT("the clock is running: '%s', %.0f s"), *Objective, Steps->GetTimeLeft()));
+		Andre->TeleportTo(FVector(260.0f, -900.0f, 120.0f), FRotator::ZeroRotator, false, true);
+		Go();
+		break;
+	case 8:
+		if (LabTime < 50.0f) break;
+		Check(!Steps->WasLate() && Steps->GetTimeLeft() > 45.0f && Steps->GetTimeLeft() < 61.0f, FString::Printf(TEXT("late once: a minute more (%.0f s left)"), Steps->GetTimeLeft()));
+		Go();
+		break;
+	case 9:
+		if (LabTime < 65.0f) break;
+		Check(Steps->WasLate() && Steps->GetTimeLeft() < 0.0f && Objective.Contains(TEXT("into the box")), TEXT("late twice: no clock any more"));
+		Reach();
+		Go();
+		break;
+	case 10:
+		if (LabTime < 1.5f) break;
+		Check(Andre->GetEconomyComponent()->GetTransactionLog().ContainsByPredicate([](const FRANDTransaction& T) { return T.Source.Contains(TEXT("late stamp")) && FMath::IsNearlyEqual(T.Amount, 48000.0f, 1.0f); }),
+			TEXT("and it costs him a quarter: R48,000 instead of R64,000"));
+		// The end of the road.
+		Career->LoadState(Career->GetStage(), ERANDEnding::Destroyed);
+		Career->bEndingShown = false;
+		Check(!Saves->SaveGame() && !Saves->SaveGame(true), TEXT("they came for him: the last save from before that is safe"));
+		HUD->ShowEnding(ERANDEnding::Destroyed);
+		Check(!Saves->SaveGame(true), TEXT("also while he looks at the ending"));
+		HUD->GetMenuWidget()->Close();
+		Check(Saves->SaveGame(true), TEXT("once he plays on, it saves again"));
+		Go();
+		Step = 11;
+		StepTime = 0.0f;
+		break;
+	default:
+		break;
+	}
 }

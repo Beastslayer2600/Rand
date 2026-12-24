@@ -20,4 +20,5 @@ protected:
 private:
 	UFUNCTION() void HandleHourPassed(int32 Day, int32 Hour);
 	void Broadcast();
+	FString Last;
 };

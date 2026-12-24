@@ -50,6 +50,8 @@ public:
 	UPROPERTY() int32 DarkUntilHour = 0;
 	UPROPERTY() bool bFiledThisWeek = false;
 	UPROPERTY() int32 LastFiledDay = 0;
+	UPROPERTY() int32 SideJob = -1;
+	UPROPERTY() bool bSideCarrying = false;
 	UPROPERTY() int32 Mag = 12;
 	UPROPERTY() int32 Reserve = 24;
 };

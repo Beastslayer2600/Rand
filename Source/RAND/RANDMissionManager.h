@@ -106,6 +106,9 @@ public:
 	void SetPending(FName MissionID) { PendingMissionID = MissionID; }
 
 	/** Where the story is: the running mission, or the one about to start. */
+	/** He lost what he fetched: that step is to do again. */
+	void ReopenObjective(FName MissionID, int32 ObjectiveIndex);
+
 	FName GetStoryPosition() const { return ActiveMissionID.IsNone() ? PendingMissionID : ActiveMissionID; }
 
 	// --- Where to go --------------------------------------------------------

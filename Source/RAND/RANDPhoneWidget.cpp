@@ -112,10 +112,11 @@ void URANDPhoneWidget::AddMessage(const FString& Sender, const FText& Text,
 	Message.Sender = Sender;
 	Message.MessageText = Text;
 	Message.GameTimestamp = CurrentTimestamp();
-	Message.bIsRead = bIsOpen;
+	Message.bIsRead = bIsOpen && Page == 0; // on the money page he has not seen it
 	Message.Options = Options;
 
-	Messages.Add(Message);
+	const int32 Index = Messages.Add(Message);
+	if (!Message.bIsRead && HUDWidget.IsValid()) HUDWidget->ShowText(Index, Sender, Text.ToString(), Options.Num() > 0);
 	URANDAudio::Play(this, ERANDSound::Phone);
 	FindNextQuestion();
 
@@ -128,7 +129,8 @@ void URANDPhoneWidget::AddMessage(const FString& Sender, const FText& Text,
 void URANDPhoneWidget::FindNextQuestion()
 {
 	const int32 Before = PendingOptionMessage;
-	PendingOptionMessage = Messages.IndexOfByPredicate([](const FRANDMessage& M) { return M.Options.Num() > 0; });
+	PendingOptionMessage = Messages.IndexOfByPredicate([](const FRANDMessage& M) { return M.Options.Num() > 0 && !M.Options[0].ActionId.ToString().StartsWith(TEXT("Hustle_")); });
+	if (PendingOptionMessage == INDEX_NONE) PendingOptionMessage = Messages.IndexOfByPredicate([](const FRANDMessage& M) { return M.Options.Num() > 0; });
 	if (PendingOptionMessage != Before) QuestionShownAt = GetWorld()->GetRealTimeSeconds();
 }
 
@@ -164,6 +166,13 @@ int32 URANDPhoneWidget::GetUnreadCount() const
 void URANDPhoneWidget::MarkAllRead()
 {
 	for (FRANDMessage& Message : Messages) Message.bIsRead = true;
+	if (HUDWidget.IsValid()) HUDWidget->ClearTexts();
+}
+
+void URANDPhoneWidget::MarkRead(int32 Index)
+{
+	if (Messages.IsValidIndex(Index)) Messages[Index].bIsRead = true;
+	UpdateNotification();
 }
 
 FString URANDPhoneWidget::CurrentTimestamp() const
@@ -203,6 +212,7 @@ void URANDPhoneWidget::TurnPage(int32 Direction)
 {
 	if (!bIsOpen) return;
 	Page = (Page + Direction + 3) % 3;
+	if (Page == 0) MarkAllRead();
 	RebuildMessageList();
 	RebuildOptions();
 }

@@ -1,4 +1,4 @@
-// Copyright Fortitudo Studio. All Rights Reserved.
+﻿// Copyright Fortitudo Studio. All Rights Reserved.
 
 #pragma once
 
@@ -34,5 +34,7 @@ private:
 	void StartMission11();
 	void Finish();
 
+	/** What he did with everything he had seen, if nobody offered him the seat. */
+	bool bTold = false;
 	FTimerHandle BindTimer;
 };

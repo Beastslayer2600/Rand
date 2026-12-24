@@ -10,6 +10,7 @@
 #include "RANDCombatComponent.h"
 #include "RANDAudio.h"
 #include "RANDMissionManager.h"
+#include "IInteractable.h"
 #include "RANDMissionSteps.h"
 #include "RANDMinimapWidget.h"
 #include "RANDVehicle.h"
@@ -241,8 +242,14 @@ TSharedRef<SWidget> URANDHUDWidget::RebuildWidget()
 		PhoneNotificationText->SetColorAndOpacity(FSlateColor(FLinearColor(0.30f, 0.85f, 0.45f)));
 		PhoneNotificationText->SetJustification(ETextJustify::Center);
 		PhoneNotificationText->SetFont(FCoreStyle::GetDefaultFontStyle("Bold", 14));
-		PhonePlate = RANDUI::Panel(WidgetTree, FMargin(18.0f, 9.0f), FLinearColor(0.01f, 0.01f, 0.01f, 0.7f), 8.0f);
-		PhonePlate->SetContent(PhoneNotificationText);
+		PhonePlate = RANDUI::Panel(WidgetTree, FMargin(18.0f, 9.0f), FLinearColor(0.01f, 0.01f, 0.01f, 0.82f), 8.0f);
+		UVerticalBox* PhoneColumn = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass());
+		PhoneWords = RANDUI::Text(WidgetTree, TEXT(""), 16.0f, RANDUI::Paper);
+		PhoneWords->SetJustification(ETextJustify::Center);
+		PhoneWords->SetWrapTextAt(600.0f);
+		PhoneColumn->AddChildToVerticalBox(PhoneNotificationText);
+		PhoneColumn->AddChildToVerticalBox(PhoneWords);
+		PhonePlate->SetContent(PhoneColumn);
 		PhonePlate->SetVisibility(ESlateVisibility::Collapsed);
 		UCanvasPanelSlot* NotifSlot = Root->AddChildToCanvas(PhonePlate);
 		NotifSlot->SetAnchors(FAnchors(0.5f, 0.0f));
@@ -539,7 +546,17 @@ void URANDHUDWidget::UpdateRadioLine()
 	if (Radio)
 	{
 		bRadioLineActive = true;
-		InteractionText->SetText(FText::FromString(Radio->GetDisplayString()));
+		// Pulled up beside whoever he came for: say how to get to them.
+		bool bGetOut = false;
+		if (const URANDMissionManager* Missions = BoundMissions.Get(); Missions && Vehicle->GetSpeedKmh() < 10.0f)
+		{
+			for (AActor* Target : { Missions->GetObjectiveTarget(), Missions->GetSideTarget() })
+			{
+				if (Target && Target->Implements<UInteractable>() && IInteractable::Execute_CanInteract(Target, Vehicle)
+					&& FVector::Dist2D(Target->GetActorLocation(), Vehicle->GetActorLocation()) < 1500.0f) bGetOut = true;
+			}
+		}
+		InteractionText->SetText(FText::FromString(bGetOut ? FString(TEXT("[F]  Get out")) : Radio->GetDisplayString()));
 		InteractionText->SetVisibility(ESlateVisibility::HitTestInvisible);
 		return;
 	}
@@ -579,9 +596,51 @@ void URANDHUDWidget::HandleMinutePassed(int32, int32, int32)
 
 void URANDHUDWidget::SetPhoneNotification(bool bShow, const FString& Who, bool bReplyWaiting)
 {
-	if (!PhonePlate) return;
-	PhoneNotificationText->SetText(FText::FromString(bReplyWaiting ? Who + TEXT(" is waiting for an answer   [Tab]") : TEXT("Message from ") + Who + TEXT("   [Tab]")));
-	PhonePlate->SetVisibility(bShow ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+	bPlateWanted = bShow;
+	PlateLine = bReplyWaiting ? Who + TEXT(" is waiting for an answer   [Tab]") : TEXT("Message from ") + Who + TEXT("   [Tab]");
+}
+
+void URANDHUDWidget::UpdateTexts(float DeltaTime)
+{
+	if (!PhonePlate || !PhoneWords) return;
+	const ARANDHUD* HUD = ARANDHUD::Get(this);
+	URANDPhoneWidget* Phone = HUD ? HUD->GetPhoneWidget() : nullptr;
+	// He is talking to whoever sent it: he hears it in person, and "come see me" afterwards makes no sense.
+	if (Phone && HUD->IsInDialogue())
+	{
+		const FString Speaker = HUD->GetSpeaker();
+		for (int32 i = Texts.Num() - 1; i >= 0; --i)
+		{
+			if (Texts[i].bAsks || Texts[i].Who != Speaker) continue;
+			const int32 Heard = Texts[i].Index;
+			Texts.RemoveAt(i);
+			if (i == 0) TextAge = 0.0f;
+			Phone->MarkRead(Heard);
+		}
+	}
+	// One voice at a time: nothing over a conversation, and not while he has the phone out.
+	if (!Phone || Phone->IsOpen() || HUD->IsInDialogue() || GetWorld()->IsPaused() || (Texts.IsEmpty() && !bPlateWanted))
+	{
+		PhonePlate->SetVisibility(ESlateVisibility::Collapsed);
+		return;
+	}
+	const bool bReading = Texts.Num() > 0;
+	PhoneNotificationText->SetText(FText::FromString(!bReading ? PlateLine : Texts[0].Who + (Texts[0].bAsks ? TEXT("   [Tab] to answer") : TEXT(""))));
+	PhoneWords->SetVisibility(bReading ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+	if (bReading) PhoneWords->SetText(FText::FromString(Texts[0].Words));
+	PhonePlate->SetVisibility(ESlateVisibility::HitTestInvisible);
+	if (!bReading) return;
+	TextAge += DeltaTime;
+	if (TextAge < 2.0f + Texts[0].Words.Len() / 16.0f) return; // time to find it, then an ordinary reader's pace
+	const int32 Read = Texts[0].Index;
+	Texts.RemoveAt(0);
+	TextAge = 0.0f;
+	Phone->MarkRead(Read);
+}
+
+void URANDHUDWidget::AnnounceMission()
+{
+	if (const URANDMissionManager* Missions = BoundMissions.Get()) HandleMissionStarted(Missions->GetActiveMissionID());
 }
 
 void URANDHUDWidget::HandleMissionStarted(FName MissionID)
@@ -589,7 +648,9 @@ void URANDHUDWidget::HandleMissionStarted(FName MissionID)
 	FRANDMission Mission;
 	if (BoundMissions.IsValid() && BoundMissions->GetMission(MissionID, Mission) && Mission.Objectives.Num() > 0)
 	{
-		AddBanner(Mission.MissionName.ToString(), Mission.Objectives[0].ObjectiveText.ToString(), RANDUI::Gold);
+		// Usually the first step; the one he has to do over if he was caught.
+		const int32 Now = FMath::Max(0, Mission.Objectives.IndexOfByPredicate([](const FRANDObjective& O) { return !O.bIsComplete; }));
+		AddBanner(Mission.MissionName.ToString(), Mission.Objectives[Now].ObjectiveText.ToString(), RANDUI::Gold);
 	}
 	UpdateMissionDisplay();
 }

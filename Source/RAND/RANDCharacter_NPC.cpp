@@ -20,6 +20,7 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "RANDHUD.h"
+#include "RANDUIStyle.h"
 #include "Misc/CommandLine.h"
 #include "Misc/PackageName.h"
 #include "Misc/Parse.h"
@@ -214,6 +215,23 @@ void ARANDCharacter_NPC::Dodge(const FVector& Push)
 	LaunchCharacter(Push + FVector(0.0f, 0.0f, 140.0f), true, true);
 }
 
+void ARANDCharacter_NPC::WalkOff()
+{
+	SetLifeSpan(180.0f);
+	GetWorldTimerManager().SetTimer(LeaveTimer, FTimerDelegate::CreateWeakLambda(this, [this]()
+	{
+		const ARANDCharacter* Player = ARANDCharacter::Get(this);
+		const float Away = Player ? FVector::Dist(Player->GetActorLocation(), GetActorLocation()) : MAX_flt;
+		if (Away > 6000.0f || (Away > 2000.0f && !WasRecentlyRendered(1.0f))) Destroy();
+	}), 1.0f, true);
+}
+
+void ARANDCharacter_NPC::Stay()
+{
+	SetLifeSpan(0.0f);
+	GetWorldTimerManager().ClearTimer(LeaveTimer);
+}
+
 void ARANDCharacter_NPC::AlertNearby(const UObject* WorldContext, const FVector& Where, float Radius)
 {
 	for (TActorIterator<ARANDCharacter_NPC> It(WorldContext->GetWorld()); It; ++It)
@@ -255,6 +273,13 @@ FText ARANDCharacter_NPC::GetInteractionPrompt_Implementation() const
 void ARANDCharacter_NPC::OnInteract_Implementation(AActor* Interactor)
 {
 	if (!DialogueComponent) return;
+	const ARANDCharacter* Player = Cast<ARANDCharacter>(Interactor);
+	if (Player && Player->GetWantedComponent()->GetHeatLevel(EAgency::SAPS) >= EHeatLevel::Wanted)
+	{
+		// He would be rooted to the spot while they close in.
+		ARANDHUD::Notify(this, TEXT("Not with the police behind you. Lose them first."), RANDUI::Bad);
+		return;
+	}
 	if (Interactor)
 	{
 		const FVector To = Interactor->GetActorLocation() - GetActorLocation();

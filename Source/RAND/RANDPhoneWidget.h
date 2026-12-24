@@ -93,6 +93,10 @@ public:
 	/** The question on screen, empty when there is none. */
 	FString GetPendingText() const { return Messages.IsValidIndex(PendingOptionMessage) ? Messages[PendingOptionMessage].MessageText.ToString() : FString(); }
 
+	/** He read it off the top of the screen, without taking the phone out. */
+	void MarkRead(int32 Index);
+	void MarkAllRead();
+
 	/** Left and right arrow: messages, money, people. */
 	void TurnPage(int32 Direction);
 
@@ -134,12 +138,11 @@ private:
 	void AddMessage(const FString& Sender, const FText& Text, const TArray<FRANDMessageOption>& Options);
 	void RebuildMessageList();
 	void RebuildOptions();
-	void MarkAllRead();
 	FString CurrentTimestamp() const;
 
 	void SelectOption(int32 OptionIndex);
 	void UpdateNotification();
 
-	/** Oldest question first, so a later offer never buries a campaign choice. */
+	/** The story's question first, then side jobs, oldest first: an offer never buries a campaign choice. */
 	void FindNextQuestion();
 };

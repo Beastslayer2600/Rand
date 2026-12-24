@@ -18,6 +18,7 @@
  *   -RANDPlaytest=hits     crash lab: a pole, another car, a pedestrian, then repair
  *   -RANDPlaytest=traffic head on into a coupe and a minibus that are being driven
  *   -RANDPlaytest=audit    saves, endings, resting and sprinting done in the wrong order
+ *   -RANDPlaytest=caught   arrested and beaten down in a chase, late twice for the tender box, talking while wanted
  *   -RANDPlaytest=soak     five minutes of traffic, with wrecks left in the road
  *   -RANDPlaytest=jobs     play every side job, then check load shedding
  *   -RANDPlaytest=sound    write every sound to Saved/Playtest/sound.wav
@@ -65,6 +66,7 @@ private:
 	void TrafficLab();
 	void SideJobLab();
 	void AuditLab();
+	void CaughtLab();
 	void PeopleLab();
 	void SoakLab();
 	double SoakMark = 0.0;
@@ -103,6 +105,8 @@ private:
 	bool bStepLeft = false, bNoCar = false, bCarWanted = false, bParked = false, bRescued = false;
 	FString Reading;
 	TWeakObjectPtr<const AActor> InTheWay;
+	TArray<float> Arrived;
+	float Creep = 0.0f, CreepUntil = -1.0f;
 	void Say(const FString& What);
 	void Hold(const FKey& InKey, bool bDown);
 	void LetGo();

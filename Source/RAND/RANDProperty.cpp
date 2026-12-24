@@ -76,6 +76,9 @@ void ARANDProperty::OnInteract_Implementation(AActor* Interactor)
 
 	URANDEconomyComponent* Economy = Buyer->GetEconomyComponent();
 	if (!Economy) return;
+	// One of these doors is where a mission sends him for wors. A building is not bought by accident.
+	ARANDHUD* HUD = ARANDHUD::Get(this);
+	if (HUD && Economy->GetBalance() >= PurchasePrice && !HUD->Confirm(FName(*PropertyName), FString::Printf(TEXT("E again: buy %s for %s."), *PropertyName, *ARANDHUD::Rand(PurchasePrice)))) return;
 	if (!Economy->DeductFunds(PurchasePrice, FString::Printf(TEXT("Property: %s"), *PropertyName)))
 	{
 		ARANDHUD::Notify(this, FString::Printf(TEXT("You are %s short."), *ARANDHUD::Rand(PurchasePrice - Economy->GetBalance())), RANDUI::Bad);

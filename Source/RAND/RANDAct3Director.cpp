@@ -86,6 +86,7 @@ void URANDAct3Director::StartMission10()
 
 void URANDAct3Director::StartMission11()
 {
+	bTold = false;
 	const ARANDCharacter* Player = ARANDCharacter::Get(this);
 	const bool bInvited = Player && (Player->GetCareerComponent()->GetDirt() >= 2 || Owns(Player, Yard));
 	Send(this, TEXT("Thandi Mokoena"), TEXT("Come to the office one more time. Use the front door."));
@@ -103,7 +104,7 @@ void URANDAct3Director::StartMission11()
 			else
 			{
 				Ask(this, TEXT("Thandi Mokoena"), TEXT("So what will you do with everything you've seen?"),
-					{ Reply(TEXT("Give it all to the Public Protector"), TEXT("M11_Tell")), Reply(TEXT("Go home"), TEXT("M11_Walk")) });
+					{ Reply(TEXT("Give it all to the Public Protector"), TEXT("M11_Tell")), Reply(TEXT("Go home"), TEXT("M11_Home")) });
 			}
 		}) });
 }
@@ -130,12 +131,16 @@ void URANDAct3Director::Finish()
 	}
 	else if (Career->GetDirt() <= 1)
 	{
-		Send(this, TEXT("Sipho Dlamini"), TEXT("You could have taken the building. You took the door instead."));
+		// Nobody with a dirt count this low was offered the seat.
+		Send(this, TEXT("Sipho Dlamini"), bTold ? TEXT("They read your name on the radio. My mother asked if I know you. I said yes, before she finished asking.")
+			: TEXT("They never offered you the building. That's how I knew you'd be fine. Come eat."));
 		Career->ResolveEnding(ERANDEnding::Legitimate);
 	}
 	else
 	{
-		Send(this, TEXT("Bra Mike"), TEXT("Nobody leaves with a full bag. You left with a full bag. Don't come back to count it."));
+		Send(this, TEXT("Bra Mike"), Player->GetEconomyComponent()->GetBalance() >= URANDCareerComponent::RichZAR
+			? TEXT("Nobody leaves with a full bag. You left with a full bag. Don't come back to count it.")
+			: TEXT("You left. That's all you left with. Some people don't even get that."));
 		Career->ResolveEnding(ERANDEnding::RichOut);
 	}
 }
@@ -183,8 +188,14 @@ void URANDAct3Director::HandlePhoneOption(FName ActionId)
 		Send(this, TEXT("Thandi Mokoena"), TEXT("Then stay hungry. The table does not wait."));
 		Steps->Answered(Mission11ID);
 	}
+	else if (ActionId == TEXT("M11_Home"))
+	{
+		Send(this, TEXT("Thandi Mokoena"), TEXT("Good. One of us should."));
+		Steps->Answered(Mission11ID);
+	}
 	else if (ActionId == TEXT("M11_Tell"))
 	{
+		bTold = true;
 		Send(this, TEXT("Thandi Mokoena"), TEXT("Leave my name out of it. ...No. Put it in."));
 		Steps->Answered(Mission11ID);
 	}

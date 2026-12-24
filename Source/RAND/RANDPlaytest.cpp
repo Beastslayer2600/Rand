@@ -95,6 +95,7 @@ void URANDPlaytest::ChooseMode()
 	if (IsMode(TEXT("jobs"))) Step = 33;
 	if (IsMode(TEXT("flow")) || IsMode(TEXT("flowfoot")) || IsMode(TEXT("flowclean"))) Step = 37;
 	if (IsMode(TEXT("audit"))) Step = 34;
+	if (IsMode(TEXT("caught"))) Step = 38;
 	if (IsMode(TEXT("soak"))) Step = 35;
 	if (IsMode(TEXT("sound")))
 	{
@@ -406,6 +407,9 @@ void URANDPlaytest::Tick(float DeltaTime)
 		break;
 	case 36:
 		PeopleLab();
+		break;
+	case 38:
+		CaughtLab();
 		break;
 	case 37:
 		PlayFlow();
@@ -1108,6 +1112,33 @@ void URANDPlaytest::TrafficLab()
 	if (!Traffic) { Check(false, TEXT("there is traffic")); Step = 11; return; }
 	const bool bTaxi = Lab == 2 || Lab == 3;
 
+	if (Lab == 4) // a nudge from behind is not the end of a taxi
+	{
+		AActor* Taxi = LabTime < 3.0f ? nullptr : Traffic->FindDriving(ARANDTaxi::StaticClass());
+		if (LabTime > 90.0f) { Check(false, TEXT("found a taxi to nudge")); Step = 11; StepTime = 0.0f; }
+		if (!Taxi) return;
+		Car->Repair();
+		LabProp = Taxi;
+		const FVector Ahead = Taxi->GetActorForwardVector(), At = Taxi->GetActorLocation() - Ahead * 650.0f;
+		Car->SetActorTransform(FTransform(Ahead.Rotation(), FVector(At.X, At.Y, 30.0f)), false, nullptr, ETeleportType::TeleportPhysics);
+		Car->GetMesh()->SetPhysicsLinearVelocity(Ahead * (Taxi->GetVelocity().Size() + 25.0f / 0.036f));
+		MarkValue = 0.0f;
+		Lab = 5;
+		LabTime = 0.0f;
+		return;
+	}
+	if (Lab == 5)
+	{
+		const ARANDTaxi* Taxi = Cast<ARANDTaxi>(LabProp.Get());
+		if (Taxi && Taxi->IsKnockedAway()) MarkValue = 1.0f;
+		const bool bGoing = Taxi && MarkValue > 0.0f && !Taxi->IsKnockedAway() && Taxi->GetVelocity().Size() > 500.0f;
+		if (!bGoing && LabTime < 40.0f) return;
+		Check(bGoing, FString::Printf(TEXT("a nudged minibus drives on (%s, %.0f s)"), MarkValue > 0.0f ? TEXT("it was knocked") : TEXT("it was never touched"), LabTime));
+		Step = 11;
+		StepTime = 0.0f;
+		return;
+	}
+
 	if (Lab == 0 || Lab == 2) // wait for one in the middle of a block, then meet it head on
 	{
 		if (LabTime < 3.0f) return;
@@ -1139,8 +1170,8 @@ void URANDPlaytest::TrafficLab()
 		const ARANDTaxi* Taxi = Cast<ARANDTaxi>(LabProp.Get());
 		Check(Crush > 10.0f && Taxi && Taxi->IsKnockedAway(), FString::Printf(TEXT("head on into a moving minibus: %.0f cm crush, and it is shoved off its line"), Crush));
 		Snap(TEXT("traffic_taxi"));
-		Step = 11;
-		StepTime = 0.0f;
+		Lab = 4;
+		LabTime = 0.0f;
 		return;
 	}
 	int32 Now = 0;

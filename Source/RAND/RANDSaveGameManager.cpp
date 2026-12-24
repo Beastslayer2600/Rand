@@ -25,6 +25,7 @@
 #include "RANDSideHustleComponent.h"
 #include "RANDUIStyle.h"
 #include "RANDPhoneWidget.h"
+#include "RANDMenuWidget.h"
 #include "EngineUtils.h"
 #include "Misc/CommandLine.h"
 #include "Kismet/GameplayStatics.h"
@@ -155,6 +156,13 @@ bool URANDSaveGameManager::SaveGame(bool bAuto)
 	ARANDCharacter* Player = ARANDCharacter::Get(this);
 	// Never overwrite a good save with an empty one.
 	if (!Save || !Player || (Player->GetHealthComponent() && Player->GetHealthComponent()->IsDead())) return false;
+	// The autosave from before they came for him is his way back in. Keep it.
+	// Once he has chosen to play on after that ending, it is his game again and saves like any other.
+	if (const URANDCareerComponent* Career = Player->GetCareerComponent(); Career && Career->GetEnding() == ERANDEnding::Destroyed)
+	{
+		const ARANDHUD* HUD = ARANDHUD::Get(this);
+		if (!Career->bEndingShown || (HUD && HUD->GetMenuWidget() && HUD->GetMenuWidget()->GetMenu() == ERANDMenu::Ending)) return false;
+	}
 	Save->SavedAt = FDateTime::UtcNow();
 	Save->Run = Run;
 
@@ -206,6 +214,11 @@ bool URANDSaveGameManager::SaveGame(bool bAuto)
 		Save->Minute = Clock->GetCurrentMinute();
 	}
 	if (URANDMissionManager* Missions = URANDMissionManager::Get(this)) Save->ActiveMission = Missions->GetStoryPosition();
+	if (const URANDSideHustleComponent* Jobs = URANDSideHustleComponent::Get(this))
+	{
+		Save->SideJob = Jobs->GetRunning();
+		Save->bSideCarrying = Jobs->IsCarrying();
+	}
 	return UGameplayStatics::SaveGameToSlot(Save, URANDSaveGame::GetSlotName(bAuto), 0);
 }
 
@@ -272,6 +285,7 @@ bool URANDSaveGameManager::LoadGame(const FString& Slot)
 	}
 
 	RestoreCampaign(Save->ActiveMission);
+	if (URANDSideHustleComponent* Jobs = URANDSideHustleComponent::Get(this)) Jobs->Resume(Save->SideJob, Save->bSideCarrying);
 	if (ARANDHUD* HUD = ARANDHUD::Get(this)) HUD->SetQuiet(false);
 	ARANDHUD::Notify(this, TEXT("Loaded."), RANDUI::Good);
 	if (ARANDHUD* HUD = ARANDHUD::Get(this)) HUD->HandleLoaded();
@@ -288,6 +302,8 @@ void URANDSaveGameManager::RestoreCampaign(FName MissionID)
 	// Mission 1 restarts from its first step, which is where a new session already is.
 	if (MissionID == ARANDMission_Consultation::MissionID) return;
 	GM->GetMissionSteps()->Cancel();
+	// Nor do the texts of the life he just left; the mission sends its own again.
+	if (URANDPhoneWidget* Phone = URANDPhoneWidget::GetPhone(this)) Phone->MarkAllRead();
 
 	if (ARANDMission_Consultation* First = Cast<ARANDMission_Consultation>(
 		UGameplayStatics::GetActorOfClass(this, ARANDMission_Consultation::StaticClass()))) First->Retire();

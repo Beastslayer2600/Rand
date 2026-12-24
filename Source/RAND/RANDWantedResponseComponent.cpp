@@ -14,6 +14,7 @@
 #include "WantedComponent.h"
 #include "RANDLanguageTypes.h"
 #include "Kismet/GameplayStatics.h"
+#include "Camera/PlayerCameraManager.h"
 #include "Engine/World.h"
 #include "TimerManager.h"
 #include "NavigationSystem.h"
@@ -94,7 +95,7 @@ void URANDWantedResponseComponent::EnsureUnitCount(int32 Desired)
 	while (ActiveUnits.Num() > Desired)
 	{
 		ARANDCharacter_NPC* Extra = ActiveUnits.Pop();
-		if (IsValid(Extra)) Extra->SetLifeSpan(20.0f); // walks off, rather than vanishing in front of him
+		if (IsValid(Extra)) Extra->WalkOff();
 	}
 
 	ARANDCharacter* Player = ARANDCharacter::Get(this);
@@ -115,16 +116,28 @@ ARANDCharacter_NPC* URANDWantedResponseComponent::SpawnUnit(const FVector& Aroun
 	UWorld* World = GetWorld();
 	if (!World) return nullptr;
 
-	// Reachable, but not on top of him.
+	// Reachable, not on top of him, round a corner or behind his back, and not all from the same side.
 	FVector SpawnLoc = Around + FVector(SpawnRadius, 0.0f, 0.0f);
+	const APlayerCameraManager* Eye = UGameplayStatics::GetPlayerCameraManager(this, 0);
+	float Best = -1.0f;
 	if (UNavigationSystemV1* Nav = UNavigationSystemV1::GetCurrent(World))
 	{
-		for (int32 Try = 0; Try < 10; ++Try)
+		for (int32 Try = 0; Try < 24; ++Try)
 		{
 			FNavLocation Result;
-			if (!Nav->GetRandomReachablePointInRadius(Around, SpawnRadius * 1.6f, Result)) break;
-			SpawnLoc = Result.Location + FVector(0.0f, 0.0f, 100.0f);
-			if (FVector::Dist2D(SpawnLoc, Around) > 1200.0f) break;
+			if (!Nav->GetRandomReachablePointInRadius(Around, SpawnRadius * 2.0f, Result)) break;
+			const FVector Spot = Result.Location + FVector(0.0f, 0.0f, 100.0f);
+			if (FVector::Dist2D(Spot, Around) < 1200.0f) continue;
+			const bool bSeen = Eye && ((Spot - Eye->GetCameraLocation()).GetSafeNormal() | Eye->GetCameraRotation().Vector()) > 0.5f
+				&& !World->LineTraceTestByObjectType(Eye->GetCameraLocation(), Spot, FCollisionObjectQueryParams(ECC_WorldStatic));
+			float Score = bSeen ? 0.0f : 10.0f;
+			float Apart = 2.0f;
+			for (const ARANDCharacter_NPC* Other : ActiveUnits)
+			{
+				if (IsValid(Other)) Apart = FMath::Min(Apart, 1.0f - ((Other->GetActorLocation() - Around).GetSafeNormal2D() | (Spot - Around).GetSafeNormal2D()));
+			}
+			Score += Apart;
+			if (Score > Best) { Best = Score; SpawnLoc = Spot; }
 		}
 	}
 
@@ -150,7 +163,7 @@ void URANDWantedResponseComponent::CheckArrest()
 	ARANDCharacter_NPC* Officer = nullptr;
 	for (TActorIterator<ARANDCharacter_NPC> It(GetWorld()); It && !Officer; ++It)
 	{
-		if (It->NPCType == ENPCType::Police && !It->GetHealthComponent()->IsDead() && FVector::Dist(It->GetActorLocation(), Player->GetActorLocation()) < 180.0f) Officer = *It;
+		if (It->NPCType == ENPCType::Police && !It->IsLeaving() && !It->GetHealthComponent()->IsDead() && FVector::Dist(It->GetActorLocation(), Player->GetActorLocation()) < 180.0f) Officer = *It;
 	}
 	if (!Officer)
 	{

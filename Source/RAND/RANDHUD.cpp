@@ -232,6 +232,15 @@ void ARANDHUD::ShowDialogue(URANDDialogueComponent* Dialogue)
 }
 
 bool ARANDHUD::IsInDialogue() const { return DialogueWidget && DialogueWidget->IsActive(); }
+void ARANDHUD::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+	if (HUDWidget) HUDWidget->UpdateTexts(DeltaSeconds);
+}
+
+FString ARANDHUD::GetSpeaker() const { return DialogueWidget ? DialogueWidget->GetSpeaker() : FString(); }
+void ARANDHUD::DropDialogue() { if (DialogueWidget) DialogueWidget->Drop(); }
+void ARANDHUD::AnnounceMission() { if (HUDWidget) HUDWidget->AnnounceMission(); }
 bool ARANDHUD::AdvanceDialogue() { return DialogueWidget && DialogueWidget->Advance(); }
 
 void ARANDHUD::ChooseOption(int32 Index)

@@ -44,6 +44,9 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Career")
 	ERANDEnding GetEnding() const { return Ending; }
 
+	/** What it takes to walk away and call it rich. */
+	static constexpr float RichZAR = 500000.0f;
+
 	UFUNCTION(BlueprintPure, Category = "Career")
 	bool IsCampaignComplete() const { return Ending != ERANDEnding::None; }
 

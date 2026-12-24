@@ -3,6 +3,7 @@
 #include "RANDTraffic.h"
 #include "RANDAudio.h"
 #include "RANDCharacter.h"
+#include "RANDCharacter_NPC.h"
 #include "RANDHUD.h"
 #include "RANDVehicle.h"
 #include "Components/BoxComponent.h"
@@ -69,6 +70,14 @@ void ARANDTaxi::BeginPlay()
 }
 
 bool ARANDTaxi::IsKnockedAway() const { return Shell->IsSimulatingPhysics(); }
+
+void ARANDTaxi::Settle()
+{
+	Shell->SetPhysicsLinearVelocity(FVector::ZeroVector);
+	Shell->SetPhysicsAngularVelocityInDegrees(FVector::ZeroVector);
+	Shell->SetSimulatePhysics(false);
+	Shell->ComponentVelocity = FVector::ZeroVector;
+}
 
 // --- The coupe ----------------------------------------------------------------
 
@@ -201,8 +210,8 @@ TArray<FString> ARANDTraffic::Describe() const
 		const FDriver& D = Drivers[i];
 		if (!D.Body.IsValid()) continue;
 		const int32* Holder = Junctions.Find(D.Y * Streets.Num() + D.X);
-		Out.Add(FString::Printf(TEXT("%d %s at %.0f,%.0f dir %d to junction %d,%d%s speed %.0f clear %.0f waited %.0f stuck %.0f, junction held by %d"), i, *D.Body->GetName(), D.Body->GetActorLocation().X, D.Body->GetActorLocation().Y,
-			D.Dir, D.X, D.Y, D.bTurning ? TEXT(" (turning)") : TEXT(""), D.Speed, D.Clear, D.Waited, D.Stuck, Holder ? *Holder : -1));
+		Out.Add(FString::Printf(TEXT("%d %s at %.0f,%.0f dir %d to junction %d,%d%s speed %.0f clear %.0f waited %.0f stuck %.0f for %s, junction held by %d"), i, *D.Body->GetName(), D.Body->GetActorLocation().X, D.Body->GetActorLocation().Y,
+			D.Dir, D.X, D.Y, D.bTurning ? TEXT(" (turning)") : TEXT(""), D.Speed, FMath::Min(D.Clear, 9999.0f), D.Waited, D.Stuck, D.InFront.IsValid() ? *D.InFront->GetName() : TEXT("nobody"), Holder ? *Holder : -1));
 	}
 	return Out;
 }
@@ -295,7 +304,11 @@ float ARANDTraffic::LookAhead(FDriver& D) const
 	for (const FHitResult& Hit : Hits)
 	{
 		// Triggers and prompts are not obstacles; people and metal are.
-		if (Hit.GetComponent() && Hit.GetComponent()->GetCollisionResponseToChannel(ECC_Pawn) == ECR_Block) Clear = FMath::Min(Clear, Hit.Distance - 130.0f);
+		if (Hit.GetComponent() && Hit.GetComponent()->GetCollisionResponseToChannel(ECC_Pawn) == ECR_Block && Hit.Distance - 130.0f < Clear)
+		{
+			Clear = Hit.Distance - 130.0f;
+			D.InFront = Hit.GetActor();
+		}
 	}
 	return Clear;
 }
@@ -376,7 +389,11 @@ void ARANDTraffic::Drive(int32 Index, float Dt)
 	TotalDistance += Step;
 
 	const bool bTaxi = Body->IsA<ARANDTaxi>();
-	Body->SetActorLocationAndRotation(FVector(At, TrafficRoadHeight + (bTaxi ? 82.0f : 0.0f)), FRotator(0.0f, FMath::RadiansToDegrees(FMath::Atan2(Facing.Y, Facing.X)), 0.0f));
+	Body->SetActorLocationAndRotation(FVector(At, TrafficRoadHeight + (bTaxi ? 82.0f : 0.0f)) + D.Off, FRotator(0.0f, FMath::RadiansToDegrees(FMath::Atan2(Facing.Y, Facing.X)) + D.OffYaw, 0.0f));
+	Body->GetRootComponent()->ComponentVelocity = FVector(Facing * D.Speed, 0.0f); // moved by hand, so whoever hits it has to be told
+	const float Straighten = FMath::Max(0.0f, 1.0f - Step / 500.0f);
+	D.Off *= Straighten;
+	D.OffYaw *= Straighten;
 	if (ARANDTrafficCar* Car = Cast<ARANDTrafficCar>(Body))
 	{
 		Car->Speed = D.Speed;
@@ -390,6 +407,12 @@ void ARANDTraffic::Drive(int32 Index, float Dt)
 	if (D.Waited > 2.5f)
 	{
 		D.Waited = -4.0f;
+		// Somebody on foot and a car can wait for each other all day: the one on foot gives way.
+		if (ARANDCharacter_NPC* Walker = Cast<ARANDCharacter_NPC>(D.InFront.Get()))
+		{
+			const FVector Side = Body->GetActorRightVector();
+			Walker->Dodge(Side * (((Walker->GetActorLocation() - Body->GetActorLocation()) | Side) >= 0.0f ? 420.0f : -420.0f));
+		}
 		const APawn* Pawn = GetWorld()->GetFirstPlayerController() ? GetWorld()->GetFirstPlayerController()->GetPawn() : nullptr;
 		if (Pawn && FVector::Dist(Pawn->GetActorLocation(), Body->GetActorLocation()) < 1400.0f)
 		{
@@ -437,7 +460,7 @@ void ARANDTraffic::Tidy()
 		}
 		const ARANDTaxi* Taxi = Cast<ARANDTaxi>(Body);
 		if (Body && !(Taxi && Taxi->IsKnockedAway())) continue;
-		if (Taxi) const_cast<ARANDTaxi*>(Taxi)->SetLifeSpan(180.0f);
+		if (Taxi) Shaken.Add(Drivers[i]);
 		Drivers.RemoveAt(i);
 		// Everybody after it has moved up a number.
 		for (auto Hold = Junctions.CreateIterator(); Hold; ++Hold)
@@ -457,9 +480,47 @@ void ARANDTraffic::Tidy()
 	}
 }
 
+void ARANDTraffic::Recover(float Dt)
+{
+	const ARANDCharacter* Player = ARANDCharacter::Get(this);
+	for (int32 i = Shaken.Num() - 1; i >= 0; --i)
+	{
+		FDriver D = Shaken[i];
+		ARANDTaxi* Taxi = Cast<ARANDTaxi>(D.Body.Get());
+		if (!Taxi) { Shaken.RemoveAt(i); continue; }
+		Shaken[i].Rest = Taxi->GetVelocity().Size() < 20.0f ? D.Rest + Dt : 0.0f;
+		if (D.Rest < 4.0f) continue;
+
+		// Still on its wheels, in its own lane and more or less facing the way it was going: the driver
+		// swears, starts up and goes on. Otherwise it stays a wreck until nobody is looking.
+		const FVector2D Heading = TrafficHeading[D.Dir], From = Exit(D.X - FMath::RoundToInt(Heading.X), D.Y - FMath::RoundToInt(Heading.Y), D.Dir);
+		const FVector Place = Taxi->GetActorLocation();
+		D.Along = (FVector2D(Place) - From) | Heading;
+		const FVector2D Aside = FVector2D(Place) - From - Heading * D.Along;
+		D.OffYaw = FMath::FindDeltaAngleDegrees(FMath::RadiansToDegrees(FMath::Atan2(Heading.Y, Heading.X)), Taxi->GetActorRotation().Yaw);
+		if (!D.bTurning && D.Along > 0.0f && D.Along < FVector2D::Distance(From, Entry(D.X, D.Y, D.Dir)) - 100.0f && Aside.Size() < 220.0f
+			&& FMath::Abs(D.OffYaw) < 35.0f && Taxi->GetActorUpVector().Z > 0.96f)
+		{
+			Taxi->Settle();
+			D.Off = FVector(Aside, Place.Z - TrafficRoadHeight - 82.0f);
+			D.Speed = D.Clear = D.Waited = D.NextLook = D.Stuck = D.Rest = 0.0f;
+			Drivers.Add(D);
+			Shaken.RemoveAt(i);
+			if (Player && FVector::Dist(Player->GetActorLocation(), Place) < 2500.0f) ARANDHUD::Say(this, Taxi, TEXT("My taxi! You're paying for that!"));
+			continue;
+		}
+		if (Player && !Taxi->WasRecentlyRendered(1.0f) && FVector::Dist(Place, Player->GetActorLocation()) > 4000.0f)
+		{
+			Taxi->Destroy();
+			Shaken.RemoveAt(i);
+		}
+	}
+}
+
 void ARANDTraffic::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+	Recover(FMath::Min(DeltaSeconds, 0.1f));
 	Tidy();
 	MakeRoomForCrashes();
 	Tidy();
@@ -469,6 +530,6 @@ void ARANDTraffic::Tick(float DeltaSeconds)
 	if (RefillIn <= 0.0f)
 	{
 		RefillIn = 6.0f;
-		if (Drivers.Num() < Cars && Abandoned.Num() < 6) AddDriver(false);
+		if (Drivers.Num() + Shaken.Num() < Cars && Abandoned.Num() < 6) AddDriver(false);
 	}
 }

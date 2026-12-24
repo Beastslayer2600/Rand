@@ -64,6 +64,13 @@ public:
 
 	void ShowDialogue(URANDDialogueComponent* Dialogue);
 	bool IsInDialogue() const;
+	FString GetSpeaker() const;
+	/** Arrested or beaten down in mid-sentence: the conversation is off, and counts for nothing. */
+	void DropDialogue();
+	void AnnounceMission();
+
+	/** The same expensive key twice within five seconds: he means it. */
+	bool Confirm(FName What, const FString& Question);
 
 	/** E: moves a conversation on. False when there isn't one. */
 	bool AdvanceDialogue();
@@ -75,6 +82,7 @@ public:
 
 protected:
 	virtual void BeginPlay() override;
+	virtual void Tick(float DeltaSeconds) override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 	UPROPERTY(EditDefaultsOnly, Category = "HUD")
@@ -100,7 +108,6 @@ private:
 	/** The expensive key he pressed last: pressed again soon, it means it. */
 	FName Armed;
 	double ArmedAt = -100.0;
-	bool Confirm(FName What, const FString& Question);
 	TSet<FName> HintsGiven;
 
 	FTimerHandle SetupTimer;

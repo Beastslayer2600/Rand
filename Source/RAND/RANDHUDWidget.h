@@ -31,6 +31,13 @@ public:
 	/** Re-reads every value; the HUD is bound before components have begun play. */
 	void RefreshAll();
 	void SetPhoneNotification(bool bShow, const FString& Who, bool bReplyWaiting);
+	/** A text that just came in, readable while he walks, drives or runs. */
+	void ShowText(int32 Index, const FString& Who, const FString& Words, bool bAsks) { Texts.Add({ Index, Who, Words, bAsks }); }
+	/** Runs off the game's clock, not the screen's: a text is read whether or not a frame was drawn. */
+	void UpdateTexts(float DeltaTime);
+	void ClearTexts() { Texts.Reset(); TextAge = 0.0f; }
+	/** Title and first objective of the mission he is on, in the middle of the screen. */
+	void AnnounceMission();
 	static FText HeatLevelToText(EHeatLevel Level);
 
 	void AddToast(const FString& Message, const FLinearColor& Color);
@@ -104,6 +111,13 @@ private:
 	/** Crosshair and ammo on foot, speed in a car. */
 	void UpdateGear();
 	void UpdateBanner(float DeltaTime);
+
+	struct FIncomingText { int32 Index = INDEX_NONE; FString Who, Words; bool bAsks = false; };
+	TArray<FIncomingText> Texts;
+	float TextAge = 0.0f;
+	bool bPlateWanted = false;
+	FString PlateLine;
+	UPROPERTY() TObjectPtr<UTextBlock> PhoneWords;
 
 	struct FBanner { FString Title, Detail; FLinearColor Color; };
 	TArray<FBanner> Banners;

@@ -7,6 +7,9 @@
 #include "RANDGameMode.h"
 #include "RANDHUD.h"
 #include "RANDMissionManager.h"
+#include "RANDMissionSteps.h"
+#include "RANDMission_Consultation.h"
+#include "RANDCampaignDirector.h"
 #include "RANDPhoneWidget.h"
 #include "RANDSARSComponent.h"
 #include "RANDUIStyle.h"
@@ -88,6 +91,14 @@ void URANDSideHustleComponent::ResetOffer()
 	if (URANDMissionManager* Missions = URANDMissionManager::Get(this)) Missions->SetSideTarget(nullptr);
 }
 
+void URANDSideHustleComponent::Resume(int32 Job, bool bInCarrying)
+{
+	if (Job < 0 || Job >= NumJobs()) return;
+	Running = Job;
+	bCarrying = bInCarrying;
+	NextLeg();
+}
+
 void URANDSideHustleComponent::HandleHourPassed(int32, int32)
 {
 	if (Offered != INDEX_NONE || Running != INDEX_NONE) return;
@@ -100,8 +111,20 @@ bool URANDSideHustleComponent::OfferJob(int32 Which)
 {
 	URANDPhoneWidget* Phone = URANDPhoneWidget::GetPhone(this);
 	if (!Phone || Phone->HasPendingChoice()) return false; // the story is talking
+	if (Which < 0)
+	{
+		// Not with the police behind him or a clock running. It keeps until the next hour.
+		const URANDMissionSteps* Steps = URANDMissionSteps::Get(this);
+		const ARANDCharacter* Player = ARANDCharacter::Get(this);
+		if ((Steps && Steps->IsUrgent()) || (Player && Player->GetWantedComponent()->GetHeatLevel(EAgency::SAPS) >= EHeatLevel::Wanted)) return false;
+		// Bra Mike does not text strangers: he comes in with mission 3.
+		const URANDMissionManager* Missions = URANDMissionManager::Get(this);
+		const FName Story = Missions ? Missions->GetStoryPosition() : NAME_None;
+		const bool bKnowsMike = Story != ARANDMission_Consultation::MissionID && Story != URANDCampaignDirector::Mission2ID && Story != URANDCampaignDirector::Mission3ID;
+		do Which = FMath::RandRange(0, NumJobs() - 1); while (!bKnowsMike && FCString::Strcmp(SideJobs[Which].Sender, TEXT("Bra Mike")) == 0);
+	}
 	HoursSinceOffer = 0;
-	Offered = Which >= 0 && Which < NumJobs() ? Which : FMath::RandRange(0, NumJobs() - 1);
+	Offered = FMath::Min(Which, NumJobs() - 1);
 
 	FRANDMessageOption Yes, No;
 	Yes.Label = FText::FromString(SideJobs[Offered].Accept);

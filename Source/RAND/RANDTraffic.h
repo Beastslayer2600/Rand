@@ -24,6 +24,8 @@ class RAND_API ARANDTaxi : public AActor
 public:
 	ARANDTaxi();
 	bool IsKnockedAway() const;
+	/** Standing on its wheels again after a bump: ready to be driven on. */
+	void Settle();
 
 protected:
 	virtual void BeginPlay() override;
@@ -101,12 +103,17 @@ private:
 	struct FDriver
 	{
 		TWeakObjectPtr<AActor> Body;
+		mutable TWeakObjectPtr<AActor> InFront;      // who or what it last stopped for
 		int32 X = 0, Y = 0, Dir = 0, NextDir = 0;   // heading for junction X,Y; leaving it towards NextDir
 		float Along = 0.0f;                          // distance on the current piece
 		bool bTurning = false;
+		FVector Off = FVector::ZeroVector;           // still this far off its line after a bump
+		float OffYaw = 0.0f, Rest = 0.0f;
 		float Speed = 0.0f, Cruise = 1100.0f, Clear = 0.0f, Waited = 0.0f, NextLook = 0.0f, Stuck = 0.0f;
 	};
 	TArray<FDriver> Drivers;
+	TArray<FDriver> Shaken;                          // taxis somebody hit, until they drive on or are swept up
+	void Recover(float Dt);
 	TMap<int32, int32> Junctions;                    // junction -> driver holding it
 	TArray<TWeakObjectPtr<ARANDVehicle>> Abandoned;
 	float RefillIn = 5.0f;

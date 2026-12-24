@@ -167,6 +167,9 @@ void URANDMenuWidget::Open(ERANDMenu InMenu, ERANDEnding Ending)
 	}
 	else
 	{
+		const ARANDCharacter* Player = ARANDCharacter::Get(this);
+		const float Cash = Player && Player->GetEconomyComponent() ? Player->GetEconomyComponent()->GetBalance() : 0.0f;
+		const bool bRich = Cash >= URANDCareerComponent::RichZAR;
 		FString Title, Body;
 		switch (Ending)
 		{
@@ -183,29 +186,32 @@ void URANDMenuWidget::Open(ERANDMenu InMenu, ERANDEnding Ending)
 			Body = TEXT("You took the seat with your hands almost clean. Every Tuesday you sit between men who paid for theirs. You are writing it all down.");
 			break;
 		case ERANDEnding::RichOut:
-			Title = TEXT("GOT OUT RICH");
-			Body = TEXT("You left the table while there was still money on it. A house by the sea, and a phone you don't answer after dark.");
+			Title = bRich ? TEXT("GOT OUT RICH") : TEXT("GOT OUT");
+			Body = bRich ? TEXT("You left the table while there was still money on it. A house by the sea, and a phone you don't answer after dark.")
+				: TEXT("You left the table before it could keep you. No house by the sea. The favours you bought are still out there, and they know your number.");
 			break;
 		default:
 			Title = TEXT("STAYED CLEAN");
 			Body = TEXT("The money is smaller. You still sleep. In this city that counts as winning, even if nobody will say so.");
 			break;
 		}
-		const ARANDCharacter* Player = ARANDCharacter::Get(this);
-		const float Cash = Player && Player->GetEconomyComponent() ? Player->GetEconomyComponent()->GetBalance() : 0.0f;
 		AddLine(Title, 40.0f, Ending == ERANDEnding::Destroyed ? RANDUI::Bad : RANDUI::Gold, true, 14.0f, 40);
 		AddLine(Body, 15.0f, RANDUI::Paper, false, 20.0f);
 		const int32 Dirt = Player && Player->GetCareerComponent() ? Player->GetCareerComponent()->GetDirt() : 0;
 		const float Hourly = Player && Player->GetBusinessManager() ? Player->GetBusinessManager()->GetTotalPassiveIncomePerHour() : 0.0f;
 		AddLine(TEXT("THE LEDGER"), 10.0f, RANDUI::Gold, true, 6.0f, 120);
 		AddLine(FString::Printf(TEXT("In the bank: %s\nComing in: %s an hour\nFavours on the wrong side of the line: %d"), *ARANDHUD::Rand(Cash), *ARANDHUD::Rand(Hourly), Dirt), 13.0f, RANDUI::Dim, false, 26.0f);
+		if (Ending == ERANDEnding::Destroyed && !URANDSaveGame::GetNewestSlot().IsEmpty())
+		{
+			AddButton(TEXT("Try again from the last save"))->OnClicked.AddDynamic(this, &URANDMenuWidget::HandleContinueSave);
+		}
 		AddButton(TEXT("Keep playing"))->OnClicked.AddDynamic(this, &URANDMenuWidget::HandleResume);
 		AddButton(TEXT("Back to the title screen"))->OnClicked.AddDynamic(this, &URANDMenuWidget::HandleNewGame);
 	}
 	if (Menu != ERANDMenu::Settings)
 	{
 		AddButton(TEXT("Settings"))->OnClicked.AddDynamic(this, &URANDMenuWidget::HandleSettings);
-		AddButton(Menu == ERANDMenu::Title ? TEXT("Quit") : TEXT("Save and quit"))->OnClicked.AddDynamic(this, &URANDMenuWidget::HandleQuit);
+		AddButton(Menu == ERANDMenu::Title || Ending == ERANDEnding::Destroyed ? TEXT("Quit") : TEXT("Save and quit"))->OnClicked.AddDynamic(this, &URANDMenuWidget::HandleQuit);
 		Column->AddChildToVerticalBox(RANDUI::Text(WidgetTree, TEXT(" "), 10.0f, RANDUI::Dim));
 		AddControls();
 	}
@@ -261,7 +267,11 @@ FReply URANDMenuWidget::NativeOnKeyDown(const FGeometry& InGeometry, const FKeyE
 
 void URANDMenuWidget::HandleResume()
 {
-	if (!HoldUntilReady(&URANDMenuWidget::HandleResume)) Close();
+	if (HoldUntilReady(&URANDMenuWidget::HandleResume)) return;
+	const bool bNewGame = Menu == ERANDMenu::Title;
+	Close();
+	// The first mission begins before there is a screen to put its name on.
+	if (ARANDHUD* HUD = ARANDHUD::Get(this); HUD && bNewGame) HUD->AnnounceMission();
 }
 
 void URANDMenuWidget::HandleFreshStart()
