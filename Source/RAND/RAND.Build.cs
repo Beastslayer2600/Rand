@@ -22,6 +22,7 @@ public class RAND : ModuleRules
 			"Slate",
 			"SlateCore",
 			"AIModule",
+			"AnimationCore",
 			"NavigationSystem",
 			"GameplayTasks",
 			"AudioMixer",

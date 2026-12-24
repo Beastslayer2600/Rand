@@ -21,6 +21,8 @@ class URANDReputationComponent;
 class URANDCombatComponent;
 class URANDInventoryComponent;
 class UStaticMeshComponent;
+class UPointLightComponent;
+class UStaticMesh;
 class ARANDVehicle;
 
 UCLASS()
@@ -68,11 +70,15 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Inventory")
 	URANDInventoryComponent* GetInventoryComponent() const { return InventoryComponent; }
 
-	/** One upper-body move over whatever his legs are doing. */
-	void PlayAction(const TCHAR* AnimPath);
+	/** Where a round went: the flash and bang for the first of a shot, a streak of light, and the hole it left. */
+	void ShowShot(const FVector& End, const FHitResult* Hit, bool bFirst);
+	/** The gun jumps. */
+	void Recoil(float Degrees);
 
-	/** Recoil, and a streak of light to where the round went. */
-	void ShowShot(const FVector& End);
+	/** Gun up and body square to the camera: holding aim, or just fired. */
+	bool IsAiming() const;
+	/** The aim button itself: closer view, tighter shots, slower feet. */
+	bool IsAimHeld() const;
 
 	/** On his feet, whole, wherever he is: the end of dying, or a save being loaded. */
 	void StandUp();
@@ -123,8 +129,15 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Input", meta = (AllowPrivateAccess = "true"))
 	TObjectPtr<UInputAction> InteractAction;
 
+	UPROPERTY() TObjectPtr<UInputAction> AimAction;
+	UPROPERTY() TObjectPtr<UInputAction> CycleAction;
+	UPROPERTY() TObjectPtr<UInputAction> HolsterAction;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Movement", meta = (AllowPrivateAccess = "true"))
 	float WalkSpeed = 400.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Movement", meta = (AllowPrivateAccess = "true"))
+	float AimSpeed = 230.0f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Movement", meta = (AllowPrivateAccess = "true"))
 	float SprintSpeed = 650.0f;
@@ -162,19 +175,34 @@ protected:
 	void StopSprint(const FInputActionValue& Value);
 	void HandleInteract(const FInputActionValue& Value);
 	void HandleFire(const FInputActionValue& Value);
+	void StopFire(const FInputActionValue& Value);
+	void StartAim(const FInputActionValue& Value) { bAimHeld = true; }
+	void StopAim(const FInputActionValue& Value) { bAimHeld = false; }
+	void HandleCycle(const FInputActionValue& Value);
+	void HandleHolster(const FInputActionValue& Value);
 	void HandleJump(const FInputActionValue& Value);
 
 	UFUNCTION()
 	void HandleDeath();
 
 private:
-	/** Placeholder sidearm in the right hand, shown while armed. */
-	UPROPERTY()
-	TObjectPtr<UStaticMeshComponent> SidearmMesh;
-
-	UPROPERTY()
-	TObjectPtr<UStaticMeshComponent> Tracer;
+	/** The gun in his right hand, shown while it is out. */
+	UPROPERTY() TObjectPtr<UStaticMeshComponent> GunMesh;
+	/** Every model, so changing guns never waits for the disk. */
+	UPROPERTY() TArray<TObjectPtr<UStaticMesh>> GunModels;
+	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Tracers;
+	UPROPERTY() TObjectPtr<UStaticMeshComponent> Flash;
+	UPROPERTY() TObjectPtr<UStaticMeshComponent> Spark;
+	UPROPERTY() TObjectPtr<UPointLightComponent> FlashLight;
+	/** Bullet holes; the oldest is moved to make a new one. */
+	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Holes;
+	int32 NextTracer = 0, NextHole = 0, ShownGun = -1;
 	FTimerHandle TracerTimer;
+
+	bool bAimHeld = false, bSprinting = false;
+	double LastShot = -100.0;
+	void UpdateStance(float DeltaSeconds);
+	void HideShot();
 
 	UPROPERTY()
 	TObjectPtr<ARANDVehicle> DrivenVehicle;

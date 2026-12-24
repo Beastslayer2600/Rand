@@ -97,12 +97,15 @@ void URANDPlaytest::ChooseMode()
 	if (IsMode(TEXT("audit"))) Step = 34;
 	if (IsMode(TEXT("caught"))) Step = 38;
 	if (IsMode(TEXT("soak"))) Step = 35;
+	if (IsMode(TEXT("guns"))) Step = 39;
+	if (IsMode(TEXT("gunlook"))) Step = 40;
+	if (IsMode(TEXT("house"))) Step = 41;
 	if (IsMode(TEXT("sound")))
 	{
 		Check(URANDAudio::WriteDemo(FPaths::ProjectSavedDir() / TEXT("Playtest/sound.wav")), TEXT("sound demo written"));
 		Step = 11;
 	}
-	if (IsMode(TEXT("drive")) || IsMode(TEXT("walls")) || IsMode(TEXT("hits")) || IsMode(TEXT("skid"))) Step = 30;
+	if (IsMode(TEXT("drive")) || IsMode(TEXT("walls")) || IsMode(TEXT("hits")) || IsMode(TEXT("skid")) || IsMode(TEXT("bodies"))) Step = 30;
 }
 
 void URANDPlaytest::Next() { ++Step; StepTime = 0.0f; bEntered = false; }
@@ -399,6 +402,11 @@ void URANDPlaytest::Tick(float DeltaTime)
 			for (TActorIterator<ARANDTraffic> It(GetWorld()); It; ++It) It->Destroy();
 			for (TActorIterator<ARANDTrafficCar> It(GetWorld()); It; ++It) It->Destroy();
 			for (TActorIterator<ARANDTaxi> It(GetWorld()); It; ++It) if (!It->ActorHasTag(TEXT("Parked"))) It->Destroy();
+			if (IsMode(TEXT("drive"))) // nor anybody crossing it while the stopwatch runs
+			{
+				for (TActorIterator<ARANDNPCSpawner> It(GetWorld()); It; ++It) It->Destroy();
+				for (TActorIterator<ARANDCharacter_NPC> It(GetWorld()); It; ++It) if (!It->GetHealthComponent()->bInvulnerable) It->Destroy();
+			}
 		}
 		CrashLab();
 		break;
@@ -413,6 +421,15 @@ void URANDPlaytest::Tick(float DeltaTime)
 		break;
 	case 37:
 		PlayFlow();
+		break;
+	case 39:
+		GunLab();
+		break;
+	case 40:
+		if (StepTime > 3.0f) GunLook();
+		break;
+	case 41:
+		if (StepTime > 2.0f) HouseLook();
 		break;
 	case 35:
 		SoakLab();
@@ -560,7 +577,7 @@ void URANDPlaytest::CrashLab()
 			}
 			Check(Upright == 4, FString::Printf(TEXT("%d of 4 wheels stand upright on their axles"), Upright));
 		}
-		Phase(IsMode(TEXT("skid")) ? 100 : IsMode(TEXT("walls")) ? 34 : IsMode(TEXT("hits")) ? 70 : 1);
+		Phase(IsMode(TEXT("skid")) ? 100 : IsMode(TEXT("walls")) ? 34 : IsMode(TEXT("hits")) ? 70 : IsMode(TEXT("bodies")) ? 110 : 1);
 		break;
 	case 99:
 		UE_LOG(LogRANDPlaytest, Display, TEXT("PLAYTEST ....  crash solver: worst frame %.1f ms, %.0f us per step per car, bodywork %.2f ms a frame"), World->GetSubsystem<URANDCrashSubsystem>()->WorstMs,
@@ -766,6 +783,50 @@ void URANDPlaytest::CrashLab()
 		break;
 
 	// --- Skid pad: 400 m of flat tar in the sky, nothing to hit -----------------
+	case 110: // a person must never wreck a car: twenty of them, standing and lying, at all speeds and across its whole width
+		if (T < 0.2f) break;
+		LabProp = nullptr;
+		for (TActorIterator<ARANDCharacter_NPC> It(World); It; ++It)
+		{
+			if (It->GetHealthComponent()->bInvulnerable || It->GetHealthComponent()->IsDead()) continue;
+			LabProp = *It;
+			if (AController* Brain = It->GetController()) Brain->UnPossess();
+			It->TeleportTo(LabStart.TransformPosition(FVector(1100, (LabMag % 7 - 3) * 28.0f, 100)), FRotator(0.0f, LabMag * 47.0f, 0.0f), false, true);
+			if (LabMag % 2) UGameplayStatics::ApplyDamage(*It, 1000.0f, nullptr, nullptr, nullptr);
+			break;
+		}
+		if (!LabProp.IsValid()) { Check(false, FString::Printf(TEXT("ran out of people after %d"), LabMag)); Phase(99); break; }
+		Phase(111);
+		break;
+	case 111:
+		if (T < (LabMag % 2 ? 2.5f : 0.3f)) break; // time to fall down
+		Launch(35.0f + LabMag % 5 * 17.0f);
+		Key(EKeys::W, true);
+		Phase(112);
+		break;
+	case 112:
+		if (T < 2.0f) break;
+		Key(EKeys::W, false);
+		UE_LOG(LogRANDPlaytest, Display, TEXT("PLAYTEST ....  person %d (%s) at %.0f km/h: bodywork %.0f cm, speed change %.0f km/h"), LabMag, LabMag % 2 ? TEXT("lying") : TEXT("standing"), LabSpeed, Car->GetCrashComponent()->GetMaxCrush(), LabDelta);
+		LabWorst = FMath::Max(LabWorst, Car->GetCrashComponent()->GetMaxCrush());
+		LabWorstDelta = FMath::Max(LabWorstDelta, LabDelta);
+		if (LabProp.IsValid()) LabProp->Destroy();
+		if (++LabMag < 20) { Phase(110); break; }
+		Check(LabWorst < 35.0f && LabWorstDelta < 15.0f, FString::Printf(TEXT("twenty people under the wheels: at worst %.0f cm of dent and %.0f km/h lost"), LabWorst, LabWorstDelta));
+		LabStart = FTransform(FRotator(0.0f, -90.0f, 0.0f), FVector(6100.0f, 16300.0f, 30.0f)); // on the lawn of the estate, facing its garden wall
+		Launch(60.0f);
+		Phase(113);
+		break;
+	case 113:
+	case 114:
+		if (T < 2.5f) break;
+		Snap(Lab == 113 ? TEXT("crash_garden_wall") : TEXT("crash_house"));
+		Check(Crush > 15.0f && Crush < 120.0f && Local.X < 1300.0f, Report(Lab == 113 ? TEXT("60 km/h into the garden wall") : TEXT("60 km/h into the front of the house")));
+		if (Lab == 114) { Phase(99); break; }
+		LabStart = FTransform(FRotator(0.0f, 90.0f, 0.0f), FVector(2900.0f, 17700.0f, 30.0f)); // on the forecourt, facing the stone
+		Launch(60.0f);
+		Phase(114);
+		break;
 	case 100:
 		if (!bLabHit)
 		{
@@ -962,7 +1023,7 @@ void URANDPlaytest::AuditLab()
 		ARANDProperty* Home = nullptr;
 		for (TActorIterator<ARANDProperty> It(GetWorld()); It; ++It) Home = *It;
 		if (!Home) { Check(false, TEXT("there is a property")); Go(); break; }
-		Home->bIsOwned = true;
+		Home->SetOwned(true);
 		Heat->SetHeat(EAgency::SAPS, 60.0f);
 		IInteractable::Execute_OnInteract(Home, Andre);
 		const bool bRefused = Heat->GetRawHeat(EAgency::SAPS) > 59.0f;
@@ -972,7 +1033,7 @@ void URANDPlaytest::AuditLab()
 		Heat->SetHeat(EAgency::SAPS, 24.0f);
 		IInteractable::Execute_OnInteract(Home, Andre);
 		Check(bRefused && Once < 5.0f && Heat->GetRawHeat(EAgency::SAPS) > 23.0f, FString::Printf(TEXT("resting: refused in a chase, works once (24 to %.0f), not twice in an hour"), Once));
-		Home->bIsOwned = false;
+		Home->SetOwned(false);
 		Heat->ClearAllHeat();
 		Go();
 		break;

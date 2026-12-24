@@ -62,6 +62,7 @@ protected:
 	UPROPERTY() TObjectPtr<UImage> MarkerIcon;
 	UPROPERTY() TObjectPtr<UTextBlock> MarkerText;
 	UPROPERTY() TObjectPtr<UImage> Crosshair;
+	UPROPERTY() TArray<TObjectPtr<UImage>> CrossTicks;
 	UPROPERTY() TObjectPtr<UTextBlock> GearText;
 	UPROPERTY() TObjectPtr<UVerticalBox> ToastBox;
 	TArray<double> ToastExpiry;

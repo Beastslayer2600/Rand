@@ -25,7 +25,9 @@ ARANDAmmoCrate::ARANDAmmoCrate()
 
 FText ARANDAmmoCrate::GetInteractionPrompt_Implementation() const
 {
-	return FText::FromString(FString::Printf(TEXT("[E]  Buy %d rounds for %s"), Rounds, *ARANDHUD::Rand(Price)));
+	const ARANDCharacter* Player = ARANDCharacter::Get(this);
+	const FRANDGunInfo& Info = RANDGuns::Info(Player ? Player->GetCombatComponent()->GetGun() : ERANDGun::Pistol);
+	return FText::FromString(FString::Printf(TEXT("[E]  Buy %d rounds for the %s, %s"), Info.AmmoRounds, *FString(Info.Name).ToLower(), *ARANDHUD::Rand(Info.AmmoPrice)));
 }
 
 bool ARANDAmmoCrate::CanInteract_Implementation(const AActor*) const { return true; }
@@ -34,15 +36,15 @@ void ARANDAmmoCrate::OnInteract_Implementation(AActor* Interactor)
 {
 	ARANDCharacter* Player = Cast<ARANDCharacter>(Interactor);
 	if (!Player || !Player->GetEconomyComponent() || !Player->GetCombatComponent()) return;
-	if (!Player->GetCombatComponent()->IsArmed())
+	if (!Player->GetCombatComponent()->HasAny())
 	{
 		ARANDHUD::Notify(this, TEXT("\"For what gun, my friend?\""), RANDUI::Paper);
 		return;
 	}
-	if (!Player->GetEconomyComponent()->DeductFunds(Price, TEXT("Street ammo")))
+	if (!Player->GetEconomyComponent()->DeductFunds(RANDGuns::Info(Player->GetCombatComponent()->GetGun()).AmmoPrice, TEXT("Street ammo")))
 	{
 		ARANDHUD::Notify(this, TEXT("Not enough money."), RANDUI::Bad);
 		return;
 	}
-	Player->GetCombatComponent()->AddReserve(Rounds);
+	Player->GetCombatComponent()->AddReserve(RANDGuns::Info(Player->GetCombatComponent()->GetGun()).AmmoRounds);
 }

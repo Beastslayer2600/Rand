@@ -11,6 +11,7 @@
 #include "RANDCareerComponent.h"
 #include "RANDReputationComponent.h"
 #include "RANDCombatComponent.h"
+#include "RANDShootingRange.h"
 #include "RANDInventoryComponent.h"
 #include "RANDSARSComponent.h"
 #include "RANDVehicle.h"
@@ -194,9 +195,9 @@ bool URANDSaveGameManager::SaveGame(bool bAuto)
 		if (URANDReputationComponent* Rep = Player->GetReputationComponent()) Rep->CopyStandings(Save->ContactStandings);
 		if (URANDCombatComponent* Combat = Player->GetCombatComponent())
 		{
-			Save->bArmed = Combat->IsArmed();
 			Save->Mag = Combat->GetMag();
 			Save->Reserve = Combat->GetReserve();
+			Combat->SaveState(Save->GunsCarried, Save->GunsKnown, Save->GunInHand, Save->bArmed, Save->GunMags, Save->GunReserves);
 		}
 		if (URANDInventoryComponent* Inv = Player->GetInventoryComponent()) Save->Inventory = Inv->GetItems();
 	}
@@ -219,6 +220,7 @@ bool URANDSaveGameManager::SaveGame(bool bAuto)
 		Save->SideJob = Jobs->GetRunning();
 		Save->bSideCarrying = Jobs->IsCarrying();
 	}
+	for (TActorIterator<ARANDShootingRange> It(GetWorld()); It; ++It) Save->RangeBest = FMath::Max(Save->RangeBest, It->GetBest());
 	return UGameplayStatics::SaveGameToSlot(Save, URANDSaveGame::GetSlotName(bAuto), 0);
 }
 
@@ -269,7 +271,11 @@ bool URANDSaveGameManager::LoadGame(const FString& Slot)
 			Career->LoadLedger(Save->Dirt, Save->DarkUntilDay, Save->DarkUntilHour);
 		}
 		if (URANDReputationComponent* Rep = Player->GetReputationComponent()) Rep->LoadStandings(Save->ContactStandings);
-		if (URANDCombatComponent* Combat = Player->GetCombatComponent()) Combat->LoadState(Save->bArmed, Save->Mag, Save->Reserve);
+		if (URANDCombatComponent* Combat = Player->GetCombatComponent())
+		{
+			if (Save->GunMags.IsEmpty()) Combat->LoadPistol(Save->bArmed, Save->Mag, Save->Reserve);
+			else Combat->LoadState(Save->GunsCarried, Save->GunsKnown, Save->GunInHand, Save->bArmed, Save->GunMags, Save->GunReserves);
+		}
 		if (URANDInventoryComponent* Inv = Player->GetInventoryComponent()) Inv->LoadItems(Save->Inventory);
 	}
 	if (URANDSARSComponent* SARS = URANDSARSComponent::Get(this))
@@ -280,8 +286,13 @@ bool URANDSaveGameManager::LoadGame(const FString& Slot)
 	// Buildings he already owns are not for sale again.
 	for (TActorIterator<ARANDProperty> It(GetWorld()); It; ++It)
 	{
-		It->bIsOwned = Save->OwnedBusinesses.ContainsByPredicate(
-			[&It](const FRANDBusiness& B) { return B.BusinessName == It->PropertyName; });
+		It->SetOwned(Save->OwnedBusinesses.ContainsByPredicate(
+			[&It](const FRANDBusiness& B) { return B.BusinessName == It->PropertyName; }));
+	}
+	for (TActorIterator<ARANDShootingRange> It(GetWorld()); It; ++It)
+	{
+		It->Reset();
+		It->SetBest(Save->RangeBest);
 	}
 
 	RestoreCampaign(Save->ActiveMission);

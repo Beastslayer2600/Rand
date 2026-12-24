@@ -34,6 +34,9 @@
 #include "RANDCareerComponent.h"
 #include "RANDReputationComponent.h"
 #include "RANDCombatComponent.h"
+#include "RANDGunAnim.h"
+#include "Components/PointLightComponent.h"
+#include "Misc/PackageName.h"
 #include "RANDInventoryComponent.h"
 #include "RANDSARSComponent.h"
 #include "RANDVehicle.h"
@@ -48,7 +51,6 @@
 ARANDCharacter::ARANDCharacter()
 {
 	PrimaryActorTick.bCanEverTick = true;
-	PrimaryActorTick.TickInterval = 0.1f;
 
 	GetCapsuleComponent()->InitCapsuleSize(42.0f, 96.0f);
 
@@ -72,32 +74,53 @@ ARANDCharacter::ARANDCharacter()
 		? TEXT("/Game/RAND/People/Meshes/SK_Business_Male_03.SK_Business_Male_03") : TEXT("/Game/Characters/Mannequins/Meshes/SKM_Manny_Simple.SKM_Manny_Simple"));
 	if (Body.Succeeded()) GetMesh()->SetSkeletalMeshAsset(Body.Object);
 
-	static ConstructorHelpers::FClassFinder<UAnimInstance> LocomotionABP(
-		TEXT("/Game/Characters/Mannequins/Anims/Unarmed/ABP_Unarmed.ABP_Unarmed_C"));
+	// The template's walk, with our own layer for holding a gun (Scripts/make_weapons.py).
+	static ConstructorHelpers::FClassFinder<UAnimInstance> LocomotionABP(FPackageName::DoesPackageExist(TEXT("/Game/RAND/Weapons/ABP_Gunman"))
+		? TEXT("/Game/RAND/Weapons/ABP_Gunman.ABP_Gunman_C") : TEXT("/Game/Characters/Mannequins/Anims/Unarmed/ABP_Unarmed.ABP_Unarmed_C"));
 	if (LocomotionABP.Succeeded())
 	{
 		GetMesh()->SetAnimationMode(EAnimationMode::AnimationBlueprint);
 		GetMesh()->SetAnimInstanceClass(LocomotionABP.Class);
 	}
 
-	SidearmMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("SidearmMesh"));
-	SidearmMesh->SetupAttachment(GetMesh(), TEXT("hand_r"));
-	static ConstructorHelpers::FObjectFinder<UStaticMesh> GunMesh(TEXT("/Engine/BasicShapes/Cube.Cube"));
-	if (GunMesh.Succeeded()) SidearmMesh->SetStaticMesh(GunMesh.Object);
-	SidearmMesh->SetRelativeLocation(FVector(-11.0f, 4.0f, 0.0f));
-	SidearmMesh->SetRelativeScale3D(FVector(0.05f, 0.20f, 0.03f));
-	SidearmMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	SidearmMesh->SetVisibility(false);
-
-	Tracer = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Tracer"));
-	Tracer->SetupAttachment(GetMesh());
-	Tracer->SetUsingAbsoluteLocation(true);
-	Tracer->SetUsingAbsoluteRotation(true);
-	Tracer->SetUsingAbsoluteScale(true);
-	if (GunMesh.Succeeded()) Tracer->SetStaticMesh(GunMesh.Object);
-	Tracer->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	Tracer->SetCastShadow(false);
-	Tracer->SetVisibility(false);
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> Cube(TEXT("/Engine/BasicShapes/Cube.Cube"));
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> Round(TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> Ball(TEXT("/Engine/BasicShapes/Sphere.Sphere"));
+	auto MakePart = [this](const TCHAR* Name, UStaticMesh* Shape, USceneComponent* Parent, bool bLoose)
+	{
+		UStaticMeshComponent* Part = CreateDefaultSubobject<UStaticMeshComponent>(Name);
+		Part->SetupAttachment(Parent);
+		Part->SetStaticMesh(Shape);
+		Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Part->SetCastShadow(false);
+		Part->SetVisibility(false);
+		if (bLoose)
+		{
+			Part->SetUsingAbsoluteLocation(true);
+			Part->SetUsingAbsoluteRotation(true);
+			Part->SetUsingAbsoluteScale(true);
+		}
+		return Part;
+	};
+	GunMesh = MakePart(TEXT("GunMesh"), nullptr, GetMesh(), false);
+	GunMesh->SetupAttachment(GetMesh(), TEXT("HandGrip_R"));
+	GunMesh->SetCastShadow(true);
+	Flash = MakePart(TEXT("Flash"), Ball.Object, GunMesh, false);
+	Spark = MakePart(TEXT("Spark"), Ball.Object, RootComponent, true);
+	for (int32 i = 0; i < 8; ++i) Tracers.Add(MakePart(*FString::Printf(TEXT("Tracer%d"), i), Cube.Object, RootComponent, true));
+	for (int32 i = 0; i < 40; ++i)
+	{
+		Holes.Add(MakePart(*FString::Printf(TEXT("Hole%d"), i), Round.Object, RootComponent, true));
+		Holes.Last()->SetCullDistance(3500.0f);
+	}
+	FlashLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("FlashLight"));
+	FlashLight->SetupAttachment(GunMesh);
+	FlashLight->SetIntensityUnits(ELightUnits::Candelas);
+	FlashLight->SetIntensity(60.0f);
+	FlashLight->SetAttenuationRadius(700.0f);
+	FlashLight->SetLightColor(FLinearColor(1.0f, 0.62f, 0.28f));
+	FlashLight->SetCastShadows(false);
+	FlashLight->SetVisibility(false);
 
 	CameraBoom = CreateDefaultSubobject<USpringArmComponent>(TEXT("CameraBoom"));
 	CameraBoom->SetupAttachment(RootComponent);
@@ -124,6 +147,13 @@ ARANDCharacter::ARANDCharacter()
 
 	FireAction = CreateDefaultSubobject<UInputAction>(TEXT("IA_Fire"));
 	FireAction->ValueType = EInputActionValueType::Boolean;
+
+	AimAction = CreateDefaultSubobject<UInputAction>(TEXT("IA_Aim"));
+	AimAction->ValueType = EInputActionValueType::Boolean;
+	CycleAction = CreateDefaultSubobject<UInputAction>(TEXT("IA_Cycle"));
+	CycleAction->ValueType = EInputActionValueType::Axis1D;
+	HolsterAction = CreateDefaultSubobject<UInputAction>(TEXT("IA_Holster"));
+	HolsterAction->ValueType = EInputActionValueType::Boolean;
 
 	InteractAction = CreateDefaultSubobject<UInputAction>(TEXT("IA_Interact"));
 	InteractAction->ValueType = EInputActionValueType::Boolean;
@@ -162,6 +192,9 @@ void ARANDCharacter::ConfigureInputMappings()
 	DefaultMappingContext->MapKey(SprintAction, EKeys::LeftShift);
 	DefaultMappingContext->MapKey(FireAction, EKeys::LeftMouseButton);
 	DefaultMappingContext->MapKey(InteractAction, EKeys::E);
+	DefaultMappingContext->MapKey(AimAction, EKeys::RightMouseButton);
+	DefaultMappingContext->MapKey(CycleAction, EKeys::MouseWheelAxis);
+	DefaultMappingContext->MapKey(HolsterAction, EKeys::H);
 }
 
 void ARANDCharacter::BeginPlay()
@@ -171,12 +204,17 @@ void ARANDCharacter::BeginPlay()
 
 	if (UMaterialInterface* Flat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/RAND/Materials/M_Flat.M_Flat")))
 	{
-		if (UMaterialInstanceDynamic* Hot = Tracer->CreateDynamicMaterialInstance(0, Flat))
-		{
-			Hot->SetVectorParameterValue(TEXT("Color"), FLinearColor(1.0f, 0.55f, 0.15f));
-			Hot->SetScalarParameterValue(TEXT("Glow"), 30.0f);
-		}
+		UMaterialInstanceDynamic* Hot = UMaterialInstanceDynamic::Create(Flat, this);
+		Hot->SetVectorParameterValue(TEXT("Color"), FLinearColor(1.0f, 0.55f, 0.15f));
+		Hot->SetScalarParameterValue(TEXT("Glow"), 30.0f);
+		for (UStaticMeshComponent* Part : Tracers) Part->SetMaterial(0, Hot);
+		Flash->SetMaterial(0, Hot);
+		Spark->SetMaterial(0, Hot);
+		UMaterialInstanceDynamic* Burnt = UMaterialInstanceDynamic::Create(Flat, this);
+		Burnt->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.006f, 0.006f, 0.006f));
+		for (UStaticMeshComponent* Part : Holes) Part->SetMaterial(0, Burnt);
 	}
+	for (int32 i = 0; i < RANDGuns::Num; ++i) GunModels.Add(RANDGuns::LoadMesh(static_cast<ERANDGun>(i)));
 	ConfigureInputMappings();
 	if (HealthComponent)
 	{
@@ -204,10 +242,12 @@ void ARANDCharacter::SetDriving(ARANDVehicle* Vehicle)
 {
 	DrivenVehicle = Vehicle;
 	if (Vehicle) LastVehicle = Vehicle;
-	GetCharacterMovement()->MaxWalkSpeed = WalkSpeed; // letting go of Shift in the car never reaches him
+	GetCharacterMovement()->MaxWalkSpeed = WalkSpeed;
+	bSprinting = bAimHeld = false; // letting go of a key in the car never reaches him
+	CombatComponent->SetTrigger(false);
 	const bool bDriving = Vehicle != nullptr;
 	GetMesh()->SetVisibility(!bDriving, true);
-	Tracer->SetVisibility(false); // it hangs on the mesh, and would light up with it
+	HideShot(); // the flash hangs on the mesh, and would light up with it
 	SetActorEnableCollision(!bDriving);
 	GetCharacterMovement()->StopMovementImmediately();
 	if (bDriving)
@@ -227,10 +267,46 @@ void ARANDCharacter::SetDriving(ARANDVehicle* Vehicle)
 void ARANDCharacter::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
-	if (SidearmMesh) SidearmMesh->SetVisibility(!DrivenVehicle && CombatComponent && CombatComponent->IsArmed());
+	UpdateStance(DeltaSeconds);
 
 	// Fell out of the world: put him back rather than ending the session.
 	if (!DrivenVehicle && GetActorLocation().Z < -1000.0f) Respawn();
+}
+
+bool ARANDCharacter::IsAimHeld() const { return bAimHeld && CombatComponent->IsArmed() && !DrivenVehicle && !HealthComponent->IsDead(); }
+
+bool ARANDCharacter::IsAiming() const
+{
+	return IsAimHeld() || (CombatComponent->IsArmed() && !DrivenVehicle && !HealthComponent->IsDead() && GetWorld()->GetTimeSeconds() - LastShot < 1.2);
+}
+
+void ARANDCharacter::UpdateStance(float DeltaSeconds)
+{
+	const bool bOut = !DrivenVehicle && CombatComponent->IsArmed();
+	const int32 Gun = bOut ? static_cast<int32>(CombatComponent->GetGun()) : -1;
+	if (Gun != ShownGun)
+	{
+		ShownGun = Gun;
+		if (Gun >= 0) GunMesh->SetStaticMesh(GunModels.IsValidIndex(Gun) ? GunModels[Gun] : nullptr);
+		HideShot();
+	}
+	GunMesh->SetVisibility(bOut);
+	if (DrivenVehicle) return;
+
+	const ARANDHUD* HUD = ARANDHUD::Get(this);
+	if (bAimHeld && HUD && HUD->BlocksActions()) bAimHeld = false;
+	const bool bHeld = IsAimHeld(), bSquare = IsAiming();
+	UCharacterMovementComponent* Movement = GetCharacterMovement();
+	Movement->bOrientRotationToMovement = !bSquare;
+	Movement->bUseControllerDesiredRotation = bSquare;
+	Movement->RotationRate.Yaw = bSquare ? 900.0f : 500.0f;
+	Movement->MaxWalkSpeed = bHeld ? AimSpeed : bSprinting ? SprintSpeed : WalkSpeed;
+
+	// Over his right shoulder with a gun out, and in close when he aims it.
+	const float Zoom = bHeld ? RANDGuns::Info(CombatComponent->GetGun()).Zoom : 90.0f;
+	CameraBoom->TargetArmLength = FMath::FInterpTo(CameraBoom->TargetArmLength, bHeld ? 165.0f : bOut ? 290.0f : 350.0f, DeltaSeconds, 12.0f);
+	CameraBoom->SocketOffset = FMath::VInterpTo(CameraBoom->SocketOffset, bHeld ? FVector(0.0f, 58.0f, 52.0f) : bOut ? FVector(0.0f, 50.0f, 40.0f) : FVector::ZeroVector, DeltaSeconds, 12.0f);
+	FollowCamera->SetFieldOfView(FMath::FInterpTo(FollowCamera->FieldOfView, Zoom, DeltaSeconds, 14.0f));
 }
 
 void ARANDCharacter::HandleDeath()
@@ -292,33 +368,70 @@ void ARANDCharacter::Arrest()
 {
 	const float Fine = FMath::Min(10000.0f, EconomyComponent->GetBalance());
 	EconomyComponent->DeductFunds(Fine, TEXT("Bail, Johannesburg Central"));
-	const bool bHadGun = CombatComponent->IsArmed();
-	CombatComponent->LoadState(false, 0, 0);
+	const bool bHadGun = CombatComponent->HasAny();
+	CombatComponent->SetArmed(false);
 	InventoryComponent->RemoveItem(ERANDItem::Sidearm);
 	WantedComponent->ClearHeat(EAgency::SAPS);
 	LoseEverything();
-	ARANDHUD::Banner(this, TEXT("Arrested"), bHadGun ? TEXT("Bail paid. They kept the gun.") : TEXT("Bail paid. They kept your belt."), RANDUI::Bad);
+	ARANDHUD::Banner(this, TEXT("Arrested"), bHadGun ? TEXT("Bail paid. They kept the guns.") : TEXT("Bail paid. They kept your belt."), RANDUI::Bad);
 	Respawn();
 }
 
-void ARANDCharacter::PlayAction(const TCHAR* AnimPath)
+void ARANDCharacter::HideShot()
 {
-	UAnimInstance* Anim = GetMesh()->GetAnimInstance();
-	UAnimSequence* Move = LoadObject<UAnimSequence>(nullptr, AnimPath);
-	if (Anim && Move) Anim->PlaySlotAnimationAsDynamicMontage(Move, TEXT("DefaultSlot"), 0.05f, 0.2f);
+	for (UStaticMeshComponent* Part : Tracers) Part->SetVisibility(false);
+	Flash->SetVisibility(false);
+	Spark->SetVisibility(false);
+	FlashLight->SetVisibility(false);
 }
 
-void ARANDCharacter::ShowShot(const FVector& End)
+void ARANDCharacter::ShowShot(const FVector& End, const FHitResult* Hit, bool bFirst)
 {
-	PlayAction(TEXT("/Game/Characters/Mannequins/Anims/Pistol/MM_Pistol_Fire.MM_Pistol_Fire"));
-	URANDAudio::Play(this, ERANDSound::Gun);
-	const FVector From = SidearmMesh->GetComponentLocation();
+	const FRANDGunInfo& Info = RANDGuns::Info(CombatComponent->GetGun());
+	const FVector Barrel(0.0f, Info.Muzzle, Info.MuzzleUp);
+	const FVector From = GunMesh->GetComponentTransform().TransformPosition(Barrel);
+	if (bFirst)
+	{
+		LastShot = GetWorld()->GetTimeSeconds();
+		HideShot();
+		URANDAudio::Play(this, Info.Sound);
+		if (URANDGunAnim* Arms = Cast<URANDGunAnim>(GetMesh()->GetAnimInstance())) Arms->Kick();
+		const float Size = FMath::FRandRange(0.07f, 0.11f) * (Info.Pellets > 1 ? 1.6f : 1.0f);
+		Flash->SetRelativeLocation(Barrel + FVector(0.0f, 60.0f * Size, 0.0f));
+		Flash->SetRelativeScale3D(FVector(Size, Size * 2.4f, Size));
+		Flash->SetVisibility(true);
+		FlashLight->SetRelativeLocation(Barrel + FVector(0.0f, 15.0f, 0.0f));
+		FlashLight->SetVisibility(true);
+		GetWorldTimerManager().SetTimer(TracerTimer, this, &ARANDCharacter::HideShot, 0.045f, false);
+	}
+
+	UStaticMeshComponent* Tracer = Tracers[NextTracer++ % Tracers.Num()];
 	const FVector Path = End - From;
 	Tracer->SetWorldLocationAndRotation(From + Path * 0.5f, Path.Rotation());
-	Tracer->SetWorldScale3D(FVector(Path.Size() / 100.0f, 0.015f, 0.015f));
+	Tracer->SetWorldScale3D(FVector(Path.Size() / 100.0f, 0.012f, 0.012f));
 	Tracer->SetVisibility(true);
-	GetWorldTimerManager().SetTimer(TracerTimer, FTimerDelegate::CreateWeakLambda(this, [this]() { Tracer->SetVisibility(false); }), 0.05f, false);
-	AddControllerPitchInput(-0.35f);
+
+	if (!Hit || (Hit->GetActor() && Hit->GetActor()->IsHidden())) return; // the edge of the world shows no marks
+	Spark->SetWorldLocation(End);
+	Spark->SetWorldScale3D(FVector(0.05f));
+	Spark->SetVisibility(true);
+	// A hole stays where it was made, so only in things that stay put.
+	const UPrimitiveComponent* In = Hit->GetComponent();
+	if (!In || In->Mobility != EComponentMobility::Static) return;
+	UStaticMeshComponent* Hole = Holes[NextHole++ % Holes.Num()];
+	Hole->SetWorldLocationAndRotation(End + Hit->ImpactNormal * 0.15f, FRotationMatrix::MakeFromZ(Hit->ImpactNormal).Rotator());
+	Hole->SetWorldScale3D(FVector(0.028f, 0.028f, 0.002f));
+	Hole->SetVisibility(true);
+}
+
+void ARANDCharacter::Recoil(float Degrees)
+{
+	const float Up = Degrees * (IsAimHeld() ? 0.75f : 1.0f);
+	if (!Controller) return;
+	FRotator Look = Controller->GetControlRotation();
+	Look.Pitch = FMath::Clamp(FRotator::NormalizeAxis(Look.Pitch) + Up, -80.0f, 80.0f);
+	Look.Yaw += FMath::FRandRange(-0.35f, 0.35f) * Up;
+	Controller->SetControlRotation(Look);
 }
 
 void ARANDCharacter::HandleJump(const FInputActionValue&)
@@ -340,6 +453,11 @@ void ARANDCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputCompo
 		EnhancedInput->BindAction(SprintAction, ETriggerEvent::Completed, this, &ARANDCharacter::StopSprint);
 		EnhancedInput->BindAction(InteractAction, ETriggerEvent::Started, this, &ARANDCharacter::HandleInteract);
 		EnhancedInput->BindAction(FireAction, ETriggerEvent::Started, this, &ARANDCharacter::HandleFire);
+		EnhancedInput->BindAction(FireAction, ETriggerEvent::Completed, this, &ARANDCharacter::StopFire);
+		EnhancedInput->BindAction(AimAction, ETriggerEvent::Started, this, &ARANDCharacter::StartAim);
+		EnhancedInput->BindAction(AimAction, ETriggerEvent::Completed, this, &ARANDCharacter::StopAim);
+		EnhancedInput->BindAction(CycleAction, ETriggerEvent::Triggered, this, &ARANDCharacter::HandleCycle);
+		EnhancedInput->BindAction(HolsterAction, ETriggerEvent::Started, this, &ARANDCharacter::HandleHolster);
 	}
 }
 
@@ -357,12 +475,13 @@ void ARANDCharacter::Look(const FInputActionValue& Value)
 	const FVector2D Axis = Value.Get<FVector2D>();
 	if (!Controller) return;
 	const FRANDOptions& Options = FRANDOptions::Get();
-	AddControllerYawInput(Axis.X * Options.Sensitivity);
-	AddControllerPitchInput(Axis.Y * Options.Sensitivity * (Options.bInvertY ? -1.0f : 1.0f));
+	const float Turn = Options.Sensitivity * FollowCamera->FieldOfView / 90.0f; // as fast on the screen zoomed in as out
+	AddControllerYawInput(Axis.X * Turn);
+	AddControllerPitchInput(Axis.Y * Turn * (Options.bInvertY ? -1.0f : 1.0f));
 }
 
-void ARANDCharacter::StartSprint(const FInputActionValue&) { GetCharacterMovement()->MaxWalkSpeed = SprintSpeed; }
-void ARANDCharacter::StopSprint(const FInputActionValue&) { GetCharacterMovement()->MaxWalkSpeed = WalkSpeed; }
+void ARANDCharacter::StartSprint(const FInputActionValue&) { bSprinting = true; }
+void ARANDCharacter::StopSprint(const FInputActionValue&) { bSprinting = false; }
 void ARANDCharacter::HandleInteract(const FInputActionValue&) 
 {
 	if (InteractionComponent && !(HealthComponent && HealthComponent->IsDead())) InteractionComponent->TryInteract();
@@ -370,9 +489,22 @@ void ARANDCharacter::HandleInteract(const FInputActionValue&)
 
 void ARANDCharacter::HandleFire(const FInputActionValue&)
 {
+	if (!CombatComponent->IsArmed()) return;
+	CombatComponent->SetTrigger(true);
+}
+
+void ARANDCharacter::StopFire(const FInputActionValue&) { CombatComponent->SetTrigger(false); }
+
+void ARANDCharacter::HandleCycle(const FInputActionValue& Value)
+{
 	const ARANDHUD* HUD = ARANDHUD::Get(this);
-	if (HUD && HUD->BlocksActions()) return;
-	if (!CombatComponent || !CombatComponent->IsArmed() || (HealthComponent && HealthComponent->IsDead())) return;
-	if (Controller) SetActorRotation(FRotator(0.0f, Controller->GetControlRotation().Yaw, 0.0f));
-	CombatComponent->Fire();
+	if ((HUD && HUD->BlocksActions()) || HealthComponent->IsDead()) return;
+	CombatComponent->Cycle(Value.Get<float>() > 0.0f ? -1 : 1);
+}
+
+void ARANDCharacter::HandleHolster(const FInputActionValue&)
+{
+	const ARANDHUD* HUD = ARANDHUD::Get(this);
+	if ((HUD && HUD->BlocksActions()) || HealthComponent->IsDead()) return;
+	CombatComponent->Holster();
 }

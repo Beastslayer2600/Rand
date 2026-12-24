@@ -69,11 +69,28 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Property")
 	FString OwnerName;
 
+	/** Where the place to rest is, seen from the for-sale sign. The sign itself goes when it is his. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Property")
+	FVector RestOffset = FVector::ZeroVector;
+
+	/** Bought, sold off by a load, or as the map has it. Cars tagged with the property's name come with it. */
+	void SetOwned(bool bHis);
+
+	/** Does he own the property of this name? */
+	static bool IsHis(const UObject* WorldContext, const FString& Name);
+
 	/** Fired once when the property is bought. */
 	UPROPERTY(BlueprintAssignable, Category = "Property")
 	FOnPropertyPurchased OnPurchased;
 
+protected:
+	virtual void BeginPlay() override;
+
 private:
+	/** What the sign says, for a property that has one. */
+	UPROPERTY(VisibleAnywhere, Category = "Property") TObjectPtr<class UTextRenderComponent> Board;
+	FVector SignAt = FVector::ZeroVector;
+
 	/** Day and hour of the last rest: once an hour is enough. */
 	int32 RestedAt = -1;
 

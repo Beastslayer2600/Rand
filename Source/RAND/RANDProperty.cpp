@@ -9,7 +9,11 @@
 #include "TimeComponent.h"
 #include "RANDSaveGameManager.h"
 #include "RANDGameMode.h"
+#include "RANDVehicle.h"
+#include "EngineUtils.h"
 #include "Components/StaticMeshComponent.h"
+#include "Components/TextRenderComponent.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Engine/StaticMesh.h"
 #include "UObject/ConstructorHelpers.h"
 #include "RANDHUD.h"
@@ -29,11 +33,57 @@ ARANDProperty::ARANDProperty()
 	Mesh->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
 	Mesh->SetCollisionResponseToAllChannels(ECR_Overlap);
 	Mesh->SetGenerateOverlapEvents(true);
+	Board = CreateDefaultSubobject<UTextRenderComponent>(TEXT("Board"));
+	Board->SetupAttachment(Mesh);
+	Board->SetUsingAbsoluteScale(true);
+	Board->SetRelativeLocationAndRotation(FVector(0.0f, -60.0f, 0.0f), FRotator(0.0f, -90.0f, 0.0f));
+	Board->SetHorizontalAlignment(EHTA_Center);
+	Board->SetVerticalAlignment(EVRTA_TextCenter);
+	Board->SetWorldSize(19.0f);
+	Board->SetTextRenderColor(FColor(250, 240, 220));
+	Board->SetVisibility(false);
+}
+
+void ARANDProperty::BeginPlay()
+{
+	Super::BeginPlay();
+	SignAt = GetActorLocation();
+	if (!RestOffset.IsZero())
+	{
+		Board->SetText(FText::FromString(FString::Printf(TEXT("FOR SALE\n%s\n%s"), *PropertyName, *ARANDHUD::Rand(PurchasePrice))));
+		if (UMaterialInterface* Flat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/RAND/Materials/M_Flat.M_Flat")))
+		{
+			if (UMaterialInstanceDynamic* Paint = Mesh->CreateDynamicMaterialInstance(0, Flat)) Paint->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.30f, 0.025f, 0.02f));
+		}
+	}
+	SetOwned(bIsOwned);
+}
+
+void ARANDProperty::SetOwned(bool bHis)
+{
+	bIsOwned = bHis;
+	if (!RestOffset.IsZero())
+	{
+		SetActorLocation(bHis ? SignAt + RestOffset : SignAt);
+		Mesh->SetVisibility(!bHis);
+		Board->SetVisibility(!bHis);
+	}
+	const FName Tag(*PropertyName);
+	for (TActorIterator<ARANDVehicle> It(GetWorld()); It; ++It) if (It->ActorHasTag(Tag)) It->bOwned = bHis;
+}
+
+bool ARANDProperty::IsHis(const UObject* WorldContext, const FString& Name)
+{
+	const UWorld* World = WorldContext ? WorldContext->GetWorld() : nullptr;
+	if (!World || Name.IsEmpty()) return false;
+	for (TActorIterator<ARANDProperty> It(World); It; ++It) if (It->PropertyName == Name) return It->bIsOwned;
+	return false;
 }
 
 FText ARANDProperty::GetInteractionPrompt_Implementation() const
 {
 	if (bIsOwned) return NSLOCTEXT("RANDProperty", "Rest", "[E]  Rest here: heal, cool off, save");
+	if (GetRentPerHour() < 1.0f) return FText::FromString(FString::Printf(TEXT("[E]  Buy %s for %s"), *PropertyName, *ARANDHUD::Rand(PurchasePrice)));
 	return FText::FromString(FString::Printf(TEXT("[E]  Buy %s for %s   (rent %s an hour)"), *PropertyName, *ARANDHUD::Rand(PurchasePrice), *ARANDHUD::Rand(GetRentPerHour())));
 }
 
@@ -84,9 +134,9 @@ void ARANDProperty::OnInteract_Implementation(AActor* Interactor)
 		ARANDHUD::Notify(this, FString::Printf(TEXT("You are %s short."), *ARANDHUD::Rand(PurchasePrice - Economy->GetBalance())), RANDUI::Bad);
 		return;
 	}
-	ARANDHUD::Banner(this, PropertyName, TEXT("It's yours. You can rest here."), RANDUI::Gold);
+	ARANDHUD::Banner(this, PropertyName, RestOffset.IsZero() ? TEXT("It's yours. You can rest here.") : TEXT("It's yours. The bed, the car in the garage, and the range out back."), RANDUI::Gold);
 
-	bIsOwned = true;
+	SetOwned(true);
 	OwnerName = Buyer->GetName();
 	if (URANDBusinessManager* Businesses = Buyer->GetBusinessManager())
 	{

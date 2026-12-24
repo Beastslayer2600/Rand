@@ -54,4 +54,11 @@ public:
 	UPROPERTY() bool bSideCarrying = false;
 	UPROPERTY() int32 Mag = 12;
 	UPROPERTY() int32 Reserve = 24;
+	/** The guns, since there is more than one. Empty lists mean a save from before that. */
+	UPROPERTY() int32 GunsCarried = 0;
+	UPROPERTY() int32 GunsKnown = 0;
+	UPROPERTY() int32 GunInHand = 0;
+	UPROPERTY() TArray<int32> GunMags;
+	UPROPERTY() TArray<int32> GunReserves;
+	UPROPERTY() int32 RangeBest = 0;
 };

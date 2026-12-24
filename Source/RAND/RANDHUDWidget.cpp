@@ -283,6 +283,19 @@ TSharedRef<SWidget> URANDHUDWidget::RebuildWidget()
 		CrosshairSlot->SetSize(FVector2D(5.0f, 5.0f));
 		Crosshair->SetVisibility(ESlateVisibility::Collapsed);
 
+		// Four ticks round the dot that open up as the shot gets wilder.
+		for (int32 i = 0; i < 4; ++i)
+		{
+			UImage* Tick = WidgetTree->ConstructWidget<UImage>(UImage::StaticClass());
+			Tick->SetBrush(FSlateRoundedBoxBrush(FLinearColor(1.0f, 1.0f, 1.0f, 0.8f), 1.0f));
+			UCanvasPanelSlot* TickSlot = Root->AddChildToCanvas(Tick);
+			TickSlot->SetAnchors(FAnchors(0.5f, 0.5f));
+			TickSlot->SetAlignment(FVector2D(0.5f, 0.5f));
+			TickSlot->SetSize(i < 2 ? FVector2D(9.0f, 2.0f) : FVector2D(2.0f, 9.0f));
+			Tick->SetVisibility(ESlateVisibility::Collapsed);
+			CrossTicks.Add(Tick);
+		}
+
 		GearText = RANDUI::Text(WidgetTree, TEXT(""), 20.0f, RANDUI::Paper, true);
 		UCanvasPanelSlot* GearSlot = Root->AddChildToCanvas(GearText);
 		GearSlot->SetAnchors(FAnchors(0.0f, 1.0f));
@@ -373,6 +386,12 @@ void URANDHUDWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 {
 	Super::NativeTick(MyGeometry, InDeltaTime);
 	UpdateRadioLine();
+	if (!bRadioLineActive && InteractionText && BoundInteraction.IsValid() && BoundInteraction->GetCurrentTarget())
+	{
+		// What it offers can change while he stands there: another gun in his hand, a drill that ended.
+		const FText Prompt = BoundInteraction->GetPromptText();
+		if (!Prompt.EqualTo(InteractionText->GetText())) InteractionText->SetText(Prompt);
+	}
 	UpdateObjectiveMarker();
 	UpdateGear();
 	UpdateSpeech();
@@ -480,13 +499,33 @@ void URANDHUDWidget::UpdateGear()
 		if (Car->GetEngineHealth() <= 0.0f) Line += TEXT("   Engine dead  [Backspace] repair");
 		else if (Car->GetEngineHealth() < 0.99f) Line += FString::Printf(TEXT("   Engine %.0f%%"), Car->GetEngineHealth() * 100.0f);
 	}
-	else if (bArmedOnFoot) Line = Combat->GetMag() > 0 ? FString::Printf(TEXT("%d / %d"), Combat->GetMag(), Combat->GetReserve()) : FString::Printf(TEXT("0 / %d   [R] reload"), Combat->GetReserve());
+	else if (bArmedOnFoot)
+	{
+		Line = FString::Printf(TEXT("%s   %d / %d"), RANDGuns::Info(Combat->GetGun()).Name, Combat->GetMag(), Combat->GetReserve());
+		if (Combat->GetReloadProgress() >= 0.0f) Line += TEXT("   reloading");
+		else if (Combat->GetMag() <= 0) Line += Combat->GetReserve() > 0 ? TEXT("   [R] reload") : TEXT("   out of rounds");
+	}
 	if (Line != GearShown)
 	{
 		GearShown = Line;
 		GearText->SetText(FText::FromString(Line));
 	}
-	Crosshair->SetVisibility(bArmedOnFoot ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+	const ESlateVisibility Shown = bArmedOnFoot ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed;
+	Crosshair->SetVisibility(Shown);
+	for (UImage* Tick : CrossTicks) Tick->SetVisibility(Shown);
+	if (!bArmedOnFoot) return;
+	const APlayerController* PC = GetOwningPlayer();
+	const float HalfView = FMath::DegreesToRadians(PC && PC->PlayerCameraManager ? PC->PlayerCameraManager->GetFOVAngle() * 0.5f : 45.0f);
+	const float HalfWide = UWidgetLayoutLibrary::GetViewportSize(GetOwningPlayer()).X * 0.5f / FMath::Max(0.1f, UWidgetLayoutLibrary::GetViewportScale(GetOwningPlayer()));
+	const float Out = 5.0f + HalfWide * FMath::Tan(FMath::DegreesToRadians(Combat->GetSpread())) / FMath::Tan(HalfView);
+	const FVector2D At[4] = { FVector2D(-Out - 4.5f, 0.0f), FVector2D(Out + 4.5f, 0.0f), FVector2D(0.0f, -Out - 4.5f), FVector2D(0.0f, Out + 4.5f) };
+	const FLinearColor Colour = Combat->GetSinceHit() < 0.18f ? FLinearColor(1.0f, 0.25f, 0.12f) : FLinearColor::White;
+	for (int32 i = 0; i < CrossTicks.Num(); ++i)
+	{
+		if (UCanvasPanelSlot* TickSlot = Cast<UCanvasPanelSlot>(CrossTicks[i]->Slot)) TickSlot->SetPosition(At[i]);
+		CrossTicks[i]->SetColorAndOpacity(Colour);
+	}
+	Crosshair->SetColorAndOpacity(Colour);
 }
 
 void URANDHUDWidget::AddBanner(const FString& Title, const FString& Detail, const FLinearColor& Color)

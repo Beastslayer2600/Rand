@@ -102,8 +102,9 @@ void URANDCheatComponent::ArmPlayer()
 	{
 		if (URANDCombatComponent* Combat = Player->GetCombatComponent())
 		{
-			Combat->SetArmed(true);
-			Combat->AddReserve(24);
+			// The whole set, one more each press.
+			for (int32 i = 0; i < RANDGuns::Num; ++i) if (!Combat->Has(static_cast<ERANDGun>(i))) { Combat->Give(static_cast<ERANDGun>(i)); break; }
+			Combat->Restock();
 		}
 		if (URANDInventoryComponent* Inv = Player->GetInventoryComponent()) Inv->AddItem(ERANDItem::Sidearm);
 	}

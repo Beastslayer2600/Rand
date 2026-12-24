@@ -344,7 +344,7 @@ void URANDCampaignDirector::HandlePhoneOption(FName ActionId)
 	if (ActionId == TEXT("M3_PayRank") && Pay(Player, 40000.0f, TEXT("Park Station, rank seat")))
 	{
 		Open(Player, Corridor, ERANDBusinessType::Grey, 4200.0f, 1.5f);
-		Player->GetCombatComponent()->SetArmed(true);
+		Player->GetCombatComponent()->Give(ERANDGun::Pistol);
 		Player->GetInventoryComponent()->AddItem(ERANDItem::Sidearm);
 		Player->GetInventoryComponent()->AddItem(ERANDItem::BurnerPhone);
 		Player->GetReputationComponent()->AddStanding(ERANDContact::RankMarshal, 40.0f);

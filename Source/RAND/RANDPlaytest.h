@@ -23,6 +23,9 @@
  *   -RANDPlaytest=jobs     play every side job, then check load shedding
  *   -RANDPlaytest=sound    write every sound to Saved/Playtest/sound.wav
  *   -RANDPlaytest=people   lines up everyone who can turn up and photographs them (with -RANDShots)
+ *   -RANDPlaytest=guns     buys, fires, reloads, changes and saves every gun, buys the house, and shoots a drill on its range
+ *   -RANDPlaytest=gunlook  photographs him holding each gun (with -RANDShots)
+ *   -RANDPlaytest=house    photographs the estate, room by room (with -RANDShots, and -RANDHour=20 for after dark)
  *   -RANDPlaytest=look     screenshots of the street and buildings (with -RANDShots), for -RANDHour=19 and the like
  *   -RANDPlaytest=flow     plays the story like a person: walks and drives with the keys, reads at reading speed,
  *                          and logs where the time went, step by step ("FLOW |" lines). About 15 minutes of game.
@@ -67,6 +70,9 @@ private:
 	void SideJobLab();
 	void AuditLab();
 	void CaughtLab();
+	void GunLab();
+	void GunLook();
+	void HouseLook();
 	void PeopleLab();
 	void SoakLab();
 	double SoakMark = 0.0;
@@ -78,6 +84,8 @@ private:
 
 	int32 Lab = 0;
 	float LabTime = 0.0f, LabSpeed = 0.0f, LabPeak = 0.0f, LabDelta = 0.0f;
+	int32 LabMag = 0, LabLoose = 0;
+	float LabWorst = 0.0f, LabWorstDelta = 0.0f;
 	bool bLabHit = false;
 	FTransform LabStart;
 	/** What the skid pad reads off the car. Degrees; positive is to the right. */

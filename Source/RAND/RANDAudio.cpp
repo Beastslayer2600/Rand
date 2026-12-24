@@ -97,6 +97,33 @@ float FRANDMixer::PlayVoice(FVoice& V)
 		Out = Noise() * Decay(0.018f) * 1.2f + Muffled(1100.0f) * Decay(0.16f) * 2.0f + Tone(85.0f) * Decay(0.05f);
 		Ends = 1.0f;
 		break;
+	case ERANDSound::GunSmall:
+		Out = Noise() * Decay(0.011f) * 1.0f + Muffled(1700.0f) * Decay(0.075f) * 1.7f + Tone(120.0f) * Decay(0.03f) * 0.7f;
+		Ends = 0.5f;
+		break;
+	case ERANDSound::GunShotgun:
+		Out = Noise() * Decay(0.03f) * 1.1f + Muffled(620.0f) * Decay(0.30f) * 3.4f + Tone(58.0f - 12.0f * T) * Decay(0.12f) * 1.2f;
+		// The pump: back, and forward.
+		if (T > 0.42f) Out += Noise() * (FMath::Exp(-(T - 0.42f) / 0.02f) + (T > 0.58f ? FMath::Exp(-(T - 0.58f) / 0.016f) : 0.0f)) * 0.30f;
+		Ends = 1.5f;
+		break;
+	case ERANDSound::GunRifle:
+		Out = Noise() * Decay(0.014f) * 1.5f + Muffled(1350.0f) * Decay(0.14f) * 2.2f + Tone(74.0f) * Decay(0.07f) * 1.1f + Muffled(500.0f) * Decay(0.4f) * 0.4f;
+		Ends = 1.2f;
+		break;
+	case ERANDSound::GunClick:
+		Out = (Noise() * 0.5f + Tone(2300.0f) * 0.4f) * Decay(0.006f);
+		Ends = 0.1f;
+		break;
+	case ERANDSound::GunReload:
+		Out = (Noise() * 0.5f + Tone(1500.0f) * 0.25f) * Decay(0.012f) * 0.7f;
+		if (T > 0.16f) Out += (Noise() * 0.6f + Tone(980.0f) * 0.3f) * FMath::Exp(-(T - 0.16f) / 0.018f) * 0.7f;
+		Ends = 0.4f;
+		break;
+	case ERANDSound::Steel:
+		Out = (Tone(1420.0f) + 0.7f * Tone(2310.0f) + 0.5f * Tone(3870.0f)) * Decay(0.22f) * 0.16f + Noise() * Decay(0.006f) * 0.5f;
+		Ends = 1.2f;
+		break;
 	case ERANDSound::Punch:
 		Out = Muffled(700.0f) * Decay(0.05f) * 2.2f + Tone(95.0f) * Decay(0.05f) * 0.7f;
 		break;
@@ -430,7 +457,7 @@ bool URANDAudio::WriteDemo(const FString& Path)
 	S.Siren = 0.0f; S.Crowd = S.Traffic = 0.1f; S.Music = 0.8f;
 	for (int32 i = 0; i < 4; ++i) { S.Station = i; Run(2.0f); }
 	S.Music = 0.0f; Run(0.5f);
-	for (int32 i = 0; i <= static_cast<int32>(ERANDSound::Thunder); ++i) { Mixer.Start(static_cast<ERANDSound>(i), 1.0f); Run(1.0f); }
+	for (int32 i = 0; i <= static_cast<int32>(ERANDSound::Steel); ++i) { Mixer.Start(static_cast<ERANDSound>(i), 1.0f); Run(1.0f); }
 
 	TArray<uint8> File;
 	auto Put = [&File](const void* Data, int32 Size) { File.Append(static_cast<const uint8*>(Data), Size); };
