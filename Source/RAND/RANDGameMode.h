@@ -22,6 +22,7 @@ class URANDAmbientSoundManager;
 class URANDMissionSteps;
 class URANDAudio;
 class URANDSkyComponent;
+class URANDNavigatorComponent;
 
 UCLASS()
 class RAND_API ARANDGameMode : public AGameModeBase
@@ -44,6 +45,7 @@ public:
 	URANDMissionSteps* GetMissionSteps() const { return MissionSteps; }
 	URANDAudio* GetAudio() const { return Audio; }
 	URANDSkyComponent* GetSky() const { return Sky; }
+	URANDNavigatorComponent* GetNavigator() const { return Navigator; }
 	UFUNCTION(BlueprintPure, Category = "Ambience") URANDAmbientSoundManager* GetAmbientSound() const { return AmbientSound; }
 
 private:
@@ -61,6 +63,7 @@ private:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Campaign", meta = (AllowPrivateAccess = "true")) TObjectPtr<URANDMissionSteps> MissionSteps;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sound", meta = (AllowPrivateAccess = "true")) TObjectPtr<URANDAudio> Audio;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sky", meta = (AllowPrivateAccess = "true")) TObjectPtr<URANDSkyComponent> Sky;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Map", meta = (AllowPrivateAccess = "true")) TObjectPtr<URANDNavigatorComponent> Navigator;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "News", meta = (AllowPrivateAccess = "true")) TObjectPtr<URANDNewsTicker> NewsTicker;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Ambience", meta = (AllowPrivateAccess = "true")) TObjectPtr<URANDAmbientSoundManager> AmbientSound;
 };

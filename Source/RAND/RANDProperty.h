@@ -76,6 +76,9 @@ public:
 	/** Bought, sold off by a load, or as the map has it. Cars tagged with the property's name come with it. */
 	void SetOwned(bool bHis);
 
+	/** Where you walk up to it, whether or not the sign is still there. */
+	FVector GetDoor() const { return HasActorBegunPlay() ? SignAt : GetActorLocation(); }
+
 	/** Does he own the property of this name? */
 	static bool IsHis(const UObject* WorldContext, const FString& Name);
 

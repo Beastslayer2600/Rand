@@ -692,6 +692,20 @@ bool ARANDVehicle::FindRoomFor(FVector& OutLocation) const
 	return false;
 }
 
+void ARANDVehicle::PlaceAt(const FVector& Location, float Yaw)
+{
+	const auto Put = [this, Yaw](const FVector& At)
+	{
+		SetActorTransform(FTransform(FRotator(0.0f, Yaw, 0.0f), At), false, nullptr, ETeleportType::TeleportPhysics);
+		GetMesh()->SetPhysicsLinearVelocity(FVector::ZeroVector);
+		GetMesh()->SetPhysicsAngularVelocityInDegrees(FVector::ZeroVector);
+		LastVelocity = FVector::ZeroVector;
+	};
+	Put(Location);
+	FVector Room;
+	if (FindRoomFor(Room) && !Room.Equals(Location, 1.0)) Put(Room);
+}
+
 bool ARANDVehicle::Repair()
 {
 	FVector Room;

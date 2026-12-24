@@ -4,6 +4,7 @@
 #include "RANDCharacter.h"
 #include "RANDDialogueWidget.h"
 #include "RANDHUDWidget.h"
+#include "RANDMapWidget.h"
 #include "RANDMenuWidget.h"
 #include "RANDPhoneWidget.h"
 #include "RANDAudio.h"
@@ -72,7 +73,7 @@ void ARANDHUD::HitFrom(const FVector& Where) { if (HUDWidget) HUDWidget->HitFrom
 
 bool ARANDHUD::BlocksActions() const
 {
-	return IsInDialogue() || (PhoneWidget && PhoneWidget->IsOpen()) || (MenuWidget && MenuWidget->GetMenu() != ERANDMenu::Closed);
+	return IsInDialogue() || (PhoneWidget && PhoneWidget->IsOpen()) || (MapWidget && MapWidget->IsOpen()) || (MenuWidget && MenuWidget->GetMenu() != ERANDMenu::Closed);
 }
 
 FString ARANDHUD::Rand(float Amount)
@@ -95,6 +96,8 @@ void ARANDHUD::BeginPlay()
 	PhoneWidget->SetHUDWidget(HUDWidget);
 	DialogueWidget = CreateWidget<URANDDialogueWidget>(PC, URANDDialogueWidget::StaticClass());
 	DialogueWidget->AddToViewport(5);
+	MapWidget = CreateWidget<URANDMapWidget>(PC, URANDMapWidget::StaticClass());
+	MapWidget->AddToViewport(50);
 	MenuWidget = CreateWidget<URANDMenuWidget>(PC, URANDMenuWidget::StaticClass());
 	MenuWidget->AddToViewport(100);
 
@@ -175,6 +178,7 @@ void ARANDHUD::SetupInput()
 	EIC->BindAction(PageRightAction, ETriggerEvent::Started, this, &ARANDHUD::PageRight);
 	EIC->BindAction(GoDarkAction, ETriggerEvent::Started, this, &ARANDHUD::GoDark);
 	EIC->BindAction(FileTaxesAction, ETriggerEvent::Started, this, &ARANDHUD::FileTaxes);
+	EIC->BindAction(MapNew(EKeys::M), ETriggerEvent::Started, this, &ARANDHUD::OpenMap);
 	Subsystem->AddMappingContext(PhoneMappingContext, 6);
 
 	EIC->BindAction(TogglePhoneAction, ETriggerEvent::Started, this, &ARANDHUD::TogglePhone);
@@ -184,6 +188,13 @@ void ARANDHUD::SetupInput()
 void ARANDHUD::TogglePhone()
 {
 	if (PhoneWidget && !IsInDialogue()) PhoneWidget->TogglePhone();
+}
+
+void ARANDHUD::OpenMap()
+{
+	if (!MapWidget || IsInDialogue() || (MenuWidget && MenuWidget->GetMenu() != ERANDMenu::Closed)) return;
+	if (PhoneWidget) PhoneWidget->ClosePhone();
+	MapWidget->Open();
 }
 
 void ARANDHUD::PageLeft() { if (PhoneWidget) PhoneWidget->TurnPage(-1); }
@@ -264,6 +275,7 @@ void ARANDHUD::ShowEnding(ERANDEnding Ending)
 	if (!Career || Career->GetEnding() != Ending || !MenuWidget) return;
 	Career->bEndingShown = true;
 	if (PhoneWidget) PhoneWidget->ClosePhone();
+	if (MapWidget) MapWidget->Close();
 	MenuWidget->Open(ERANDMenu::Ending, Ending);
 }
 
@@ -279,7 +291,7 @@ void ARANDHUD::HandleLoaded()
 void ARANDHUD::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	for (UUserWidget* Widget : { static_cast<UUserWidget*>(HUDWidget), static_cast<UUserWidget*>(PhoneWidget),
-		static_cast<UUserWidget*>(DialogueWidget), static_cast<UUserWidget*>(MenuWidget) })
+		static_cast<UUserWidget*>(DialogueWidget), static_cast<UUserWidget*>(MenuWidget), static_cast<UUserWidget*>(MapWidget) })
 	{
 		if (Widget) Widget->RemoveFromParent();
 	}

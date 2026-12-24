@@ -17,6 +17,7 @@
 #include "RANDMissionSteps.h"
 #include "RANDAudio.h"
 #include "RANDSkyComponent.h"
+#include "RANDNavigator.h"
 #include "RANDNewsTicker.h"
 #include "RANDAmbientSoundManager.h"
 
@@ -38,6 +39,7 @@ ARANDGameMode::ARANDGameMode()
 	MissionSteps     = CreateDefaultSubobject<URANDMissionSteps>(TEXT("MissionSteps"));
 	Audio            = CreateDefaultSubobject<URANDAudio>(TEXT("Audio"));
 	Sky              = CreateDefaultSubobject<URANDSkyComponent>(TEXT("Sky"));
+	Navigator        = CreateDefaultSubobject<URANDNavigatorComponent>(TEXT("Navigator"));
 	NewsTicker       = CreateDefaultSubobject<URANDNewsTicker>(TEXT("NewsTicker"));
 	AmbientSound     = CreateDefaultSubobject<URANDAmbientSoundManager>(TEXT("AmbientSound"));
 }

@@ -1,190 +1,532 @@
 // Copyright Fortitudo Studio. All Rights Reserved.
 
 #include "RANDMinimapWidget.h"
+#include "HealthComponent.h"
+#include "RANDCharacter.h"
 #include "RANDCharacter_NPC.h"
 #include "RANDGunman.h"
-#include "HealthComponent.h"
+#include "RANDNavigator.h"
 #include "RANDProperty.h"
-#include "RANDMissionManager.h"
 #include "RANDTraffic.h"
+#include "RANDUIStyle.h"
 #include "RANDVehicle.h"
 
-#include "Blueprint/WidgetTree.h"
-#include "Brushes/SlateRoundedBoxBrush.h"
-#include "Components/CanvasPanel.h"
-#include "Components/CanvasPanelSlot.h"
-#include "Components/Image.h"
-#include "Engine/Texture2D.h"
+#include "Camera/PlayerCameraManager.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/StaticMeshActor.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
-#include "Kismet/GameplayStatics.h"
-#include "UObject/ConstructorHelpers.h"
+#include "Fonts/FontMeasure.h"
+#include "Framework/Application/SlateApplication.h"
+#include "GameFramework/PlayerController.h"
+#include "Rendering/DrawElements.h"
+#include "Styling/CoreStyle.h"
 
 namespace
 {
-	const FLinearColor BackdropColor(0.03f, 0.05f, 0.04f, 0.55f);
-	const FLinearColor PlayerColor(0.20f, 0.85f, 0.35f, 1.0f);
-	const FLinearColor NPCColor(0.95f, 0.95f, 0.95f, 1.0f);
-	const FLinearColor PoliceColor(0.20f, 0.45f, 1.0f, 1.0f);
-	const FLinearColor DangerColor(1.0f, 0.10f, 0.06f, 1.0f);
-	const FLinearColor GuardColor(0.85f, 0.12f, 0.80f, 1.0f);
-	const FLinearColor CarColor(0.45f, 0.45f, 0.45f, 1.0f);
-	const FLinearColor ObjectiveColor(1.0f, 0.45f, 0.05f, 1.0f);
-	const FLinearColor PropertyColor(0.95f, 0.78f, 0.15f, 1.0f);
-}
+	const FLinearColor VeldColor(0.012f, 0.013f, 0.010f), StreetColor(0.105f, 0.097f, 0.085f), BlockColor(0.030f, 0.028f, 0.025f), BuildingColor(0.060f, 0.055f, 0.048f),
+		ParkColor(0.022f, 0.045f, 0.018f), LawnColor(0.024f, 0.040f, 0.018f), PersonColor(0.55f, 0.53f, 0.48f), PoliceColor(0.12f, 0.35f, 1.0f), DangerColor(1.0f, 0.06f, 0.04f),
+		GuardColor(0.75f, 0.10f, 0.70f), TrafficColor(0.24f, 0.23f, 0.21f), HimColor(0.95f, 0.93f, 0.88f);
 
-URANDMinimapWidget::URANDMinimapWidget(const FObjectInitializer& ObjectInitializer)
-	: Super(ObjectInitializer)
-{
-	// A small white texture we tint per dot.
-	static ConstructorHelpers::FObjectFinder<UTexture2D> WhiteTex(
-		TEXT("/Engine/EngineResources/WhiteSquareTexture.WhiteSquareTexture"));
-	if (WhiteTex.Succeeded())
+	constexpr double BlockHalf = 2800.0;
+	const FBox2D City(FVector2D(-11600.0, -11600.0), FVector2D(11600.0, 11600.0));
+	const FBox2D Estate(FVector2D(-2400.0, 14700.0), FVector2D(9600.0, 25000.0));
+
+	/** Filled shapes, cut off at the edge of the map and sent to the screen in one go. */
+	struct FInk
 	{
-		DotTexture = WhiteTex.Object;
-	}
-}
+		const FSlateRenderTransform& Transform;
+		const TArray<FVector2D>& Edge;
+		TArray<FSlateVertex> Vertices;
+		TArray<SlateIndex> Indices;
+		float Opacity = 1.0f;
 
-TSharedRef<SWidget> URANDMinimapWidget::RebuildWidget()
-{
-	if (!WidgetTree->RootWidget)
-	{
-		Canvas = WidgetTree->ConstructWidget<UCanvasPanel>(UCanvasPanel::StaticClass(), TEXT("MinimapCanvas"));
-		WidgetTree->RootWidget = Canvas;
-
-		// Translucent backdrop filling the minimap area.
-		Backdrop = WidgetTree->ConstructWidget<UImage>(UImage::StaticClass(), TEXT("MinimapBackdrop"));
-		Backdrop->SetBrush(FSlateRoundedBoxBrush(BackdropColor, MapDiameter * 0.5f));
-		if (UCanvasPanelSlot* BackSlot = Canvas->AddChildToCanvas(Backdrop))
+		void Fill(TArray<FVector2D, TInlineAllocator<48>> Shape, const FLinearColor& Color)
 		{
-			BackSlot->SetPosition(FVector2D(0.0f, 0.0f));
-			BackSlot->SetSize(FVector2D(MapDiameter, MapDiameter));
+			// Sutherland and Hodgman: one side of the edge at a time. The edge runs clockwise on the screen.
+			for (int32 e = 0; e < Edge.Num() && Shape.Num() > 2; ++e)
+			{
+				const FVector2D A = Edge[e], Side = Edge[(e + 1) % Edge.Num()] - A;
+				const auto In = [&](const FVector2D& P) { return FVector2D::CrossProduct(Side, P - A); };
+				bool bAll = true;
+				for (const FVector2D& P : Shape) if (In(P) < 0.0) { bAll = false; break; }
+				if (bAll) continue;
+				TArray<FVector2D, TInlineAllocator<48>> Kept;
+				for (int32 i = 0; i < Shape.Num(); ++i)
+				{
+					const FVector2D P = Shape[i], Q = Shape[(i + 1) % Shape.Num()];
+					const double DP = In(P), DQ = In(Q);
+					if (DP >= 0.0) Kept.Add(P);
+					if ((DP >= 0.0) != (DQ >= 0.0)) Kept.Add(P + (Q - P) * (DP / (DP - DQ)));
+				}
+				Shape = MoveTemp(Kept);
+			}
+			if (Shape.Num() < 3) return;
+			const FColor Paint = Color.CopyWithNewOpacity(Color.A * Opacity).ToFColor(true);
+			const SlateIndex First = static_cast<SlateIndex>(Vertices.Num());
+			for (const FVector2D& P : Shape) Vertices.Add(FSlateVertex::Make<ESlateVertexRounding::Disabled>(Transform, FVector2f(P), FVector2f(0.5f, 0.5f), Paint));
+			for (int32 i = 2; i < Shape.Num(); ++i) Indices.Append({ First, static_cast<SlateIndex>(First + i - 1), static_cast<SlateIndex>(First + i) });
 		}
 
-		// Player dot pinned to the centre.
-		PlayerDot = WidgetTree->ConstructWidget<UImage>(UImage::StaticClass(), TEXT("MinimapPlayer"));
-		StyleDot(PlayerDot, PlayerColor);
-		if (UCanvasPanelSlot* PlayerSlot = Canvas->AddChildToCanvas(PlayerDot))
+		void Stroke(const FVector2D& A, const FVector2D& B, double Width, const FLinearColor& Color)
 		{
-			PlayerSlot->SetSize(FVector2D(DotSize, DotSize));
-			PlayerSlot->SetPosition(FVector2D(MapDiameter * 0.5f - DotSize * 0.5f,
-				MapDiameter * 0.5f - DotSize * 0.5f));
+			const FVector2D Way = (B - A).GetSafeNormal() * Width * 0.5, Off(-Way.Y, Way.X);
+			if (Way.IsNearlyZero()) return;
+			Fill({ A + Off, B + Off, B - Off, A - Off }, Color);
+		}
+
+		void Dot(const FVector2D& At, double Radius, const FLinearColor& Color, int32 Sides = 12)
+		{
+			TArray<FVector2D, TInlineAllocator<48>> Shape;
+			for (int32 i = 0; i < Sides; ++i) Shape.Add(At + FVector2D(FMath::Cos(UE_TWO_PI * i / Sides), FMath::Sin(UE_TWO_PI * i / Sides)) * Radius);
+			Fill(MoveTemp(Shape), Color);
+		}
+
+		/** A shape given in units of Size, turned clockwise. */
+		void Shape(const FVector2D& At, double Size, float Degrees, std::initializer_list<FVector2D> Points, const FLinearColor& Color)
+		{
+			TArray<FVector2D, TInlineAllocator<48>> Out;
+			for (const FVector2D& P : Points) Out.Add(At + (P * Size).GetRotated(Degrees));
+			Fill(MoveTemp(Out), Color);
+		}
+
+		void Send(FSlateWindowElementList& Out, int32 Layer)
+		{
+			if (Indices.Num() > 0)
+			{
+				const FSlateResourceHandle White = FSlateApplication::Get().GetRenderer()->GetResourceHandle(*FCoreStyle::Get().GetBrush("WhiteBrush"));
+				FSlateDrawElement::MakeCustomVerts(Out, Layer, White, Vertices, Indices, nullptr, 0, 0);
+			}
+			Vertices.Reset();
+			Indices.Reset();
+		}
+	};
+
+	/** A dark disc with something on it that says what the place is. */
+	void DrawPlace(FInk& Ink, const FVector2D& At, ERANDPlace Kind, double Size, bool bPicked)
+	{
+		FLinearColor Color = RANDUI::Paper;
+		switch (Kind)
+		{
+		case ERANDPlace::Story:   Color = RANDUI::Gold; break;
+		case ERANDPlace::Side:    Color = RANDUI::Good; break;
+		case ERANDPlace::Home:    Color = RANDUI::Gold; break;
+		case ERANDPlace::ForSale: Color = RANDUI::Dim; break;
+		case ERANDPlace::Danger:  Color = DangerColor; break;
+		default: break;
+		}
+		if (bPicked) Ink.Dot(At, Size * 1.75, HimColor, 24);
+		Ink.Dot(At, Size * 1.5, FLinearColor(0.006f, 0.006f, 0.005f), 24);
+		switch (Kind)
+		{
+		case ERANDPlace::Story:
+		case ERANDPlace::Side:
+			Ink.Shape(At, Size, 0.0f, { FVector2D(0, -1), FVector2D(1, 0), FVector2D(0, 1), FVector2D(-1, 0) }, Color);
+			break;
+		case ERANDPlace::Home:
+		case ERANDPlace::ForSale:
+			Ink.Shape(At, Size, 0.0f, { FVector2D(0, -1), FVector2D(1.05, -0.05), FVector2D(-1.05, -0.05) }, Color);
+			Ink.Shape(At, Size, 0.0f, { FVector2D(-0.72, -0.05), FVector2D(0.72, -0.05), FVector2D(0.72, 0.8), FVector2D(-0.72, 0.8) }, Color);
+			Ink.Shape(At, Size, 0.0f, { FVector2D(-0.2, 0.25), FVector2D(0.2, 0.25), FVector2D(0.2, 0.8), FVector2D(-0.2, 0.8) }, FLinearColor(0.006f, 0.006f, 0.005f));
+			break;
+		case ERANDPlace::Guns:
+			Ink.Shape(At, Size, 0.0f, { FVector2D(-0.9, -0.55), FVector2D(0.95, -0.55), FVector2D(0.95, -0.1), FVector2D(-0.9, -0.1) }, Color);
+			Ink.Shape(At, Size, 0.0f, { FVector2D(-0.85, -0.1), FVector2D(-0.3, -0.1), FVector2D(-0.45, 0.8), FVector2D(-1.0, 0.8) }, Color);
+			break;
+		case ERANDPlace::Taxi:
+		case ERANDPlace::Car:
+			Ink.Shape(At, Size, 0.0f, { FVector2D(-1, -0.1), FVector2D(1, -0.1), FVector2D(1, 0.45), FVector2D(-1, 0.45) }, Color);
+			Ink.Shape(At, Size, 0.0f, { FVector2D(Kind == ERANDPlace::Taxi ? -0.9 : -0.5, -0.65), FVector2D(0.45, -0.65), FVector2D(0.7, -0.1), FVector2D(Kind == ERANDPlace::Taxi ? -0.95 : -0.75, -0.1) }, Color);
+			Ink.Dot(At + FVector2D(-0.55, 0.5) * Size, Size * 0.26, Color, 10);
+			Ink.Dot(At + FVector2D(0.55, 0.5) * Size, Size * 0.26, Color, 10);
+			break;
+		case ERANDPlace::Danger:
+			Ink.Shape(At, Size, 45.0f, { FVector2D(-1, -0.24), FVector2D(1, -0.24), FVector2D(1, 0.24), FVector2D(-1, 0.24) }, Color);
+			Ink.Shape(At, Size, -45.0f, { FVector2D(-1, -0.24), FVector2D(1, -0.24), FVector2D(1, 0.24), FVector2D(-1, 0.24) }, Color);
+			break;
+		case ERANDPlace::Park:
+			Ink.Dot(At + FVector2D(0.0, -0.25) * Size, Size * 0.65, Color, 14);
+			Ink.Shape(At, Size, 0.0f, { FVector2D(-0.13, 0.2), FVector2D(0.13, 0.2), FVector2D(0.13, 0.95), FVector2D(-0.13, 0.95) }, Color);
+			break;
+		default: // columns under a roof
+			Ink.Shape(At, Size, 0.0f, { FVector2D(0, -0.95), FVector2D(0.95, -0.4), FVector2D(-0.95, -0.4) }, Color);
+			for (const double X : { -0.62, 0.0, 0.62 }) Ink.Shape(At + FVector2D(X * Size, 0.0), Size, 0.0f, { FVector2D(-0.13, -0.25), FVector2D(0.13, -0.25), FVector2D(0.13, 0.55), FVector2D(-0.13, 0.55) }, Color);
+			Ink.Shape(At, Size, 0.0f, { FVector2D(-0.95, 0.6), FVector2D(0.95, 0.6), FVector2D(0.95, 0.82), FVector2D(-0.95, 0.82) }, Color);
+			break;
 		}
 	}
 
-	return Super::RebuildWidget();
-}
-
-void URANDMinimapWidget::StyleDot(UImage* Dot, const FLinearColor& Color)
-{
-	if (!Dot)
+	/** A pin with its point on the spot. */
+	void DrawPin(FInk& Ink, const FVector2D& At, double Size, const FLinearColor& Color)
 	{
-		return;
+		const FVector2D Head = At - FVector2D(0.0, Size * 1.7);
+		Ink.Dot(Head, Size * 1.2, FLinearColor(0.006f, 0.006f, 0.005f), 20);
+		Ink.Shape(At, Size, 0.0f, { FVector2D(-0.85, -1.35), FVector2D(0.85, -1.35), FVector2D(0.0, 0.0) }, Color);
+		Ink.Dot(Head, Size, Color, 20);
+		Ink.Dot(Head, Size * 0.4, FLinearColor(0.006f, 0.006f, 0.005f), 12);
 	}
-	if (DotTexture && Dot->GetBrush().GetResourceObject() != DotTexture) Dot->SetBrushFromTexture(DotTexture);
-	Dot->SetColorAndOpacity(Color);
-}
 
-UImage* URANDMinimapWidget::AcquireDot(int32 Index)
-{
-	while (DotPool.Num() <= Index)
+	void Write(FSlateWindowElementList& Out, int32 Layer, const FGeometry& Geometry, const FString& Words, const FVector2D& At, float Size, const FLinearColor& Color, float Degrees = 0.0f, bool bShadow = true)
 	{
-		UImage* NewDot = WidgetTree->ConstructWidget<UImage>(UImage::StaticClass());
-		StyleDot(NewDot, NPCColor);
-		if (UCanvasPanelSlot* DotSlot = Canvas->AddChildToCanvas(NewDot))
+		const FSlateFontInfo Font = FCoreStyle::GetDefaultFontStyle("Bold", Size);
+		const FVector2f Room(FSlateApplication::Get().GetRenderer()->GetFontMeasureService()->Measure(Words, Font));
+		const auto Put = [&](const FVector2D& Where, const FLinearColor& Paint)
 		{
-			DotSlot->SetSize(FVector2D(DotSize, DotSize));
-		}
-		DotPool.Add(NewDot);
+			const FSlateLayoutTransform Move(FVector2f(Where) - Room * 0.5f);
+			const FPaintGeometry Place = FMath::IsNearlyZero(Degrees) ? Geometry.ToPaintGeometry(Room, Move)
+				: Geometry.ToPaintGeometry(Room, Move, FSlateRenderTransform(FQuat2D(FMath::DegreesToRadians(Degrees))), FVector2f(0.5f, 0.5f));
+			FSlateDrawElement::MakeText(Out, Layer, Place, Words, Font, ESlateDrawEffect::None, Paint);
+		};
+		if (bShadow) Put(At + FVector2D(1.0, 1.0), FLinearColor(0.0f, 0.0f, 0.0f, 0.85f * Color.A));
+		Put(At, Color);
 	}
-	return DotPool[Index];
+}
+
+// --- Looking at it -------------------------------------------------------------
+
+/** Whatever stands on the ground of the city, from above. All of it is square to the streets. */
+void URANDMinimapWidget::Survey() const
+{
+	if (Surveyed == GetWorld()) return;
+	Surveyed = GetWorld();
+	Footprints.Reset();
+	for (TActorIterator<AStaticMeshActor> It(GetWorld()); It; ++It)
+	{
+		const UStaticMeshComponent* Body = It->GetStaticMeshComponent();
+		const UStaticMesh* Mesh = Body ? Body->GetStaticMesh() : nullptr;
+		if (!Mesh || It->IsHidden()) continue;
+		const FString Name = Mesh->GetName();
+		const bool bBuilding = Name.StartsWith(TEXT("SM_")) && Mesh->GetPathName().Contains(TEXT("/City/Meshes/"));
+		const bool bHouse = Name == TEXT("SM_House");
+		const FBox Box = Body->Bounds.GetBox();
+		const FVector Size = Box.GetSize();
+		const bool bBox = Name == TEXT("Cube") && Size.Z > 180.0 && Box.Min.Z < 60.0 && FMath::Min(Size.X, Size.Y) > 150.0 && FMath::Max(Size.X, Size.Y) < 2000.0; // a container
+		if (!bBuilding && !bHouse && !bBox) continue;
+		const FBox2D Flat(FVector2D(Box.Min), FVector2D(Box.Max));
+		if (!FBox2D(City.Min - FVector2D(3500.0), City.Max + FVector2D(3500.0)).IsInside(Flat.GetCenter()) && !Estate.IsInside(Flat.GetCenter())) continue;
+		Footprints.Add({ Flat, bHouse });
+	}
+}
+
+float URANDMinimapWidget::FitScale() const { return static_cast<float>(FMath::Max((Estate.Max.Y + 1500.0 - City.Min.Y) / FMath::Max(Extent.Y, 1.0), (City.GetSize().X + 1500.0) / FMath::Max(Extent.X, 1.0))); }
+
+void URANDMinimapWidget::ResetView() { bFitted = false; }
+
+void URANDMinimapWidget::KeepInside()
+{
+	Scale = FMath::Clamp(Scale, FitScale() * 0.22f, FitScale());
+	const FVector2D Half = Extent * 0.5 * Scale;
+	const FBox2D All(FVector2D(City.Min.X - 750.0, City.Min.Y - 750.0), FVector2D(City.Max.X + 750.0, Estate.Max.Y + 750.0));
+	for (int32 i = 0; i < 2; ++i)
+	{
+		const double Low = All.Min[i] + Half[i], High = All.Max[i] - Half[i];
+		Middle[i] = Low > High ? (Low + High) * 0.5 : FMath::Clamp(Middle[i], Low, High);
+	}
+}
+
+void URANDMinimapWidget::ZoomBy(float Factor, const FVector2D& AboutLocal)
+{
+	const FVector2D Under = ToWorld(AboutLocal);
+	Scale = FMath::Clamp(Scale * Factor, FitScale() * 0.22f, FitScale());
+	Middle += Under - ToWorld(AboutLocal);
+	KeepInside();
+}
+
+FVector2D URANDMinimapWidget::ToLocal(const FVector2D& World) const
+{
+	const FVector2D Up(FMath::Cos(FMath::DegreesToRadians(UpYaw)), FMath::Sin(FMath::DegreesToRadians(UpYaw))), Right(-Up.Y, Up.X), Rel = (World - Middle) / Scale;
+	return Extent * 0.5 + FVector2D(Rel | Right, -(Rel | Up));
+}
+
+FVector2D URANDMinimapWidget::ToWorld(const FVector2D& Local) const
+{
+	const FVector2D Up(FMath::Cos(FMath::DegreesToRadians(UpYaw)), FMath::Sin(FMath::DegreesToRadians(UpYaw))), Right(-Up.Y, Up.X), Rel = (Local - Extent * 0.5) * Scale;
+	return Middle + Right * Rel.X - Up * Rel.Y;
 }
 
 void URANDMinimapWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 {
 	Super::NativeTick(MyGeometry, InDeltaTime);
-
-	UWorld* World = GetWorld();
-	APawn* Player = UGameplayStatics::GetPlayerPawn(this, 0);
-	if (!World || !Player || !Canvas)
+	Extent = FVector2D(MyGeometry.GetLocalSize());
+	if (bFull)
 	{
+		UpYaw = -90.0f; // north
+		if (!bFitted && Extent.X > 10.0)
+		{
+			bFitted = true;
+			Scale = FitScale();
+		}
+		KeepInside();
 		return;
 	}
+	const ARANDCharacter* Him = ARANDCharacter::Get(this);
+	const APlayerController* PC = GetOwningPlayer();
+	if (!Him || !PC || !PC->PlayerCameraManager) return;
+	const ARANDVehicle* Car = Him->GetVehicle();
+	Middle = FVector2D(Car ? Car->GetActorLocation() : Him->GetActorLocation());
+	UpYaw = PC->PlayerCameraManager->GetCameraRotation().Yaw;
+	// Further out in a car, and further still at speed.
+	const float Want = Car ? FMath::GetMappedRangeValueClamped(FVector2f(20.0f, 110.0f), FVector2f(68.0f, 110.0f), Car->GetSpeedKmh()) : 48.0f;
+	Scale = bFitted ? FMath::FInterpTo(Scale, Want, InDeltaTime, 2.0f) : Want;
+	bFitted = true;
+}
 
-	Since += InDeltaTime;
-	if (Since < 0.033f) return;
-	Since = 0.0f;
+int32 URANDMinimapWidget::NativePaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements,
+	int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const
+{
+	int32 Layer = Super::NativePaint(Args, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId, InWidgetStyle, bParentEnabled) + 1;
+	const ARANDCharacter* Him = ARANDCharacter::Get(this);
+	const URANDNavigatorComponent* Navigator = URANDNavigatorComponent::Get(this);
+	if (!Him || !Navigator || !GetWorld()) return Layer;
+	Survey();
 
-	const FVector PlayerLoc = Player->GetActorLocation();
-	const FVector Fwd = Player->GetActorForwardVector();
-	const FVector Right = Player->GetActorRightVector();
-	const FVector2D Center(MapDiameter * 0.5f, MapDiameter * 0.5f);
-	const float Radius = MapDiameter * 0.5f;
-	const float HalfDot = DotSize * 0.5f;
-
-	int32 Used = 0;
-
-	// Maps a world location to a dot position; returns false if outside the map.
-	auto PlaceDot = [&](const FVector& WorldLoc, const FLinearColor& Color, bool bPinToEdge = false) -> void
+	const FVector2D Centre = Extent * 0.5;
+	const double Radius = Extent.X * 0.5;
+	TArray<FVector2D> Edge;
+	if (bFull) Edge = { FVector2D::ZeroVector, FVector2D(Extent.X, 0.0), Extent, FVector2D(0.0, Extent.Y) };
+	else for (int32 i = 0; i < 48; ++i) Edge.Add(Centre + FVector2D(FMath::Cos(UE_TWO_PI * i / 48), FMath::Sin(UE_TWO_PI * i / 48)) * Radius);
+	const FSlateRenderTransform Transform = AllottedGeometry.ToPaintGeometry().GetAccumulatedRenderTransform();
+	FInk Ink{ Transform, Edge };
+	const auto Ground = [&](const FBox2D& Box, const FLinearColor& Color)
 	{
-		const FVector Rel = WorldLoc - PlayerLoc;
-		const float FwdComp = Rel.X * Fwd.X + Rel.Y * Fwd.Y;   // forward = up
-		const float RightComp = Rel.X * Right.X + Rel.Y * Right.Y; // right = right
-
-		float PxRight = RightComp / CMPerPixel;
-		float PxFwd = FwdComp / CMPerPixel;
-		const float Reach = FMath::Sqrt(PxRight * PxRight + PxFwd * PxFwd);
-		if (Reach > Radius - HalfDot)
-		{
-			if (!bPinToEdge) return; // Outside the circular plot.
-			const float Shrink = (Radius - HalfDot) / Reach;
-			PxRight *= Shrink;
-			PxFwd *= Shrink;
-		}
-
-		UImage* Dot = AcquireDot(Used++);
-		StyleDot(Dot, Color);
-		Dot->SetVisibility(ESlateVisibility::HitTestInvisible);
-		if (UCanvasPanelSlot* Slot = Cast<UCanvasPanelSlot>(Dot->Slot))
-		{
-			Slot->SetPosition(FVector2D(
-				Center.X + PxRight - HalfDot,
-				Center.Y - PxFwd - HalfDot));
-		}
+		Ink.Fill({ ToLocal(Box.Min), ToLocal(FVector2D(Box.Max.X, Box.Min.Y)), ToLocal(Box.Max), ToLocal(FVector2D(Box.Min.X, Box.Max.Y)) }, Color);
 	};
 
-	for (TActorIterator<ARANDCharacter_NPC> It(World); It; ++It)
+	// The ground.
+	Ink.Opacity = bFull ? 1.0f : 0.88f;
+	Ink.Fill(TArray<FVector2D, TInlineAllocator<48>>(Edge), VeldColor);
+	Ground(City, StreetColor);
+	Ground(FBox2D(FVector2D(URANDNavigatorComponent::DriveX - 540.0, City.Max.Y), FVector2D(URANDNavigatorComponent::DriveX + 540.0, Estate.Min.Y)), StreetColor);
+	Ground(Estate, LawnColor);
+	Ground(FBox2D(FVector2D(URANDNavigatorComponent::DriveX - 540.0, Estate.Min.Y), FVector2D(URANDNavigatorComponent::DriveX + 540.0, 17500.0)), StreetColor);
+	Ground(FBox2D(FVector2D(1200.0, 16000.0), FVector2D(5200.0, 18950.0)), StreetColor);
+	for (const double X : { -7200.0, 0.0, 7200.0 }) for (const double Y : { -7200.0, 0.0, 7200.0 })
 	{
+		Ground(FBox2D(FVector2D(X - BlockHalf, Y - BlockHalf), FVector2D(X + BlockHalf, Y + BlockHalf)), X > 0.0 && Y < 0.0 ? ParkColor : BlockColor);
+	}
+	// Anything within the round map or the window; the ink cuts it to shape.
+	const double Reach = Extent.Size() * 0.5 * Scale;
+	for (const FFootprint& One : Footprints)
+	{
+		if (FVector2D::Distance(One.Box.GetCenter(), Middle) > Reach + One.Box.GetExtent().Size()) continue;
+		Ground(One.Box, One.bHouse ? BuildingColor * 1.9f : BuildingColor);
+	}
+	Ink.Opacity = 1.0f;
+
+	// The way there.
+	FVector Goal;
+	FString GoalName;
+	FLinearColor GoalColor = RANDUI::Gold;
+	const bool bGoal = Navigator->GetGoal(Goal, GoalName, GoalColor);
+	const FVector At = Him->GetVehicle() ? Him->GetVehicle()->GetActorLocation() : Him->GetActorLocation();
+	TArray<FVector2D> Way = Navigator->GetRoute();
+	if (Way.Num() > 1)
+	{
+		Way[0] = FVector2D(At);
+		const double Wide = bFull ? 6.0 : 7.0;
+		for (int32 i = 1; i < Way.Num(); ++i)
+		{
+			// Across the pavement at either end it is a thinner line: there is no street there.
+			const bool bOff = i == Way.Num() - 1 && Way.Num() > 2;
+			const FVector2D A = ToLocal(Way[i - 1]), B = ToLocal(Way[i]);
+			Ink.Stroke(A, B, bOff ? Wide * 0.5 : Wide, GoalColor);
+			if (!bOff) Ink.Dot(B, Wide * 0.5, GoalColor, 10);
+		}
+	}
+	Ink.Send(OutDrawElements, Layer++);
+
+	if (bFull)
+	{
+		// Names on the streets, where there is most room for them.
+		const float Size = FMath::Clamp(520.0f / Scale, 8.0f, 15.0f);
+		for (int32 i = 0; i < 4; ++i)
+		{
+			const double L = URANDNavigatorComponent::Lines[i];
+			for (const double Along : { -7200.0, 7200.0 })
+			{
+				Write(OutDrawElements, Layer, AllottedGeometry, URANDNavigatorComponent::StreetName(FVector2D(Along, L), FVector2D(1.0, 0.0)), ToLocal(FVector2D(Along, L)), Size, RANDUI::Paper.CopyWithNewOpacity(0.75f));
+				Write(OutDrawElements, Layer, AllottedGeometry, URANDNavigatorComponent::StreetName(FVector2D(L, Along), FVector2D(0.0, 1.0)), ToLocal(FVector2D(L, Along)), Size, RANDUI::Paper.CopyWithNewOpacity(0.75f), -90.0f);
+			}
+		}
+		++Layer;
+	}
+
+	// Who is about.
+	const double Dot = bFull ? 3.0 : 3.2;
+	const auto Near = [&](const AActor* Who) { return FVector2D::Distance(FVector2D(Who->GetActorLocation()), Middle) < Reach; };
+	if (!bFull)
+	{
+		const auto Cars = [&](const AActor* Who)
+		{
+			if (!Near(Who)) return;
+			const FVector2D Nose(Who->GetActorForwardVector()), Mid(Who->GetActorLocation());
+			Ink.Stroke(ToLocal(Mid - Nose * 230.0), ToLocal(Mid + Nose * 230.0), FMath::Max(190.0 / Scale, 2.5), TrafficColor * 1.6f);
+		};
+		for (TActorIterator<ARANDVehicle> It(GetWorld()); It; ++It) if (!It->IsOccupied()) Cars(*It);
+		for (TActorIterator<ARANDTaxi> It(GetWorld()); It; ++It) Cars(*It);
+		for (TActorIterator<ARANDTrafficCar> It(GetWorld()); It; ++It) Cars(*It);
+	}
+	for (TActorIterator<ARANDCharacter_NPC> It(GetWorld()); It; ++It)
+	{
+		if (!Near(*It) || It->GetHealthComponent()->IsDead()) continue;
 		// Red has a gun out for him; purple guards something and would rather he left.
-		const bool bGun = It->GetGunman() && It->GetGunman()->IsOut() && !It->GetHealthComponent()->IsDead();
-		PlaceDot(It->GetActorLocation(), bGun || It->IsHostile() ? DangerColor : It->Leash > 0.0f ? GuardColor : It->NPCType == ENPCType::Police ? PoliceColor : NPCColor);
-	}
-	for (TActorIterator<ARANDProperty> It(World); It; ++It)
-	{
-		if (It->bIsOwned)
-		{
-			PlaceDot(It->GetActorLocation(), PropertyColor);
-		}
+		const bool bDanger = It->IsHostile() || (It->GetGunman() && It->GetGunman()->IsOut());
+		const bool bPolice = It->NPCType == ENPCType::Police, bGuard = It->Leash > 0.0f;
+		if (bFull && !bDanger && !bPolice) continue;
+		Ink.Dot(ToLocal(FVector2D(It->GetActorLocation())), bDanger || bPolice || bGuard ? Dot * 1.3 : Dot * 0.8, bDanger ? DangerColor : bGuard ? GuardColor : bPolice ? PoliceColor : PersonColor);
 	}
 
-	for (TActorIterator<ARANDVehicle> It(World); It; ++It)
+	// Places. On the small map what matters stays on the rim when it is further off.
+	const TArray<FRANDPlace> Places = Navigator->GetPlaces();
+	const auto Pin = [&](FVector2D P, double Margin)
 	{
-		if (!It->IsOccupied()) PlaceDot(It->GetActorLocation(), CarColor);
+		const FVector2D Off = P - Centre;
+		return !bFull && Off.Size() > Radius - Margin ? Centre + Off.GetSafeNormal() * (Radius - Margin) : P;
+	};
+	for (int32 Pass = 0; Pass < 2; ++Pass) for (int32 i = Places.Num() - 1; i >= 0; --i)
+	{
+		if ((i == Picked) != (Pass == 1)) continue;
+		const FRANDPlace& Place = Places[i];
+		const bool bKeep = Place.Kind == ERANDPlace::Story || Place.Kind == ERANDPlace::Side || Place.Kind == ERANDPlace::Home;
+		FVector2D P = ToLocal(FVector2D(Place.At));
+		if (!bFull && !bKeep && FVector2D::Distance(P, Centre) > Radius - 10.0) continue;
+		if (!bFull && Place.Kind == ERANDPlace::Home && Place.Property.IsValid() && Place.Property->RestOffset.IsZero() && FVector2D::Distance(P, Centre) > Radius - 10.0) continue; // one house on the rim is enough
+		DrawPlace(Ink, Pin(P, 11.0), Place.Kind, bFull ? 9.0 : 6.5, bFull && i == Picked);
 	}
-	for (TActorIterator<ARANDTaxi> It(World); It; ++It) PlaceDot(It->GetActorLocation(), CarColor);
-	for (TActorIterator<ARANDTrafficCar> It(World); It; ++It) PlaceDot(It->GetActorLocation(), CarColor);
-	if (const URANDMissionManager* Missions = URANDMissionManager::Get(this))
+	if (Navigator->HasWaypoint()) DrawPin(Ink, Pin(ToLocal(FVector2D(Navigator->GetWaypoint())), 14.0) + FVector2D(0.0, bFull ? 0.0 : 4.0), bFull ? 9.0 : 6.0, URANDNavigatorComponent::WaypointColor);
+
+	// Him: which way his feet or his bonnet point.
+	const float Yaw = Him->GetVehicle() ? Him->GetVehicle()->GetActorRotation().Yaw : Him->GetActorRotation().Yaw;
+	const FVector2D Here = ToLocal(FVector2D(At));
+	for (const bool bShadow : { true, false })
 	{
-		if (const AActor* Goal = Missions->GetObjectiveTarget()) PlaceDot(Goal->GetActorLocation(), ObjectiveColor, true);
-		if (const AActor* Side = Missions->GetSideTarget()) PlaceDot(Side->GetActorLocation(), PlayerColor, true);
+		Ink.Shape(Here, (bFull ? 11.0 : 9.0) + (bShadow ? 3.0 : 0.0), Yaw - UpYaw, { FVector2D(0, -1), FVector2D(0.72, 0.8), FVector2D(0, 0.42) }, bShadow ? FLinearColor(0.0f, 0.0f, 0.0f, 0.8f) : HimColor);
+		Ink.Shape(Here, (bFull ? 11.0 : 9.0) + (bShadow ? 3.0 : 0.0), Yaw - UpYaw, { FVector2D(0, -1), FVector2D(0, 0.42), FVector2D(-0.72, 0.8) }, bShadow ? FLinearColor(0.0f, 0.0f, 0.0f, 0.8f) : HimColor * 0.8f);
+	}
+	Ink.Send(OutDrawElements, Layer++);
+
+	if (bFull)
+	{
+		TArray<FVector2D> Written;
+		for (int32 i = 0; i < Places.Num(); ++i)
+		{
+			// Names next to them only once there is room, or for the one he picked and the ones he lives in.
+			const bool bAlways = i == Picked || Places[i].Kind == ERANDPlace::Home || (Places[i].Property.IsValid() && !Places[i].Property->RestOffset.IsZero()) || Places[i].Kind == ERANDPlace::Story;
+			if (!bAlways && Scale > FitScale() * 0.62f) continue;
+			// Two on one spot: the first one is what he is there for.
+			const FVector2D Spot = ToLocal(FVector2D(Places[i].At)) + FVector2D(0.0, 24.0);
+			if (Written.ContainsByPredicate([&Spot](const FVector2D& W) { return FMath::Abs(W.X - Spot.X) < 70.0 && FMath::Abs(W.Y - Spot.Y) < 13.0; })) continue;
+			Written.Add(Spot);
+			Write(OutDrawElements, Layer, AllottedGeometry, Places[i].Name, Spot, 10.0f, i == Picked ? RANDUI::Gold : RANDUI::Paper);
+		}
+		return Layer + 1;
 	}
 
-	// Hide any pool dots not used this frame.
-	for (int32 i = Used; i < DotPool.Num(); ++i)
+	// A rim to hide the cut edge, and north on it.
+	TArray<FVector2f> Rim;
+	for (int32 i = 0; i <= 64; ++i) Rim.Add(FVector2f(Centre + FVector2D(FMath::Cos(UE_TWO_PI * i / 64), FMath::Sin(UE_TWO_PI * i / 64)) * (Radius - 0.5)));
+	FSlateDrawElement::MakeLines(OutDrawElements, Layer, AllottedGeometry.ToPaintGeometry(), MoveTemp(Rim), ESlateDrawEffect::None, FLinearColor(0.02f, 0.018f, 0.015f, 1.0f), true, 3.0f);
+	const FVector2D North = (ToLocal(Middle + FVector2D(0.0, -10000.0)) - Centre).GetSafeNormal();
+	Write(OutDrawElements, Layer + 1, AllottedGeometry, TEXT("N"), Centre + North * (Radius - 9.0), 10.0f, RANDUI::Gold);
+	return Layer + 2;
+}
+
+// --- Using the big one -------------------------------------------------------------
+
+FReply URANDMinimapWidget::NativeOnMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
+{
+	if (!bFull) return FReply::Unhandled();
+	const FVector2D Local(InGeometry.AbsoluteToLocal(InMouseEvent.GetScreenSpacePosition()));
+	if (InMouseEvent.GetEffectingButton() == EKeys::RightMouseButton)
 	{
-		if (DotPool[i])
-		{
-			DotPool[i]->SetVisibility(ESlateVisibility::Collapsed);
-		}
+		if (OnClicked) OnClicked(INDEX_NONE, ToWorld(Local), true);
+		return FReply::Handled();
 	}
+	bPressed = true;
+	bDragging = false;
+	PressedAt = LastAt = Local;
+	return FReply::Handled().CaptureMouse(TakeWidget());
+}
+
+FReply URANDMinimapWidget::NativeOnMouseMove(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
+{
+	if (!bPressed) return FReply::Unhandled();
+	const FVector2D Local(InGeometry.AbsoluteToLocal(InMouseEvent.GetScreenSpacePosition()));
+	bDragging |= FVector2D::Distance(Local, PressedAt) > 6.0;
+	if (bDragging)
+	{
+		Middle += ToWorld(LastAt) - ToWorld(Local);
+		KeepInside();
+	}
+	LastAt = Local;
+	return FReply::Handled();
+}
+
+FReply URANDMinimapWidget::NativeOnMouseButtonUp(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
+{
+	if (!bPressed) return FReply::Unhandled();
+	bPressed = false;
+	const FVector2D Local(InGeometry.AbsoluteToLocal(InMouseEvent.GetScreenSpacePosition()));
+	if (!bDragging && OnClicked)
+	{
+		int32 Hit = INDEX_NONE;
+		double Best = 16.0;
+		if (const URANDNavigatorComponent* Navigator = URANDNavigatorComponent::Get(this))
+		{
+			const TArray<FRANDPlace> Places = Navigator->GetPlaces();
+			for (int32 i = 0; i < Places.Num(); ++i)
+			{
+				const double Off = FVector2D::Distance(ToLocal(FVector2D(Places[i].At)), Local);
+				if (Off < Best) { Best = Off; Hit = i; }
+			}
+		}
+		OnClicked(Hit, ToWorld(Local), false);
+	}
+	return FReply::Handled().ReleaseMouseCapture();
+}
+
+FReply URANDMinimapWidget::NativeOnMouseWheel(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
+{
+	if (!bFull) return FReply::Unhandled();
+	ZoomBy(InMouseEvent.GetWheelDelta() > 0.0f ? 0.8f : 1.25f, FVector2D(InGeometry.AbsoluteToLocal(InMouseEvent.GetScreenSpacePosition())));
+	return FReply::Handled();
+}
+
+// --- The arrow -------------------------------------------------------------
+
+int32 URANDTurnArrow::NativePaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements,
+	int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const
+{
+	const int32 Layer = Super::NativePaint(Args, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId, InWidgetStyle, bParentEnabled) + 1;
+	const FVector2D Size(AllottedGeometry.GetLocalSize());
+	const TArray<FVector2D> Edge = { FVector2D::ZeroVector, FVector2D(Size.X, 0.0), Size, FVector2D(0.0, Size.Y) };
+	const FSlateRenderTransform Transform = AllottedGeometry.ToPaintGeometry().GetAccumulatedRenderTransform();
+	FInk Ink{ Transform, Edge };
+	const FVector2D Mid = Size * 0.5;
+	const double U = Size.X * 0.5;
+	const auto Head = [&](const FVector2D& At, float Degrees) { Ink.Shape(At, U, Degrees, { FVector2D(0, -0.55), FVector2D(0.48, 0.05), FVector2D(-0.48, 0.05) }, Color); };
+	if (FMath::Abs(Angle) > 150.0f)
+	{
+		// Up, over and back down.
+		Ink.Stroke(Mid + FVector2D(0.42, 0.8) * U, Mid + FVector2D(0.42, -0.55) * U, U * 0.26, Color);
+		Ink.Stroke(Mid + FVector2D(0.55, -0.55) * U, Mid + FVector2D(-0.55, -0.55) * U, U * 0.26, Color);
+		Ink.Stroke(Mid + FVector2D(-0.42, -0.55) * U, Mid + FVector2D(-0.42, 0.25) * U, U * 0.26, Color);
+		Head(Mid + FVector2D(-0.42, 0.25) * U, 180.0f);
+	}
+	else if (FMath::Abs(FMath::Abs(Angle) - 90.0f) < 12.0f)
+	{
+		const double S = Angle > 0.0f ? 1.0 : -1.0;
+		Ink.Stroke(Mid + FVector2D(-0.45 * S, 0.8) * U, Mid + FVector2D(-0.45 * S, -0.28) * U, U * 0.26, Color);
+		Ink.Stroke(Mid + FVector2D(-0.58 * S, -0.28) * U, Mid + FVector2D(0.35 * S, -0.28) * U, U * 0.26, Color);
+		Head(Mid + FVector2D(0.35 * S, -0.28) * U, 90.0f * S);
+	}
+	else
+	{
+		const FVector2D Way = FVector2D(0.0, -1.0).GetRotated(Angle);
+		Ink.Stroke(Mid - Way * U * 0.8, Mid + Way * U * 0.35, U * 0.26, Color);
+		Head(Mid + Way * U * 0.3, Angle);
+	}
+	Ink.Send(OutDrawElements, Layer);
+	return Layer;
 }

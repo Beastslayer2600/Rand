@@ -19,7 +19,7 @@ class URANDPhoneWidget;
  * ARANDHUD — owns every screen: the HUD, the phone, conversations and the
  * title/pause/ending menus, and decides which of them a key press belongs to.
  *
- * Tab opens the phone. Esc closes the phone, or pauses if it is already closed.
+ * M opens the map. Tab opens the phone. Esc closes the phone, or pauses if it is already closed.
  */
 UCLASS()
 class RAND_API ARANDHUD : public AHUD
@@ -64,6 +64,7 @@ public:
 
 	URANDPhoneWidget* GetPhoneWidget() const { return PhoneWidget; }
 	URANDMenuWidget* GetMenuWidget() const { return MenuWidget; }
+	class URANDMapWidget* GetMapWidget() const { return MapWidget; }
 
 	void ShowDialogue(URANDDialogueComponent* Dialogue);
 	bool IsInDialogue() const;
@@ -99,6 +100,7 @@ private:
 	UPROPERTY() TObjectPtr<URANDPhoneWidget> PhoneWidget;
 	UPROPERTY() TObjectPtr<URANDDialogueWidget> DialogueWidget;
 	UPROPERTY() TObjectPtr<URANDMenuWidget> MenuWidget;
+	UPROPERTY() TObjectPtr<class URANDMapWidget> MapWidget;
 
 	UPROPERTY() TObjectPtr<UInputMappingContext> PhoneMappingContext;
 	UPROPERTY() TObjectPtr<UInputAction> TogglePhoneAction;
@@ -119,6 +121,7 @@ private:
 	void SetupInput();
 	void OpenTitle();
 	void TogglePhone();
+	void OpenMap();
 	void Back();
 	void PageLeft();
 	void PageRight();

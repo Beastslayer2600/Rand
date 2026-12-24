@@ -103,6 +103,8 @@ void URANDPlaytest::ChooseMode()
 	if (IsMode(TEXT("shootout")) || IsMode(TEXT("shootout2"))) Step = 42;
 	if (IsMode(TEXT("turf"))) Step = 43;
 	if (IsMode(TEXT("shootlook"))) Step = 44;
+	if (IsMode(TEXT("map")) || IsMode(TEXT("mapwalk"))) Step = 45;
+	if (IsMode(TEXT("maplook"))) Step = 46;
 	if (IsMode(TEXT("sound")))
 	{
 		Check(URANDAudio::WriteDemo(FPaths::ProjectSavedDir() / TEXT("Playtest/sound.wav")), TEXT("sound demo written"));
@@ -442,6 +444,12 @@ void URANDPlaytest::Tick(float DeltaTime)
 		break;
 	case 44:
 		if (StepTime > 2.0f) ShootLook();
+		break;
+	case 45:
+		MapLab();
+		break;
+	case 46:
+		if (StepTime > 2.0f) MapLook();
 		break;
 	case 35:
 		SoakLab();

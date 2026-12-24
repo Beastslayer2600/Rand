@@ -93,6 +93,8 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Crash")
 	bool Repair();
+	/** Put down somewhere else, standing still and undamaged by the trip. */
+	void PlaceAt(const FVector& Location, float Yaw);
 
 	/** The call-out for this much damage. */
 	UFUNCTION(BlueprintPure, Category = "Crash")

@@ -39,6 +39,7 @@ The people are 14 characters from Microsoft's Rocketbox library (MIT licence, se
 
 | Input | Anywhere |
 | --- | --- |
+| M | Map: click for a waypoint, right-click to remove it, wheel to zoom, drag to move |
 | Tab | Phone; Left / Right for Messages, Money, People |
 | 1 / 2 / 3 | Answer a message |
 | Esc or P | Pause, settings, save and quit |
@@ -56,7 +57,9 @@ Start with `-RANDCheats` for F8 (cash), F10 (gun), F11 (skip objective), F12 (cl
 - Side jobs by phone: collect here, drop there.
 - Businesses and property that pay by the hour, SARS, load shedding that puts the city out.
 - Four guns: pistol, submachine gun, pump shotgun and rifle, each with its own recoil, spread and reload. The table at the taxi rank sells them for cash; an arrest costs you all of them.
-- Highveld House, behind the gate at the north end of the second street from the east: R350,000 buys rooms you can walk through, a bed to save in, a coupe in the garage, a wall that keeps one of every gun you have bought and replaces what the police took, and a shooting range with timed drills (R1,000 a go for visitors).
+- A map of the city on M, and a small one in the corner that turns with the camera: streets with names, buildings, places, who is about. Put a waypoint anywhere and the way there is drawn along the streets, with an arrow, the distance to the next turn and what to do there. Without a waypoint it leads to the next job.
+- Fast travel from the map: to the safehouse at any time, and to a room once it is yours, with your car if you are in it. Not while the police are looking for you, somebody is shooting, or a job is against the clock.
+- Highveld House, the safehouse, behind the gate at the south end of Loveday Street: R350,000 buys rooms you can walk through, a bed to save in, a coupe in the garage, a wall that keeps one of every gun you have bought and replaces what the police took, and a shooting range with timed drills (R1,000 a go for visitors).
 - Traffic, minibus taxis, pedestrians, day and night, weather, four radio stations. All sound is synthesised in `RANDAudio.cpp`; there are no audio files.
 
 ## Crashes
@@ -71,7 +74,7 @@ A bot plays the game with real key presses and logs `PLAYTEST PASS` or `FAIL`:
 C:\Epic\UE_5.8\Engine\Binaries\Win64\UnrealEditor-Cmd.exe C:\RAND\RAND.uproject -game -nullrhi -nosound -unattended -stdout -UseFixedTimeStep -FPS=30 -RANDPlaytest
 ```
 
-Other modes: `-RANDPlaytest=clean`, `resume`, `drive`, `skid` (steering and handbrake), `walls`, `hits`, `bodies` (running people over, then into the walls of the estate), `traffic`, `jobs`, `audit`, `caught` (arrested, beaten down and late), `soak`, `sound`, `guns` (buying, firing, reloading, the house and a drill), `shootout` and `shootout2` (people who shoot back: how fast, how well, who, and when they stop), `turf` (the yard behind the rank), `shootlook` (photographs of both), `look`, `gunlook` and `house` (photographs of the guns and of every room), `people` (a line-up of everyone, for photographs), `flow`, `flowclean` and `flowfoot`. The three flow modes play the whole story at human pace, reading every line: `flow` says yes to everything, `flowclean` refuses, `flowfoot` never drives. They log how long each step takes, how far it is, how much of it is driving, talking or phone, and what held him up. `-RANDShots` saves screenshots, `-RANDHour=21` starts at night. Run `resume` after a campaign run. The bot has its own save slots and never touches yours. The same switches work on the packaged `RAND.exe`, but leave out `-nullrhi` there for `walls`, `hits`, `bodies` and `traffic`: a packaged game without graphics throws the car mesh away, so the crash numbers mean nothing.
+Other modes: `-RANDPlaytest=clean`, `resume`, `drive`, `skid` (steering and handbrake), `walls`, `hits`, `bodies` (running people over, then into the walls of the estate), `traffic`, `jobs`, `audit`, `caught` (arrested, beaten down and late), `soak`, `sound`, `guns` (buying, firing, reloading, the house and a drill), `shootout` and `shootout2` (people who shoot back: how fast, how well, who, and when they stop), `turf` (the yard behind the rank), `shootlook` (photographs of both), `map` (routes, waypoints and fast travel), `mapwalk` (across the city by the directions alone), `maplook` (photographs of the map), `look`, `gunlook` and `house` (photographs of the guns and of every room), `people` (a line-up of everyone, for photographs), `flow`, `flowclean` and `flowfoot`. The three flow modes play the whole story at human pace, reading every line: `flow` says yes to everything, `flowclean` refuses, `flowfoot` never drives. They log how long each step takes, how far it is, how much of it is driving, talking or phone, and what held him up. `-RANDShots` saves screenshots, `-RANDHour=21` starts at night. Run `resume` after a campaign run. The bot has its own save slots and never touches yours. The same switches work on the packaged `RAND.exe`, but leave out `-nullrhi` there for `walls`, `hits`, `bodies` and `traffic`: a packaged game without graphics throws the car mesh away, so the crash numbers mean nothing.
 
 ## Not there yet
 

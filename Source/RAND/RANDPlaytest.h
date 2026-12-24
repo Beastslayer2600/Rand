@@ -29,6 +29,9 @@
  *                          shootout2 is the police, men on the street, and shooting at his car
  *   -RANDPlaytest=turf     walks into the yard behind the rank, is warned, stays, takes the bag
  *   -RANDPlaytest=shootlook photographs the gunmen and the yard (with -RANDShots)
+ *   -RANDPlaytest=map      routes, left and right, waypoints, fast travel
+ *   -RANDPlaytest=mapwalk  a man who knows nothing but the directions
+ *   -RANDPlaytest=maplook  photographs the map, small and large (with -RANDShots)
  *   -RANDPlaytest=house    photographs the estate, room by room (with -RANDShots, and -RANDHour=20 for after dark)
  *   -RANDPlaytest=look     screenshots of the street and buildings (with -RANDShots), for -RANDHour=19 and the like
  *   -RANDPlaytest=flow     plays the story like a person: walks and drives with the keys, reads at reading speed,
@@ -80,6 +83,8 @@ private:
 	void Shootout();
 	void TurfLab();
 	void ShootLook();
+	void MapLab();
+	void MapLook();
 	void PeopleLab();
 	void SoakLab();
 	double SoakMark = 0.0;

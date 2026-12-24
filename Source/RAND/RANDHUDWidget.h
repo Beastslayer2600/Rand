@@ -102,6 +102,16 @@ private:
 	/** Gold diamond and distance over the current objective, a green one over a side job. */
 	void UpdateObjectiveMarker();
 	void PlaceMarker(const AActor* Target, UImage* Icon, UTextBlock* Text, const FString& Extra);
+	void PlaceMarker(const FVector* At, UImage* Icon, UTextBlock* Text, const FString& Extra);
+	UPROPERTY() TObjectPtr<UImage> WayIcon;
+	UPROPERTY() TObjectPtr<UTextBlock> WayText;
+
+	/** Under the clock: which way next. */
+	void UpdateDirections();
+	UPROPERTY() TObjectPtr<class UBorder> TurnPlate;
+	UPROPERTY() TObjectPtr<class URANDTurnArrow> TurnArrow;
+	UPROPERTY() TObjectPtr<UTextBlock> TurnMetres;
+	UPROPERTY() TObjectPtr<UTextBlock> TurnText;
 	UPROPERTY() TObjectPtr<UImage> SideIcon;
 	UPROPERTY() TObjectPtr<UTextBlock> SideText;
 	UPROPERTY() TObjectPtr<class UBorder> PhonePlate;

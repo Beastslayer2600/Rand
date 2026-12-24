@@ -13,6 +13,7 @@
 #include "IInteractable.h"
 #include "RANDMissionSteps.h"
 #include "RANDMinimapWidget.h"
+#include "RANDNavigator.h"
 #include "RANDVehicle.h"
 #include "RANDRadioComponent.h"
 #include "GameFramework/PlayerController.h"
@@ -24,6 +25,7 @@
 #include "Components/HorizontalBox.h"
 #include "Components/HorizontalBoxSlot.h"
 #include "Components/Overlay.h"
+#include "Components/SizeBox.h"
 #include "Components/OverlaySlot.h"
 #include "Components/ProgressBar.h"
 #include "Components/TextBlock.h"
@@ -247,6 +249,31 @@ TSharedRef<SWidget> URANDHUDWidget::RebuildWidget()
 		TimeCanvasSlot->SetPosition(FVector2D(-40.0f, 252.0f));
 		TimeCanvasSlot->SetAutoSize(true);
 
+		TurnPlate = RANDUI::Panel(WidgetTree, FMargin(12.0f, 9.0f), FLinearColor(0.01f, 0.01f, 0.01f, 0.68f), 8.0f);
+		UHorizontalBox* TurnRow = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass());
+		TurnPlate->SetContent(TurnRow);
+		TurnArrow = WidgetTree->ConstructWidget<URANDTurnArrow>(URANDTurnArrow::StaticClass());
+		USizeBox* ArrowRoom = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass());
+		ArrowRoom->SetWidthOverride(34.0f);
+		ArrowRoom->SetHeightOverride(34.0f);
+		ArrowRoom->AddChild(TurnArrow);
+		UHorizontalBoxSlot* ArrowSlot = TurnRow->AddChildToHorizontalBox(ArrowRoom);
+		ArrowSlot->SetVerticalAlignment(VAlign_Center);
+		ArrowSlot->SetPadding(FMargin(0.0f, 0.0f, 12.0f, 0.0f));
+		UVerticalBox* TurnWords = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass());
+		TurnMetres = RANDUI::Text(WidgetTree, TEXT(""), 16.0f, RANDUI::Paper, true);
+		TurnText = RANDUI::Text(WidgetTree, TEXT(""), 12.0f, RANDUI::Paper);
+		TurnText->SetWrapTextAt(230.0f);
+		TurnWords->AddChildToVerticalBox(TurnMetres);
+		TurnWords->AddChildToVerticalBox(TurnText);
+		TurnRow->AddChildToHorizontalBox(TurnWords)->SetVerticalAlignment(VAlign_Center);
+		TurnPlate->SetVisibility(ESlateVisibility::Collapsed);
+		UCanvasPanelSlot* TurnSlot = Root->AddChildToCanvas(TurnPlate);
+		TurnSlot->SetAnchors(FAnchors(1.0f, 0.0f));
+		TurnSlot->SetAlignment(FVector2D(1.0f, 0.0f));
+		TurnSlot->SetPosition(FVector2D(-40.0f, 290.0f));
+		TurnSlot->SetAutoSize(true);
+
 		MissionBox = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("MissionBox"));
 		MissionBox->SetVisibility(ESlateVisibility::Collapsed);
 		UBorder* MissionPlate = RANDUI::Panel(WidgetTree, FMargin(16.0f, 10.0f), FLinearColor(0.01f, 0.01f, 0.01f, 0.55f), 8.0f);
@@ -294,6 +321,7 @@ TSharedRef<SWidget> URANDHUDWidget::RebuildWidget()
 		};
 		MakeMarker(RANDUI::Gold, MarkerIcon, MarkerText);
 		MakeMarker(RANDUI::Good, SideIcon, SideText);
+		MakeMarker(URANDNavigatorComponent::WaypointColor, WayIcon, WayText);
 
 		Crosshair = WidgetTree->ConstructWidget<UImage>(UImage::StaticClass(), TEXT("Crosshair"));
 		Crosshair->SetBrush(FSlateRoundedBoxBrush(FLinearColor(1.0f, 1.0f, 1.0f, 0.85f), 3.0f));
@@ -426,6 +454,7 @@ void URANDHUDWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 		if (!Prompt.EqualTo(InteractionText->GetText())) InteractionText->SetText(Prompt);
 	}
 	UpdateObjectiveMarker();
+	UpdateDirections();
 	UpdateGear();
 	UpdateHurts();
 	UpdateSpeech();
@@ -452,17 +481,47 @@ void URANDHUDWidget::UpdateObjectiveMarker()
 	}
 	PlaceMarker(Missions->GetObjectiveTarget(), MarkerIcon, MarkerText, Clock);
 	PlaceMarker(Missions->GetSideTarget(), SideIcon, SideText, FString());
+	const URANDNavigatorComponent* Navigator = URANDNavigatorComponent::Get(this);
+	PlaceMarker(Navigator && Navigator->HasWaypoint() ? &Navigator->GetWaypoint() : nullptr, WayIcon, WayText, FString());
+}
+
+void URANDHUDWidget::UpdateDirections()
+{
+	const URANDNavigatorComponent* Navigator = URANDNavigatorComponent::Get(this);
+	const ARANDCharacter* Player = ARANDCharacter::Get(this);
+	const ARANDHUD* HUD = ARANDHUD::Get(this);
+	if (!TurnPlate) return;
+	FVector Goal;
+	FString Name;
+	FLinearColor Color;
+	// The story is only spelled out when it is round a corner; a waypoint is something he asked for.
+	const bool bShow = Navigator && Player && Navigator->GetTurn().bValid && Navigator->GetGoal(Goal, Name, Color) && !(HUD && HUD->IsInDialogue()) && !Player->GetHealthComponent()->IsDead()
+		&& (Navigator->HasWaypoint() || Navigator->GetRoute().Num() > 3);
+	TurnPlate->SetVisibility(bShow ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+	if (!bShow) return;
+	const FRANDTurn& Turn = Navigator->GetTurn();
+	TurnArrow->Angle = Turn.Angle;
+	TurnArrow->Color = Color;
+	const int32 Metres = FMath::RoundToInt(Turn.Metres / 5.0f) * 5;
+	TurnMetres->SetText(FText::FromString(Metres > 0 ? FString::Printf(TEXT("%d m"), Metres) : FString(TEXT("Now"))));
+	TurnText->SetText(FText::FromString(Turn.Text));
 }
 
 void URANDHUDWidget::PlaceMarker(const AActor* Target, UImage* Icon, UTextBlock* Text, const FString& Extra)
 {
+	const FVector At = Target ? Target->GetActorLocation() : FVector::ZeroVector;
+	PlaceMarker(Target ? &At : nullptr, Icon, Text, Extra);
+}
+
+void URANDHUDWidget::PlaceMarker(const FVector* At, UImage* Icon, UTextBlock* Text, const FString& Extra)
+{
 	APlayerController* PC = GetOwningPlayer();
 	const ARANDHUD* HUD = ARANDHUD::Get(this);
-	const bool bShow = Target && PC && PC->GetPawn() && !(HUD && HUD->IsInDialogue());
+	const bool bShow = At && PC && PC->GetPawn() && !(HUD && HUD->IsInDialogue());
 	if (bShow)
 	{
 		FVector2D Screen = FVector2D::ZeroVector;
-		const FVector Goal = Target->GetActorLocation() + FVector(0.0f, 0.0f, 130.0f);
+		const FVector Goal = *At + FVector(0.0f, 0.0f, 130.0f);
 		const FVector2D Size = UWidgetLayoutLibrary::GetViewportSize(this) / UWidgetLayoutLibrary::GetViewportScale(this);
 		FVector CamLoc; FRotator CamRot;
 		PC->GetPlayerViewPoint(CamLoc, CamRot);
@@ -474,7 +533,8 @@ void URANDHUDWidget::PlaceMarker(const AActor* Target, UImage* Icon, UTextBlock*
 		}
 		Screen.X = FMath::Clamp(Screen.X, 60.0, Size.X - 60.0);
 		Screen.Y = FMath::Clamp(Screen.Y, 70.0, Size.Y - 170.0);
-		const float Metres = FVector::Dist(PC->GetPawn()->GetActorLocation(), Target->GetActorLocation()) / 100.0f;
+		if (Screen.X > Size.X - 340.0) Screen.Y = FMath::Max(Screen.Y, 390.0); // under the map, the clock and the directions, not on them
+		const float Metres = FVector::Dist(PC->GetPawn()->GetActorLocation(), *At) / 100.0f;
 		Text->SetText(FText::FromString(FString::Printf(TEXT("%.0f m%s"), Metres, *Extra)));
 		Cast<UCanvasPanelSlot>(Icon->Slot)->SetPosition(Screen);
 		Cast<UCanvasPanelSlot>(Text->Slot)->SetPosition(Screen + FVector2D(0.0f, 14.0f));
