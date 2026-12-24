@@ -18,7 +18,7 @@
 namespace
 {
 	constexpr int32 PerSet = 20;
-	const TCHAR* const Ways[8] = { TEXT("Fwd"), TEXT("Fwd_Right"), TEXT("Right"), TEXT("Bwd_Right"), TEXT("Bwd"), TEXT("Bwd_Left"), TEXT("Left"), TEXT("Fwd_Left") };
+	const TCHAR* const Strafes[8] = { TEXT("Fwd"), TEXT("Fwd_Right"), TEXT("Right"), TEXT("Bwd_Right"), TEXT("Bwd"), TEXT("Bwd_Left"), TEXT("Left"), TEXT("Fwd_Left") };
 	/** What the walks and jogs were animated at. */
 	constexpr float WalkPace = 300.0f, JogPace = 610.0f;
 
@@ -46,7 +46,7 @@ void URANDGunAnim::NativeInitializeAnimation()
 		Add(Root + FString::Printf(TEXT("Aim/AO_%s"), Kind));
 		for (const TCHAR* Gait : { TEXT("Walk"), TEXT("Jog") })
 		{
-			for (const TCHAR* Way : Ways) Add(Root + FString::Printf(TEXT("%s/MF_%s_%s_%s"), Gait, Kind, Gait, Way));
+			for (const TCHAR* Way : Strafes) Add(Root + FString::Printf(TEXT("%s/MF_%s_%s_%s"), Gait, Kind, Gait, Way));
 		}
 	}
 }

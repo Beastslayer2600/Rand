@@ -105,7 +105,7 @@ void URANDPlaytest::MapLab()
 		Check(Places.Num() >= 8 && FindPlace(Places, TEXT("Highveld House")) != INDEX_NONE, TEXT("the safehouse and the rest are on the map"));
 
 		// Every way between every two places: on the streets, joined up, and not silly.
-		int32 Bad = 0, Ways = 0;
+		int32 Bad = 0, Routes = 0;
 		FString Longest1;
 		double Worst = 0.0; // beyond the distance along the blocks, in centimetres
 		for (const FRANDPlace& A : Places) for (const FRANDPlace& B : Places)
@@ -113,7 +113,7 @@ void URANDPlaytest::MapLab()
 			const FVector2D From(A.At), To(B.At);
 			if (FVector2D::Distance(From, To) < 3500.0) continue;
 			const TArray<FVector2D> Path = URANDNavigatorComponent::Plan(From, To, FVector2D::ZeroVector);
-			++Ways;
+			++Routes;
 			double Length = 0.0;
 			bool bOk = Path.Num() >= 4 && Path[0].Equals(From, 1.0) && Path.Last().Equals(To, 1.0);
 			for (int32 i = 1; i < Path.Num(); ++i)
@@ -128,7 +128,7 @@ void URANDPlaytest::MapLab()
 			if (Length - Blocks > Worst) { Worst = Length - Blocks; Longest1 = A.Name + TEXT(" to ") + B.Name; }
 			if (!bOk) { ++Bad; Say(A.Name + TEXT(" to ") + B.Name + TEXT(" is broken")); }
 		}
-		Check(Bad == 0 && Worst < 14400.0, FString::Printf(TEXT("%d ways between places, all on the streets; none goes further out of its way than %s, %.0f m"), Ways, *Longest1, Worst / 100.0));
+		Check(Bad == 0 && Worst < 14400.0, FString::Printf(TEXT("%d ways between places, all on the streets; none goes further out of its way than %s, %.0f m"), Routes, *Longest1, Worst / 100.0));
 		Go();
 		break;
 	}
