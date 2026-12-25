@@ -16,6 +16,12 @@ class RAND_API URANDCampaignDirector : public UActorComponent
 	GENERATED_BODY()
 
 public:
+	/** Once in a lifetime: enough for the house on the hill, and something over to furnish it. */
+	static constexpr float Inheritance = 400000.0f;
+	void Inherit(bool bTellHim);
+	/** What he has made himself: his money, and the house it may have gone into, without the inheritance. */
+	static float Earned(const class ARANDCharacter* Player);
+
 	URANDCampaignDirector();
 
 	static const FName Mission2ID;

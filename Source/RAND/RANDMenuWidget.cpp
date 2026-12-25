@@ -8,6 +8,7 @@
 #include "GameFramework/GameUserSettings.h"
 #include "RANDCharacter.h"
 #include "RANDGameMode.h"
+#include "RANDCampaignDirector.h"
 #include "RANDHUD.h"
 #include "RANDSaveGame.h"
 #include "RANDSaveGameManager.h"
@@ -171,7 +172,7 @@ void URANDMenuWidget::Open(ERANDMenu InMenu, ERANDEnding Ending)
 	{
 		const ARANDCharacter* Player = ARANDCharacter::Get(this);
 		const float Cash = Player && Player->GetEconomyComponent() ? Player->GetEconomyComponent()->GetBalance() : 0.0f;
-		const bool bRich = Cash >= URANDCareerComponent::RichZAR;
+		const bool bRich = URANDCampaignDirector::Earned(Player) >= URANDCareerComponent::RichZAR;
 		FString Title, Body;
 		switch (Ending)
 		{

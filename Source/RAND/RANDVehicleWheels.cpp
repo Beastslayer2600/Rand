@@ -9,10 +9,10 @@ URANDWheelFront::URANDWheelFront()
 	MaxSteerAngle = 35.0f;
 	WheelRadius = 39.0f;
 	WheelWidth = 35.0f;
-	FrictionForceMultiplier = 1.7f;
+	FrictionForceMultiplier = 2.75f;
 	SpringRate = 110.0f;
 	RollbarScaling = 0.3f;
-	MaxBrakeTorque = 4500.0f;
+	MaxBrakeTorque = 6500.0f;
 	MaxHandBrakeTorque = 40000.0f; // only when parked or abandoned; must match the rear or it spins
 }
 
@@ -24,7 +24,7 @@ URANDWheelRear::URANDWheelRear()
 	MaxSteerAngle = 0.0f;
 	WheelRadius = 40.0f;
 	WheelWidth = 40.0f;
-	FrictionForceMultiplier = 1.8f;
+	FrictionForceMultiplier = 3.05f;
 	SpringRate = 110.0f;
 	RollbarScaling = 0.2f;
 	// Far past locking. Chaos shares grip between braking and cornering by how hard each

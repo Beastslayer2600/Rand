@@ -1,6 +1,7 @@
 // Copyright Fortitudo Studio. All Rights Reserved.
 
 #include "RANDAct3Director.h"
+#include "RANDCampaignDirector.h"
 #include "RANDMissionManager.h"
 #include "RANDMissionSteps.h"
 #include "RANDStory.h"
@@ -138,7 +139,7 @@ void URANDAct3Director::Finish()
 	}
 	else
 	{
-		Send(this, TEXT("Bra Mike"), Player->GetEconomyComponent()->GetBalance() >= URANDCareerComponent::RichZAR
+		Send(this, TEXT("Bra Mike"), URANDCampaignDirector::Earned(Player) >= URANDCareerComponent::RichZAR
 			? TEXT("Nobody leaves with a full bag. You left with a full bag. Don't come back to count it.")
 			: TEXT("You left. That's all you left with. Some people don't even get that."));
 		Career->ResolveEnding(ERANDEnding::RichOut);

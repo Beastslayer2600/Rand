@@ -48,7 +48,9 @@ namespace
 	const FName WheelBones[] = { TEXT("Phys_Wheel_FL"), TEXT("Phys_Wheel_FR"), TEXT("Phys_Wheel_BL"), TEXT("Phys_Wheel_BR") };
 	const FVector WheelSpots[] = { FVector(135, -90, 30), FVector(135, 90, 30), FVector(-129, -90, 30), FVector(-129, 90, 30) };
 	constexpr float EngineTorque = 420.0f;
-	constexpr float TyreGrip[] = { 1.7f, 1.7f, 1.8f, 1.8f };
+	// Half as much again as a road tyre, by request: it goes where it is pointed.
+	constexpr float TyreGrip[] = { 2.75f, 2.75f, 3.05f, 3.05f };
+	constexpr float LockedGrip = 1.44f; // the handbrake still breaks the tail loose
 }
 
 ARANDVehicle::ARANDVehicle()
@@ -374,7 +376,7 @@ void ARANDVehicle::UpdateSteering(float DeltaSeconds)
 
 	// A key is all or nothing, so full deflection means the most the front tyres can use at
 	// this speed: the radius grip allows plus a few degrees of slip. More only scrubs.
-	static const FVector2f Limits[] = { { 0, 35 }, { 16, 35 }, { 30, 22 }, { 50, 11 }, { 70, 7 }, { 100, 5 }, { 160, 3.9f } }; // km/h, degrees
+	static const FVector2f Limits[] = { { 0, 35 }, { 20, 35 }, { 30, 31 }, { 50, 16 }, { 70, 10 }, { 100, 7 }, { 160, 4.8f } }; // km/h, degrees
 	const FVector Local = GetActorTransform().InverseTransformVectorNoScale(GetVelocity());
 	const float Speed = Local.Size2D() * 0.036f;
 	float Limit = Limits[UE_ARRAY_COUNT(Limits) - 1].Y;
@@ -412,9 +414,7 @@ void ARANDVehicle::ApplyGrip()
 	for (int32 i = 0; i < 4; ++i)
 	{
 		const float Bent = FMath::Clamp(WheelShift[i].Size() / 35.0f, 0.0f, 1.0f);
-		// Locked rubber slides on about four fifths of the grip of a rolling tyre.
-		const float Sliding = bHandbrake && i >= 2 ? 0.8f : 1.0f;
-		Wheels()->SetWheelFrictionMultiplier(i, TyreGrip[i] * (1.0f - 0.6f * Bent) * Sliding);
+		Wheels()->SetWheelFrictionMultiplier(i, (bHandbrake && i >= 2 ? LockedGrip : TyreGrip[i]) * (1.0f - 0.6f * Bent));
 	}
 }
 

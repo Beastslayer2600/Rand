@@ -177,6 +177,7 @@ bool URANDSaveGameManager::SaveGame(bool bAuto)
 	}
 	Save->SavedAt = FDateTime::UtcNow();
 	Save->Run = Run;
+	Save->bInherited = true;
 
 	{
 		if (URANDEconomyComponent* Econ = Player->GetEconomyComponent())
@@ -324,6 +325,7 @@ bool URANDSaveGameManager::LoadGame(const FString& Slot)
 	if (URANDSideHustleComponent* Jobs = URANDSideHustleComponent::Get(this)) Jobs->Resume(Save->SideJob, Save->bSideCarrying);
 	if (ARANDHUD* HUD = ARANDHUD::Get(this)) HUD->SetQuiet(false);
 	ARANDHUD::Notify(this, TEXT("Loaded."), RANDUI::Good);
+	if (!Save->bInherited) GetWorld()->GetAuthGameMode<ARANDGameMode>()->GetCampaignDirector()->Inherit(true);
 	if (ARANDHUD* HUD = ARANDHUD::Get(this)) HUD->HandleLoaded();
 	return true;
 }

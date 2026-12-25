@@ -1,6 +1,7 @@
 // Copyright Fortitudo Studio. All Rights Reserved.
 
 #include "RANDSARSComponent.h"
+#include "RANDCampaignDirector.h"
 #include "RANDGameMode.h"
 #include "RANDCharacter.h"
 #include "EconomyComponent.h"
@@ -43,10 +44,16 @@ void URANDSARSComponent::BeginPlay()
 	}
 }
 
+namespace
+{
+	/** What he inherited was taxed before he got it. */
+	float Taxable(const ARANDCharacter* Player) { return FMath::Min(URANDCampaignDirector::Earned(Player), Player->GetEconomyComponent()->GetBalance()); }
+}
+
 float URANDSARSComponent::GetBill() const
 {
 	const ARANDCharacter* Player = ARANDCharacter::Get(this);
-	return Player ? FMath::Max(1000.0f, Player->GetEconomyComponent()->GetBalance() * FilingRate) : 0.0f;
+	return Player ? FMath::Max(1000.0f, Taxable(Player) * FilingRate) : 0.0f;
 }
 
 bool URANDSARSComponent::FileReturn()
@@ -103,7 +110,7 @@ void URANDSARSComponent::HandleHourPassed(int32 /*Day*/, int32 /*Hour*/)
 		return;
 	}
 
-	if (Econ->GetBalance() >= FilingThresholdZAR && !bFiledThisWeek)
+	if (Taxable(Player) >= FilingThresholdZAR && !bFiledThisWeek)
 	{
 		if (!bInvestigationActive)
 		{

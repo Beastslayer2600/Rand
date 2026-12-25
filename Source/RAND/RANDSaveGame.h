@@ -67,4 +67,6 @@ public:
 	UPROPERTY() int32 TurfFellDay = 0;
 	/** Bra Mike has warned him about it. */
 	UPROPERTY() bool bTurfTold = false;
+	/** His oupa's estate has paid out. Saves from before there was one get it when they are loaded. */
+	UPROPERTY() bool bInherited = false;
 };

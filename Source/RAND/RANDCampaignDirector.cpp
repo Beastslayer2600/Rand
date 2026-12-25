@@ -8,11 +8,13 @@
 #include "RANDMissionManager.h"
 #include "RANDMissionSteps.h"
 #include "RANDMission_Consultation.h"
+#include "RANDProperty.h"
 #include "RANDReputationComponent.h"
 #include "RANDSARSComponent.h"
 #include "RANDStory.h"
 #include "RANDUIStyle.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
 #include "Kismet/GameplayStatics.h"
 #include "TimerManager.h"
 
@@ -60,12 +62,29 @@ void URANDCampaignDirector::SeedStartingLife()
 	if (Player->GetEconomyComponent()->GetBalance() <= 0.0f)
 	{
 		Player->GetEconomyComponent()->AddFunds(125000.0f, TEXT("Operating capital, Venter Consulting & Procurement"));
+		Inherit(false);
 	}
 	if (Player->GetBusinessManager()->GetBusinesses().Num() == 0)
 	{
 		Open(Player, TEXT("Venter Consulting & Procurement"), ERANDBusinessType::Legitimate, 850.0f, 0.0f);
 	}
 	Player->GetInventoryComponent()->AddItem(ERANDItem::TenderDossier);
+}
+
+void URANDCampaignDirector::Inherit(bool bTellHim)
+{
+	if (ARANDCharacter* Player = ARANDCharacter::Get(this)) Player->GetEconomyComponent()->AddFunds(Inheritance, TEXT("Estate late J.A. Venter"));
+	if (bTellHim) Send(this, TEXT("Advocate Naidoo"), ARANDProperty::IsHis(this, TEXT("Highveld House"))
+		? TEXT("Your oupa's estate has paid out. R400,000, and every cent of it clean. Do something with it he would have hated.")
+		: TEXT("Your oupa's estate has paid out. R400,000, and every cent of it clean. Highveld House is still for sale: R350,000, south end of Loveday Street. He would have hated it. Buy it."));
+}
+
+float URANDCampaignDirector::Earned(const ARANDCharacter* Player)
+{
+	if (!Player) return 0.0f;
+	float House = 0.0f;
+	for (TActorIterator<ARANDProperty> It(Player->GetWorld()); It; ++It) if (It->bIsOwned && It->PropertyName == TEXT("Highveld House")) House = It->PurchasePrice;
+	return FMath::Max(0.0f, Player->GetEconomyComponent()->GetBalance() + House - Inheritance);
 }
 
 void URANDCampaignDirector::EnsureConsultationExists()
@@ -241,7 +260,7 @@ void URANDCampaignDirector::FinishAct1()
 		Career->ResolveEnding(ERANDEnding::Destroyed);
 		return;
 	}
-	if (Player->bAcceptedBribe && Player->GetEconomyComponent()->GetBalance() >= 200000.0f)
+	if (Player->bAcceptedBribe && Earned(Player) >= 200000.0f)
 	{
 		Career->SetStage(ERANDCareerStage::Operator);
 		Send(this, TEXT("Thandi Mokoena"), TEXT("The committee is ours. Next year we don't bribe them. We appoint them."));

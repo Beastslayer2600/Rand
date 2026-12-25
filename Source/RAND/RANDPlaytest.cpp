@@ -11,6 +11,7 @@
 #include "RANDMissionManager.h"
 #include "RANDPhoneWidget.h"
 #include "RANDRadioComponent.h"
+#include "RANDSARSComponent.h"
 #include "RANDSaveGame.h"
 #include "RANDCrashSim.h"
 #include "RANDVehicle.h"
@@ -625,7 +626,7 @@ void URANDPlaytest::CrashLab()
 		{
 			const float Distance = FVector::Dist2D(Mark, Car->GetActorLocation()) / 100.0f;
 			// v^2 / 2d: 80 km/h is 22.2 m/s.
-			Check(Distance > 20.0f && Distance < 36.0f, FString::Printf(TEXT("80 to 0 km/h in %.0f m, %.2f g (dry road: 25 to 30 m)"), Distance, 22.2f * 22.2f / (2.0f * Distance * 9.81f)));
+			Check(Distance > 14.0f && Distance < 24.0f, FString::Printf(TEXT("80 to 0 km/h in %.0f m, %.2f g (want 14 to 24 m; an ordinary road car 25 to 30)"), Distance, 22.2f * 22.2f / (2.0f * Distance * 9.81f)));
 		}
 		Key(EKeys::S, false);
 		Launch(55.0f);
@@ -644,7 +645,7 @@ void URANDPlaytest::CrashLab()
 		}
 		if (T < 1.6f) break;
 		Key(EKeys::D, false);
-		Check(LabPeak > 0.6f && LabPeak < 1.5f && Car->GetActorUpVector().Z > 0.9f, FString::Printf(TEXT("hard corner pulls %.2f g with %.1f deg of body roll (road car: 0.8 to 1.0 g)"), LabPeak, MarkValue));
+		Check(LabPeak > 1.15f && LabPeak < 1.8f && Car->GetActorUpVector().Z > 0.9f, FString::Printf(TEXT("hard corner pulls %.2f g with %.1f deg of body roll (want 1.15 to 1.8; an ordinary road car 0.8 to 1.0)"), LabPeak, MarkValue));
 		Phase(99);
 		break;
 	case 34: // showroom: undamaged car, front quarter and rear quarter
@@ -871,7 +872,7 @@ void URANDPlaytest::CrashLab()
 		if (T > 0.3f && LabDelta == 0.0f && Skid.YawRate > 15.0f) LabDelta = T - 0.3f;
 		if (T < 1.8f) break;
 		Key(EKeys::D, false);
-		Check(LabDelta > 0.0f && LabDelta < 0.35f && Skid.YawRate > 25.0f && Skid.YawRate < 60.0f,
+		Check(LabDelta > 0.0f && LabDelta < 0.35f && Skid.YawRate > 25.0f && Skid.YawRate < 85.0f,
 			FString::Printf(TEXT("at 40 km/h it is turning %.2f s after the key and holds %.0f deg/s (want under 0.35 s)"), LabDelta, Skid.YawRate));
 		Launch(60.0f);
 		SkidPhase(102);
@@ -879,7 +880,7 @@ void URANDPlaytest::CrashLab()
 	case 102: // a dab, to change lanes
 		Key(EKeys::D, T > 0.3f && T < 0.45f);
 		if (T < 1.5f) break;
-		Check(Skid.Heading > 0.8f && Skid.Heading < 6.0f, FString::Printf(TEXT("a dab at 60 km/h changes heading by %.1f deg (want 1 to 6)"), Skid.Heading));
+		Check(Skid.Heading > 0.8f && Skid.Heading < 8.0f, FString::Printf(TEXT("a dab at 60 km/h changes heading by %.1f deg (want 1 to 8)"), Skid.Heading));
 		Launch(60.0f);
 		SkidPhase(103);
 		break;
@@ -1020,6 +1021,15 @@ void URANDPlaytest::AuditLab()
 		Check(Saves->SaveGame(), TEXT("F5 saves"));
 		if (URANDSaveGame* Old = Cast<URANDSaveGame>(UGameplayStatics::LoadGameFromSlot(Own, 0)))
 		{
+			Check(Econ->CanAfford(350000.0f) && !URANDSARSComponent::Get(this)->IsInvestigationActive() && URANDSARSComponent::Get(this)->GetBill() < 25000.0f, FString::Printf(TEXT("a new game can buy the house on the first day (%s), and the tax man keeps out of it"), *ARANDHUD::Rand(Econ->GetBalance())));
+			Old->Balance = 60000.0f;
+			Old->bInherited = false;
+			UGameplayStatics::SaveGameToSlot(Old, Own, 0);
+			Saves->LoadGame(Own);
+			const float Once = Econ->GetBalance();
+			Saves->SaveGame();
+			Saves->LoadGame(Own);
+			Check(FMath::Abs(Once - 460000.0f) < 1.0f && FMath::Abs(Econ->GetBalance() - Once) < 1.0f, FString::Printf(TEXT("a save from before the inheritance gets it once (%s, then %s)"), *ARANDHUD::Rand(Once), *ARANDHUD::Rand(Econ->GetBalance())));
 			Old->Run = FGuid::NewGuid();
 			Old->Balance = 7777777.0f;
 			UGameplayStatics::SaveGameToSlot(Old, Own, 0);
