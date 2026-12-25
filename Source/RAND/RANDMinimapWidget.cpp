@@ -4,6 +4,7 @@
 #include "HealthComponent.h"
 #include "RANDCharacter.h"
 #include "RANDCharacter_NPC.h"
+#include "RANDCity.h"
 #include "RANDGunman.h"
 #include "RANDNavigator.h"
 #include "RANDProperty.h"
@@ -27,11 +28,12 @@ namespace
 {
 	const FLinearColor VeldColor(0.012f, 0.013f, 0.010f), StreetColor(0.105f, 0.097f, 0.085f), BlockColor(0.030f, 0.028f, 0.025f), BuildingColor(0.060f, 0.055f, 0.048f),
 		ParkColor(0.022f, 0.045f, 0.018f), LawnColor(0.024f, 0.040f, 0.018f), PersonColor(0.55f, 0.53f, 0.48f), PoliceColor(0.12f, 0.35f, 1.0f), DangerColor(1.0f, 0.06f, 0.04f),
-		GuardColor(0.75f, 0.10f, 0.70f), TrafficColor(0.24f, 0.23f, 0.21f), HimColor(0.95f, 0.93f, 0.88f);
+		GuardColor(0.75f, 0.10f, 0.70f), TrafficColor(0.24f, 0.23f, 0.21f), HimColor(0.95f, 0.93f, 0.88f), ShopColor(0.30f, 0.62f, 0.85f);
 
-	constexpr double BlockHalf = 2800.0;
-	const FBox2D City(FVector2D(-11600.0, -11600.0), FVector2D(11600.0, 11600.0));
+	const FBox2D City = URANDCity::Bounds().ExpandBy(RANDStreets::RoadWidth * 0.5);
 	const FBox2D Estate(FVector2D(-2400.0, 14700.0), FVector2D(9600.0, 25000.0));
+	/** As close as the big map goes, and how close it has to be before every place gets its name. Centimetres to a pixel. */
+	constexpr float Closest = 13.0f, NamesFrom = 62.0f;
 
 	/** Filled shapes, cut off at the edge of the map and sent to the screen in one go. */
 	struct FInk
@@ -114,6 +116,7 @@ namespace
 		case ERANDPlace::Home:    Color = RANDUI::Gold; break;
 		case ERANDPlace::ForSale: Color = RANDUI::Dim; break;
 		case ERANDPlace::Danger:  Color = DangerColor; break;
+		case ERANDPlace::Food: case ERANDPlace::Medic: case ERANDPlace::Clothes: case ERANDPlace::Workshop: case ERANDPlace::Dealer: Color = ShopColor; break;
 		default: break;
 		}
 		if (bPicked) Ink.Dot(At, Size * 1.75, HimColor, 24);
@@ -136,6 +139,7 @@ namespace
 			break;
 		case ERANDPlace::Taxi:
 		case ERANDPlace::Car:
+		case ERANDPlace::Dealer:
 			Ink.Shape(At, Size, 0.0f, { FVector2D(-1, -0.1), FVector2D(1, -0.1), FVector2D(1, 0.45), FVector2D(-1, 0.45) }, Color);
 			Ink.Shape(At, Size, 0.0f, { FVector2D(Kind == ERANDPlace::Taxi ? -0.9 : -0.5, -0.65), FVector2D(0.45, -0.65), FVector2D(0.7, -0.1), FVector2D(Kind == ERANDPlace::Taxi ? -0.95 : -0.75, -0.1) }, Color);
 			Ink.Dot(At + FVector2D(-0.55, 0.5) * Size, Size * 0.26, Color, 10);
@@ -144,6 +148,26 @@ namespace
 		case ERANDPlace::Danger:
 			Ink.Shape(At, Size, 45.0f, { FVector2D(-1, -0.24), FVector2D(1, -0.24), FVector2D(1, 0.24), FVector2D(-1, 0.24) }, Color);
 			Ink.Shape(At, Size, -45.0f, { FVector2D(-1, -0.24), FVector2D(1, -0.24), FVector2D(1, 0.24), FVector2D(-1, 0.24) }, Color);
+			break;
+		case ERANDPlace::Food: // a basket
+			Ink.Shape(At, Size, 0.0f, { FVector2D(-0.95, -0.15), FVector2D(0.95, -0.15), FVector2D(0.65, 0.8), FVector2D(-0.65, 0.8) }, Color);
+			Ink.Stroke(At + FVector2D(-0.6, -0.1) * Size, At + FVector2D(-0.25, -0.85) * Size, Size * 0.24, Color);
+			Ink.Stroke(At + FVector2D(0.6, -0.1) * Size, At + FVector2D(0.25, -0.85) * Size, Size * 0.24, Color);
+			Ink.Stroke(At + FVector2D(-0.3, -0.8) * Size, At + FVector2D(0.3, -0.8) * Size, Size * 0.24, Color);
+			break;
+		case ERANDPlace::Medic:
+			Ink.Shape(At, Size, 0.0f, { FVector2D(-0.3, -0.9), FVector2D(0.3, -0.9), FVector2D(0.3, 0.9), FVector2D(-0.3, 0.9) }, Color);
+			Ink.Shape(At, Size, 0.0f, { FVector2D(-0.9, -0.3), FVector2D(0.9, -0.3), FVector2D(0.9, 0.3), FVector2D(-0.9, 0.3) }, Color);
+			break;
+		case ERANDPlace::Clothes: // a shirt
+			Ink.Shape(At, Size, 0.0f, { FVector2D(-0.5, -0.7), FVector2D(0.5, -0.7), FVector2D(0.5, 0.85), FVector2D(-0.5, 0.85) }, Color);
+			Ink.Shape(At, Size, 0.0f, { FVector2D(-0.5, -0.7), FVector2D(-0.4, 0.0), FVector2D(-0.8, 0.15), FVector2D(-1.05, -0.35) }, Color);
+			Ink.Shape(At, Size, 0.0f, { FVector2D(0.5, -0.7), FVector2D(1.05, -0.35), FVector2D(0.8, 0.15), FVector2D(0.4, 0.0) }, Color);
+			break;
+		case ERANDPlace::Workshop: // a spanner
+			Ink.Shape(At, Size, 45.0f, { FVector2D(-0.2, -0.5), FVector2D(0.2, -0.5), FVector2D(0.2, 1.0), FVector2D(-0.2, 1.0) }, Color);
+			Ink.Shape(At, Size, 45.0f, { FVector2D(-0.55, -1.05), FVector2D(-0.2, -1.05), FVector2D(-0.2, -0.3), FVector2D(-0.55, -0.45) }, Color);
+			Ink.Shape(At, Size, 45.0f, { FVector2D(0.2, -1.05), FVector2D(0.55, -1.05), FVector2D(0.55, -0.45), FVector2D(0.2, -0.3) }, Color);
 			break;
 		case ERANDPlace::Park:
 			Ink.Dot(At + FVector2D(0.0, -0.25) * Size, Size * 0.65, Color, 14);
@@ -204,20 +228,20 @@ void URANDMinimapWidget::Survey() const
 		const bool bBox = Name == TEXT("Cube") && Size.Z > 180.0 && Box.Min.Z < 60.0 && FMath::Min(Size.X, Size.Y) > 150.0 && FMath::Max(Size.X, Size.Y) < 2000.0; // a container
 		if (!bBuilding && !bHouse && !bBox) continue;
 		const FBox2D Flat(FVector2D(Box.Min), FVector2D(Box.Max));
-		if (!FBox2D(City.Min - FVector2D(3500.0), City.Max + FVector2D(3500.0)).IsInside(Flat.GetCenter()) && !Estate.IsInside(Flat.GetCenter())) continue;
+		if (!City.IsInside(Flat.GetCenter())) continue;
 		Footprints.Add({ Flat, bHouse });
 	}
 }
 
-float URANDMinimapWidget::FitScale() const { return static_cast<float>(FMath::Max((Estate.Max.Y + 1500.0 - City.Min.Y) / FMath::Max(Extent.Y, 1.0), (City.GetSize().X + 1500.0) / FMath::Max(Extent.X, 1.0))); }
+float URANDMinimapWidget::FitScale() const { return static_cast<float>(FMath::Max((City.GetSize().Y + 1500.0) / FMath::Max(Extent.Y, 1.0), (City.GetSize().X + 1500.0) / FMath::Max(Extent.X, 1.0))); }
 
 void URANDMinimapWidget::ResetView() { bFitted = bPressed = bDragging = false; }
 
 void URANDMinimapWidget::KeepInside()
 {
-	Scale = FMath::Clamp(Scale, FitScale() * 0.22f, FitScale());
+	Scale = FMath::Clamp(Scale, Closest, FitScale());
 	const FVector2D Half = Extent * 0.5 * Scale;
-	const FBox2D All(FVector2D(City.Min.X - 750.0, City.Min.Y - 750.0), FVector2D(City.Max.X + 750.0, Estate.Max.Y + 750.0));
+	const FBox2D All = City.ExpandBy(750.0);
 	for (int32 i = 0; i < 2; ++i)
 	{
 		const double Low = All.Min[i] + Half[i], High = All.Max[i] - Half[i];
@@ -228,7 +252,7 @@ void URANDMinimapWidget::KeepInside()
 void URANDMinimapWidget::ZoomBy(float Factor, const FVector2D& AboutLocal)
 {
 	const FVector2D Under = ToWorld(AboutLocal);
-	Scale = FMath::Clamp(Scale * Factor, FitScale() * 0.22f, FitScale());
+	Scale = FMath::Clamp(Scale * Factor, Closest, FitScale());
 	Middle += Under - ToWorld(AboutLocal);
 	KeepInside();
 }
@@ -297,16 +321,20 @@ int32 URANDMinimapWidget::NativePaint(const FPaintArgs& Args, const FGeometry& A
 	Ink.Opacity = bFull ? 1.0f : 0.88f;
 	Ink.Fill(TArray<FVector2D, TInlineAllocator<48>>(Edge), VeldColor);
 	Ground(City, StreetColor);
-	Ground(FBox2D(FVector2D(URANDNavigatorComponent::DriveX - 540.0, City.Max.Y), FVector2D(URANDNavigatorComponent::DriveX + 540.0, Estate.Min.Y)), StreetColor);
-	Ground(Estate, LawnColor);
-	Ground(FBox2D(FVector2D(URANDNavigatorComponent::DriveX - 540.0, Estate.Min.Y), FVector2D(URANDNavigatorComponent::DriveX + 540.0, 17500.0)), StreetColor);
-	Ground(FBox2D(FVector2D(1200.0, 16000.0), FVector2D(5200.0, 18950.0)), StreetColor);
-	for (const double X : { -7200.0, 0.0, 7200.0 }) for (const double Y : { -7200.0, 0.0, 7200.0 })
-	{
-		Ground(FBox2D(FVector2D(X - BlockHalf, Y - BlockHalf), FVector2D(X + BlockHalf, Y + BlockHalf)), X > 0.0 && Y < 0.0 ? ParkColor : BlockColor);
-	}
 	// Anything within the round map or the window; the ink cuts it to shape.
 	const double Reach = Extent.Size() * 0.5 * Scale;
+	static const TArray<FVector4> Blocks = URANDCity::Blocks();
+	for (const FVector4& B : Blocks)
+	{
+		const FBox2D Block(FVector2D(B.X, B.Y), FVector2D(B.Z, B.W));
+		if (FVector2D::Distance(Block.GetClosestPointTo(Middle), Middle) > Reach) continue;
+		// The little park of Marshalltown, and the big one up north.
+		const bool bPark = Block.IsInside(FVector2D(7200.0, -7200.0)) || Block.IsInside(FVector2D(10800.0, -25200.0));
+		Ground(Block, bPark ? ParkColor : BlockColor);
+	}
+	Ground(Estate, LawnColor);
+	Ground(FBox2D(FVector2D(RANDStreets::DriveX - 540.0, 11600.0), FVector2D(RANDStreets::DriveX + 540.0, 17500.0)), StreetColor);
+	Ground(FBox2D(FVector2D(1200.0, 16000.0), FVector2D(5200.0, 18950.0)), StreetColor);
 	for (const FFootprint& One : Footprints)
 	{
 		if (FVector2D::Distance(One.Box.GetCenter(), Middle) > Reach + One.Box.GetExtent().Size()) continue;
@@ -338,18 +366,31 @@ int32 URANDMinimapWidget::NativePaint(const FPaintArgs& Args, const FGeometry& A
 
 	if (bFull)
 	{
-		// Names on the streets, where there is most room for them.
+		// Names on the streets, in the middle of a block, and again once there is room for the same name twice.
+		using Streets = URANDCity;
 		const float Size = FMath::Clamp(520.0f / Scale, 8.0f, 15.0f);
-		for (int32 i = 0; i < 4; ++i)
+		const FLinearColor Faint = RANDUI::Paper.CopyWithNewOpacity(0.75f);
+		for (const bool bAcross : { true, false }) for (int32 Line = 0; Line < RANDStreets::N; ++Line)
 		{
-			const double L = URANDNavigatorComponent::Lines[i];
-			for (const double Along : { -7200.0, 7200.0 })
+			double Last = -DBL_MAX;
+			for (int32 k = Line % 2; k < RANDStreets::N - 1; ++k) // neighbours start one block apart, so the names do not stand in a row
 			{
-				Write(OutDrawElements, Layer, AllottedGeometry, URANDNavigatorComponent::StreetName(FVector2D(Along, L), FVector2D(1.0, 0.0)), ToLocal(FVector2D(Along, L)), Size, RANDUI::Paper.CopyWithNewOpacity(0.75f));
-				Write(OutDrawElements, Layer, AllottedGeometry, URANDNavigatorComponent::StreetName(FVector2D(L, Along), FVector2D(0.0, 1.0)), ToLocal(FVector2D(L, Along)), Size, RANDUI::Paper.CopyWithNewOpacity(0.75f), -90.0f);
+				if (!Streets::HasPiece(bAcross, bAcross ? k : Line, bAcross ? Line : k)) continue;
+				const double Along = bAcross ? (RANDStreets::X[k] + RANDStreets::X[k + 1]) * 0.5 : (RANDStreets::Y[k] + RANDStreets::Y[k + 1]) * 0.5;
+				const FVector2D Spot = ToLocal(bAcross ? FVector2D(Along, RANDStreets::Y[Line]) : FVector2D(RANDStreets::X[Line], Along));
+				if ((Along - Last) / Scale < 300.0 || Spot.X < 40.0 || Spot.Y < 40.0 || Spot.X > Extent.X - 40.0 || Spot.Y > Extent.Y - 40.0) continue;
+				Last = Along;
+				Write(OutDrawElements, Layer, AllottedGeometry, Streets::StreetName(bAcross, Line), Spot, Size, Faint, bAcross ? 0.0f : -90.0f);
 			}
 		}
-		++Layer;
+		// And the parts of town, from far enough away.
+		if (Scale > NamesFrom)
+		{
+			static const TPair<ERANDArea, FVector2D> Parts[] = { { ERANDArea::Marshalltown, FVector2D(0, 0) }, { ERANDArea::Braamfontein, FVector2D(0, -18000) }, { ERANDArea::Hillbrow, FVector2D(26000, -12000) },
+				{ ERANDArea::Maboneng, FVector2D(27000, 15000) }, { ERANDArea::Fordsburg, FVector2D(-29000, -3500) }, { ERANDArea::Parktown, FVector2D(-22000, -34000) }, { ERANDArea::CityDeep, FVector2D(-26000, 22500) } };
+			for (const TPair<ERANDArea, FVector2D>& Part : Parts) Write(OutDrawElements, Layer + 1, AllottedGeometry, URANDCity::AreaName(Part.Key).ToUpper(), ToLocal(Part.Value), 17.0f, RANDUI::Gold.CopyWithNewOpacity(0.85f));
+		}
+		Layer += 2;
 	}
 
 	// Who is about.
@@ -413,7 +454,7 @@ int32 URANDMinimapWidget::NativePaint(const FPaintArgs& Args, const FGeometry& A
 		{
 			// Names next to them only once there is room, or for the one he picked and the ones he lives in.
 			const bool bAlways = i == Picked || Places[i].Kind == ERANDPlace::Home || (Places[i].Property.IsValid() && !Places[i].Property->RestOffset.IsZero()) || Places[i].Kind == ERANDPlace::Story;
-			if (!bAlways && Scale > FitScale() * 0.62f) continue;
+			if (!bAlways && Scale > NamesFrom) continue;
 			// Two on one spot: the first one is what he is there for.
 			const FVector2D Spot = ToLocal(FVector2D(Places[i].At)) + FVector2D(0.0, 24.0);
 			if (Written.ContainsByPredicate([&Spot](const FVector2D& W) { return FMath::Abs(W.X - Spot.X) < 70.0 && FMath::Abs(W.Y - Spot.Y) < 13.0; })) continue;

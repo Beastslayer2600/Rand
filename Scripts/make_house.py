@@ -125,6 +125,17 @@ for name in kit.PARTS:
         unreal.GeometryScript_Collision.set_static_mesh_collision_from_mesh(walls, sm, how)
         sm.get_editor_property("body_setup").set_editor_property("collision_trace_flag", unreal.CollisionTraceFlag.CTF_USE_COMPLEX_AS_SIMPLE)
         print("HOUSE walls", name, len(shape.solids), "asked,", unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem).get_simple_collision_count(sm), "made")
+    if name in kit.TREES:   # hundreds of them stand about the city
+        red = unreal.EditorScriptingMeshReductionOptions()
+        red.set_editor_property("auto_compute_lod_screen_size", False)
+        steps = []
+        for keep, size in ((1.0, 1.0), (0.45, 0.28), (0.16, 0.12)):
+            step = unreal.EditorScriptingMeshReductionSettings()
+            step.set_editor_property("percent_triangles", keep)
+            step.set_editor_property("screen_size", size)
+            steps.append(step)
+        red.set_editor_property("reduction_settings", steps)
+        print("HOUSE lods", name, unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem).set_lods(sm, red), [sm.get_num_triangles(l) for l in range(sm.get_num_lods())])
     EAL.save_loaded_asset(sm)
     print("HOUSE mesh", name, sm.get_num_triangles(0), "tris", sm.get_num_sections(0), "sections", sm.get_editor_property("body_setup").get_editor_property("collision_trace_flag"))
 print("HOUSE done")

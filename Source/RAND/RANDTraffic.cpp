@@ -4,6 +4,7 @@
 #include "RANDAudio.h"
 #include "RANDCharacter.h"
 #include "RANDCharacter_NPC.h"
+#include "RANDCity.h"
 #include "RANDHUD.h"
 #include "RANDVehicle.h"
 #include "Components/BoxComponent.h"
@@ -209,7 +210,7 @@ TArray<FString> ARANDTraffic::Describe() const
 	{
 		const FDriver& D = Drivers[i];
 		if (!D.Body.IsValid()) continue;
-		const int32* Holder = Junctions.Find(D.Y * Streets.Num() + D.X);
+		const int32* Holder = Junctions.Find(D.Y * RANDStreets::N + D.X);
 		Out.Add(FString::Printf(TEXT("%d %s at %.0f,%.0f dir %d to junction %d,%d%s speed %.0f clear %.0f waited %.0f stuck %.0f for %s, junction held by %d"), i, *D.Body->GetName(), D.Body->GetActorLocation().X, D.Body->GetActorLocation().Y,
 			D.Dir, D.X, D.Y, D.bTurning ? TEXT(" (turning)") : TEXT(""), D.Speed, FMath::Min(D.Clear, 9999.0f), D.Waited, D.Stuck, D.InFront.IsValid() ? *D.InFront->GetName() : TEXT("nobody"), Holder ? *Holder : -1));
 	}
@@ -224,12 +225,12 @@ AActor* ARANDTraffic::FindDriving(TSubclassOf<AActor> Kind) const
 
 FVector2D ARANDTraffic::Entry(int32 X, int32 Y, int32 Dir) const
 {
-	return FVector2D(Streets[X], Streets[Y]) + TrafficLeft(Dir) * LaneOffset - TrafficHeading[Dir] * JunctionHalf;
+	return FVector2D(RANDStreets::X[X], RANDStreets::Y[Y]) + TrafficLeft(Dir) * LaneOffset - TrafficHeading[Dir] * JunctionHalf;
 }
 
 FVector2D ARANDTraffic::Exit(int32 X, int32 Y, int32 Dir) const
 {
-	return FVector2D(Streets[X], Streets[Y]) + TrafficLeft(Dir) * LaneOffset + TrafficHeading[Dir] * JunctionHalf;
+	return FVector2D(RANDStreets::X[X], RANDStreets::Y[Y]) + TrafficLeft(Dir) * LaneOffset + TrafficHeading[Dir] * JunctionHalf;
 }
 
 int32 ARANDTraffic::PickTurn(int32 X, int32 Y, int32 Dir) const
@@ -237,8 +238,7 @@ int32 ARANDTraffic::PickTurn(int32 X, int32 Y, int32 Dir) const
 	TArray<int32, TInlineAllocator<4>> Ways;
 	for (int32 d = 0; d < 4; ++d)
 	{
-		if (d == (Dir + 2) % 4) continue;
-		if (Streets.IsValidIndex(X + FMath::RoundToInt(TrafficHeading[d].X)) && Streets.IsValidIndex(Y + FMath::RoundToInt(TrafficHeading[d].Y))) Ways.Add(d);
+		if (d != (Dir + 2) % 4 && URANDCity::CanGo(X, Y, d)) Ways.Add(d);
 	}
 	return Ways[FMath::RandRange(0, Ways.Num() - 1)];
 }
@@ -246,19 +246,28 @@ int32 ARANDTraffic::PickTurn(int32 X, int32 Y, int32 Dir) const
 bool ARANDTraffic::AddDriver(bool bAnywhere)
 {
 	const AActor* Player = ARANDCharacter::Get(this);
-	const int32 N = Streets.Num();
-	for (int32 Try = 0; Try < 12; ++Try)
+	const FVector2D Him = Player ? FVector2D(Player->GetActorLocation()) : FVector2D::ZeroVector;
+	// The streets round him, both ways.
+	TArray<FIntVector> Pieces;
+	for (int32 X = 0; X < RANDStreets::N; ++X) for (int32 Y = 0; Y < RANDStreets::N; ++Y) for (int32 d = 0; d < 4; ++d)
+	{
+		if (!URANDCity::CanGo(X, Y, d)) continue;
+		const FVector2D A(RANDStreets::X[X], RANDStreets::Y[Y]), B(RANDStreets::X[X + FMath::RoundToInt(TrafficHeading[d].X)], RANDStreets::Y[Y + FMath::RoundToInt(TrafficHeading[d].Y)]);
+		if (FVector2D::Distance(FMath::ClosestPointOnSegment2D(Him, A, B), Him) < Near) Pieces.Add(FIntVector(X, Y, d));
+	}
+	for (int32 Try = 0; Try < 16 && Pieces.Num() > 0; ++Try)
 	{
 		FDriver D;
-		D.X = FMath::RandRange(0, N - 1);
-		D.Y = FMath::RandRange(0, N - 1);
-		D.Dir = FMath::RandRange(0, 3);
-		const int32 FromX = D.X - FMath::RoundToInt(TrafficHeading[D.Dir].X), FromY = D.Y - FMath::RoundToInt(TrafficHeading[D.Dir].Y);
-		if (!Streets.IsValidIndex(FromX) || !Streets.IsValidIndex(FromY)) continue;
+		const FIntVector From = Pieces[FMath::RandRange(0, Pieces.Num() - 1)];
+		const int32 FromX = From.X, FromY = From.Y;
+		D.Dir = From.Z;
+		D.X = FromX + FMath::RoundToInt(TrafficHeading[D.Dir].X);
+		D.Y = FromY + FMath::RoundToInt(TrafficHeading[D.Dir].Y);
 		const FVector2D Start = Exit(FromX, FromY, D.Dir);
 		D.Along = FMath::FRandRange(200.0f, FVector2D::Distance(Start, Entry(D.X, D.Y, D.Dir)) - 600.0f);
 		const FVector At(Start + TrafficHeading[D.Dir] * D.Along, TrafficRoadHeight);
-		if (Player && FVector::Dist2D(At, Player->GetActorLocation()) < (bAnywhere ? 1500.0f : 6000.0f)) continue;
+		const double Away = FVector2D::Distance(FVector2D(At), Him);
+		if (Away > Near || (Player && Away < (bAnywhere ? 1500.0 : 6000.0))) continue;
 		if (GetWorld()->OverlapAnyTestByObjectType(At + FVector(0, 0, 90), FQuat(FRotator(0.0f, TrafficHeading[D.Dir].X == 0.0f ? 90.0f : 0.0f, 0.0f)),
 			FCollisionObjectQueryParams(FCollisionObjectQueryParams::AllDynamicObjects), FCollisionShape::MakeBox(FVector(700.0f, 120.0f, 60.0f)))) continue;
 		D.NextDir = PickTurn(D.X, D.Y, D.Dir);
@@ -317,7 +326,7 @@ void ARANDTraffic::Drive(int32 Index, float Dt)
 {
 	FDriver& D = Drivers[Index];
 	AActor* Body = D.Body.Get();
-	const int32 Junction = D.X + D.Y * Streets.Num();
+	const int32 Junction = D.X + D.Y * RANDStreets::N;
 	const float Now = GetWorld()->GetTimeSeconds();
 	if (Now >= D.NextLook)
 	{
@@ -362,7 +371,7 @@ void ARANDTraffic::Drive(int32 Index, float Dt)
 	{
 		const FVector2D A = Entry(D.X, D.Y, D.Dir), C = Exit(D.X, D.Y, D.NextDir);
 		// Where the two lanes cross; halfway when going straight on.
-		const FVector2D Lane = FVector2D(Streets[D.X], Streets[D.Y]);
+		const FVector2D Lane = FVector2D(RANDStreets::X[D.X], RANDStreets::Y[D.Y]);
 		const FVector2D B = D.NextDir == D.Dir ? (A + C) * 0.5f : Lane + TrafficLeft(D.Dir) * LaneOffset + TrafficLeft(D.NextDir) * LaneOffset;
 		const float Length = (FVector2D::Distance(A, B) + FVector2D::Distance(B, C) + FVector2D::Distance(A, C)) * 0.5f;
 		const float T = FMath::Clamp(D.Along / Length, 0.0f, 1.0f);
@@ -453,9 +462,9 @@ void ARANDTraffic::Tidy()
 	for (int32 i = Drivers.Num() - 1; i >= 0; --i)
 	{
 		AActor* Body = Drivers[i].Body.Get();
-		if (Body && Drivers[i].Stuck > 40.0f && OutOfSight(Body))
+		if (Body && Player && OutOfSight(Body) && (Drivers[i].Stuck > 40.0f || FVector::Dist2D(Body->GetActorLocation(), Player->GetActorLocation()) > Far))
 		{
-			Body->Destroy(); // boxed in for good, and nobody is looking
+			Body->Destroy(); // boxed in for good, or left behind, and nobody is looking
 			Body = nullptr;
 		}
 		const ARANDTaxi* Taxi = Cast<ARANDTaxi>(Body);
@@ -529,7 +538,8 @@ void ARANDTraffic::Tick(float DeltaSeconds)
 	RefillIn -= DeltaSeconds;
 	if (RefillIn <= 0.0f)
 	{
-		RefillIn = 6.0f;
-		if (Drivers.Num() + Shaken.Num() < Cars && Abandoned.Num() < 6) AddDriver(false);
+		RefillIn = 4.0f;
+		// After a long drive the streets here are empty: fill them, not one car at a time.
+		for (int32 i = 0; i < 4 && Drivers.Num() + Shaken.Num() < Cars && Abandoned.Num() < 6; ++i) AddDriver(false);
 	}
 }

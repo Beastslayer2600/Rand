@@ -64,13 +64,17 @@ ARANDCharacter_NPC* ARANDNPCSpawner::SpawnOne(const FVector& Origin, uint8 TypeI
 		FNavLocation Spot;
 		if (Nav->GetRandomReachablePointInRadius(Origin, SpawnRadius, Spot)) Location = Spot.Location + FVector(0.0f, 0.0f, 100.0f);
 	}
-	const FRotator Rotation(0.0f, FMath::FRandRange(0.0f, 360.0f), 0.0f);
+	return Spawn(World, Location, District, TypeIndex, NPCClass, this);
+}
 
+ARANDCharacter_NPC* ARANDNPCSpawner::Spawn(UWorld* World, const FVector& Location, EDistrict District, uint8 TypeIndex, TSubclassOf<ARANDCharacter_NPC> Class, AActor* Owner)
+{
+	const FRotator Rotation(0.0f, FMath::FRandRange(0.0f, 360.0f), 0.0f);
 	FActorSpawnParameters Params;
-	Params.Owner = this;
+	Params.Owner = Owner;
 	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn;
 
-	ARANDCharacter_NPC* NPC = World->SpawnActor<ARANDCharacter_NPC>(NPCClass, Location, Rotation, Params);
+	ARANDCharacter_NPC* NPC = World->SpawnActor<ARANDCharacter_NPC>(Class ? *Class : ARANDCharacter_NPC::StaticClass(), Location, Rotation, Params);
 	if (!NPC) return nullptr;
 
 	NPC->AssignLanguageFromDistrict(District);

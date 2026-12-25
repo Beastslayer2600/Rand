@@ -2,6 +2,7 @@
 
 #include "RANDAmbientSoundManager.h"
 #include "RANDDistrictVolume.h"
+#include "RANDCrowd.h"
 
 #include "Kismet/GameplayStatics.h"
 #include "GameFramework/GameModeBase.h"
@@ -89,7 +90,8 @@ EAmbientZone URANDAmbientSoundManager::DetectZone() const
 			return ZoneFromDistrict(It->District);
 		}
 	}
-	return EAmbientZone::None;
+	// The rest of the city has no volumes: the street plan knows whose streets these are.
+	return ZoneFromDistrict(URANDCrowd::DistrictOf(URANDCity::AreaAt(FVector2D(Location))));
 }
 
 const FAmbientProfile& URANDAmbientSoundManager::GetProfile(EAmbientZone Zone) const

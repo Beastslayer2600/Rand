@@ -39,6 +39,9 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Spawner", meta = (ClampMin = "0.0"))
 	float SpawnRadius = 1800.0f;
 
+	/** Somebody with a name, a body and a language: 0 civilian, 1 police, 2 criminal. */
+	static ARANDCharacter_NPC* Spawn(UWorld* World, const FVector& Location, EDistrict District, uint8 TypeIndex, TSubclassOf<ARANDCharacter_NPC> Class = nullptr, AActor* Owner = nullptr);
+
 protected:
 	virtual void BeginPlay() override;
 

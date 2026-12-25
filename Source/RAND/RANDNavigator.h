@@ -9,7 +9,7 @@
 class ARANDProperty;
 
 /** What a place on the map looks like. */
-enum class ERANDPlace : uint8 { Story, Side, Home, ForSale, Office, Taxi, Guns, Danger, Park, Car };
+enum class ERANDPlace : uint8 { Story, Side, Home, ForSale, Office, Taxi, Guns, Danger, Park, Car, Food, Medic, Clothes, Workshop, Dealer };
 
 struct FRANDPlace
 {
@@ -34,8 +34,7 @@ struct FRANDTurn
  * URANDNavigatorComponent — where he is going and how to get there.
  *
  * A waypoint he put on the map, or else whatever the story or a side job points at. The
- * route follows the streets of make_marshalltown.py (four each way, and the drive of the
- * estate), and is worked out afresh four times a second, so a missed turn mends itself.
+ * route follows the streets of URANDCity, and the drive of the estate, and is worked out afresh four times a second, so a missed turn mends itself.
  * It also takes him to the safehouse, or a room he owns, when nobody is after him.
  *
  * True north is -Y: that is the side the sun crosses. East is +X.
@@ -78,12 +77,6 @@ public:
 	static FString StreetName(const FVector2D& On, const FVector2D& Along);
 
 	static const FLinearColor WaypointColor;
-	/** Streets, west to east and north to south. Keep in step with make_marshalltown.py. */
-	static constexpr double Lines[4] = { -10800.0, -3600.0, 3600.0, 10800.0 };
-	static constexpr double RoadWidth = 1600.0;
-	/** The drive: up from the last street to the front of the house. */
-	static constexpr double DriveX = 3600.0;
-	static constexpr double DriveEnd = 16600.0;
 
 protected:
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;

@@ -63,7 +63,7 @@ TSharedRef<SWidget> URANDMapWidget::RebuildWidget()
 			Place->SetPadding(FMargin(0.0f, 0.0f, 0.0f, After));
 			if (bFill) Place->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
 		};
-		Add(RANDUI::Text(WidgetTree, TEXT("MARSHALLTOWN"), 30.0f, RANDUI::Paper, true, 80), 2.0f);
+		Add(RANDUI::Text(WidgetTree, TEXT("JOHANNESBURG"), 30.0f, RANDUI::Paper, true, 80), 2.0f);
 		Add(RANDUI::Text(WidgetTree, TEXT("PLACES"), 10.0f, RANDUI::Gold, true, 120), 10.0f);
 		List = WidgetTree->ConstructWidget<UScrollBox>(UScrollBox::StaticClass());
 		Add(List, 16.0f, true);

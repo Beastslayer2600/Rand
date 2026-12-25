@@ -46,6 +46,7 @@ public:
 	URANDAudio* GetAudio() const { return Audio; }
 	URANDSkyComponent* GetSky() const { return Sky; }
 	URANDNavigatorComponent* GetNavigator() const { return Navigator; }
+	class URANDCrowd* GetCrowd() const { return Crowd; }
 	UFUNCTION(BlueprintPure, Category = "Ambience") URANDAmbientSoundManager* GetAmbientSound() const { return AmbientSound; }
 
 private:
@@ -64,6 +65,7 @@ private:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sound", meta = (AllowPrivateAccess = "true")) TObjectPtr<URANDAudio> Audio;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sky", meta = (AllowPrivateAccess = "true")) TObjectPtr<URANDSkyComponent> Sky;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Map", meta = (AllowPrivateAccess = "true")) TObjectPtr<URANDNavigatorComponent> Navigator;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "World", meta = (AllowPrivateAccess = "true")) TObjectPtr<class URANDCrowd> Crowd;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "News", meta = (AllowPrivateAccess = "true")) TObjectPtr<URANDNewsTicker> NewsTicker;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Ambience", meta = (AllowPrivateAccess = "true")) TObjectPtr<URANDAmbientSoundManager> AmbientSound;
 };

@@ -68,7 +68,7 @@ private:
 };
 
 /**
- * ARANDTraffic — drives taxis and coupes round the street grid. Keeps left, takes
+ * ARANDTraffic — drives taxis and coupes round the streets of URANDCity near the player. Keeps left, takes
  * turns at the junctions one car at a time, and stops for whoever is in the road.
  */
 UCLASS()
@@ -79,11 +79,12 @@ class RAND_API ARANDTraffic : public AActor
 public:
 	ARANDTraffic();
 
-	/** Centre lines of the streets, the same both ways. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Traffic") TArray<float> Streets = { -10800.0f, -3600.0f, 3600.0f, 10800.0f };
+	/** Traffic is only ever round the player: put down out of his way within the first, taken off beyond the second. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Traffic") float Near = 15000.0f;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Traffic") float Far = 23000.0f;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Traffic") float LaneOffset = 330.0f;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Traffic") float JunctionHalf = 860.0f;
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Traffic") int32 Cars = 9;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Traffic") int32 Cars = 12;
 
 	/** How many are on the road, and how far they have driven altogether (for the playtest bot). */
 	int32 CountMoving() const;

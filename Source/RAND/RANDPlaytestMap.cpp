@@ -200,7 +200,7 @@ void URANDPlaytest::MapLab()
 			Map->HandleMap(INDEX_NONE, FVector2D::ZeroVector, true);
 			Check(!Nav->HasWaypoint(), TEXT("the right button takes it up"));
 			int32 OnRoad = 0;
-			for (const FVector2D& Far : { FVector2D(20000.0, 0.0), FVector2D(-9000.0, -21000.0), FVector2D(-8600.0, -8600.0), FVector2D(0.0, 1300.0) })
+			for (const FVector2D& Far : { FVector2D(70000.0, 0.0), FVector2D(-9000.0, -60000.0), FVector2D(-8600.0, -8600.0), FVector2D(0.0, 1300.0) })
 			{
 				Map->HandleMap(INDEX_NONE, Far, false);
 				const FVector2D Got(Nav->GetWaypoint());

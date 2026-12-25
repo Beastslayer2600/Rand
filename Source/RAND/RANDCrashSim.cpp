@@ -3,6 +3,7 @@
 #include "RANDCrashSim.h"
 #include "RANDVehicle.h"
 
+#include "Components/InstancedStaticMeshComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Async/ParallelFor.h"
@@ -381,15 +382,19 @@ void URANDCrashSubsystem::GatherObstacles(const URANDCrashComponent& Car, const 
 
 	const bool bUpright = World.GetUnitAxis(EAxis::Z).Z > 0.5f;
 	const float GroundLine = World.GetLocation().Z - 15.0f;
-	TSet<UPrimitiveComponent*> Seen;
+	TSet<TPair<UPrimitiveComponent*, int32>> Seen;
 	for (const FOverlapResult& Hit : Hits)
 	{
 		UPrimitiveComponent* Comp = Hit.GetComponent();
 		bool bAlready = false;
-		if (Comp) Seen.Add(Comp, &bAlready);
+		// Garden walls and tree trunks are many to a component: each counts for itself.
+		const UInstancedStaticMeshComponent* Many = Cast<UInstancedStaticMeshComponent>(Comp);
+		FTransform One;
+		if (Many && !Many->GetInstanceTransform(Hit.ItemIndex, One, true)) continue;
+		if (Comp) Seen.Add({ Comp, Many ? Hit.ItemIndex : 0 }, &bAlready);
 		if (!Comp || bAlready || Cast<ARANDVehicle>(Comp->GetOwner())) continue;
 		if (Comp->GetCollisionResponseToChannel(ECC_Vehicle) != ECR_Block) continue;
-		if (bUpright && Comp->Bounds.Origin.Z + Comp->Bounds.BoxExtent.Z < GroundLine + KerbHeight) continue;
+		if (const FBoxSphereBounds Bounds = Many ? Many->GetStaticMesh()->GetBounds().TransformBy(One) : Comp->Bounds; bUpright && Bounds.Origin.Z + Bounds.BoxExtent.Z < GroundLine + KerbHeight) continue;
 		UBodySetup* Setup = Comp->GetBodySetup();
 		if (!Setup) continue;
 
@@ -412,7 +417,7 @@ void URANDCrashSubsystem::GatherObstacles(const URANDCrashComponent& Car, const 
 				else if (Comp->ComponentHasTag(TEXT("Taxi"))) { O.Mass = TaxiMass; O.bLoose = true; O.V = FVector3f(Comp->GetComponentVelocity()); }
 			}
 		};
-		const FTransform Frame = Person ? Person->GetSocketTransform(Setup->BoneName) : Comp->GetComponentTransform();
+		const FTransform Frame = Person ? Person->GetSocketTransform(Setup->BoneName) : Many ? One : Comp->GetComponentTransform();
 		const FVector Scale = Frame.GetScale3D();
 		auto ToWorld = [&](const FVector& Local) { return FVector3f(Frame.TransformPosition(Local) - Origin); };
 		auto AddPlane = [&](FObstacle& O, const FVector& Normal, const FVector& Point)

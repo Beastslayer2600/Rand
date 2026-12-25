@@ -324,6 +324,150 @@ def building(style, w, d, floors, seed, lod=0, street=(True, True, False, False)
     return m
 
 
+# --- low buildings: houses, sheds -------------------------------------------------
+def slope(m, mat, a, b, c, d, seed=0.0):
+    """A roof sheet: a-b along the gutter, c-d along the ridge above b and a. The ribs run up it."""
+    e1 = [b[k] - a[k] for k in range(3)]
+    e2 = [d[k] - a[k] for k in range(3)]
+    n = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]]
+    if n[2] < 0:
+        n = [-k for k in n]
+    size = math.sqrt(sum(k * k for k in n))
+    wide, high = math.sqrt(sum(k * k for k in e1)) / 100, math.sqrt(sum(k * k for k in e2)) / 100
+    m.quad(mat, [a, b, c, d], tuple(k / size for k in n), [(0, 0), (0, wide), (high, wide), (high, 0)], seed)
+
+
+def gable(m, x0, x1, y0, y1, z, rise, seed, lod, over=45.0, sheet=SHUTTER, end=WALL):
+    """A pitched roof with its ridge along x, over walls that stop at z."""
+    my, k = (y0 + y1) / 2, rise / ((y1 - y0) / 2)
+    lo = z - over * k
+    slope(m, sheet, (x0 - over, y0 - over, lo), (x1 + over, y0 - over, lo), (x1 + over, my, z + rise), (x0 - over, my, z + rise), seed)
+    slope(m, sheet, (x1 + over, y1 + over, lo), (x0 - over, y1 + over, lo), (x0 - over, my, z + rise), (x1 + over, my, z + rise), seed)
+    for x, s in ((x0, -1), (x1, 1)):
+        m.quad(end, [(x, y0, z), (x, y1, z), (x, my, z + rise), (x, my, z + rise)], (s, 0, 0), [(y0 / 100, 0), (y1 / 100, 0), (my / 100, -rise / 100), (my / 100, -rise / 100)])
+    if lod < 2:   # under the eaves, and the ridge
+        for y, s in ((y0, -1), (y1, 1)):
+            m.block(TRIM, x0 - over, x1 + over, min(y + s * over - 6, y + s * over + 6), max(y + s * over - 6, y + s * over + 6), lo - 16, lo + 3)
+        m.block(sheet, x0 - over, x1 + over, my - 14, my + 14, z + rise - 3, z + rise + 7, bottom=False)
+
+
+def house(w, d, seed, lod=0, storeys=1):
+    """A Highveld bungalow on z = 0, its front door and stoep on -Y: plaster, a tin roof, burglar bars, a chimney."""
+    m = Mesh(seed)
+    rng, hw, hd, top, stoep = m.rng, w / 2, d / 2, 20 + 290.0 * storeys, 230.0
+    m.block(TRIM, -hw - 8, hw + 8, -hd + stoep - 8, hd + 8, 0, 20, bottom=False)
+    walls = [(Face(m, (hw, -hd + stoep), (-1, 0), (0, -1)), w, True), (Face(m, (hw, hd), (0, -1), (1, 0)), d - stoep, False),
+             (Face(m, (-hw, hd), (1, 0), (0, 1)), w, False), (Face(m, (-hw, -hd + stoep), (0, 1), (-1, 0)), d - stoep, False)]
+    for F, wide, front in walls:
+        bays = max(2, round(wide / 330))
+        b = wide / bays
+        for s in range(storeys):
+            z = 20 + 290 * s
+            for i in range(bays):
+                u0, u1 = i * b, (i + 1) * b
+                if front and s == 0 and i == bays // 2:      # the door
+                    a0, a1 = u0 + b / 2 - 48, u0 + b / 2 + 48
+                    F.front(WALL, u0, a0, z, z + 290)
+                    F.front(WALL, a1, u1, z, z + 290)
+                    F.front(WALL, a0, a1, z + 210, z + 290)
+                    F.hole(TRIM, a0, a1, z, z + 210, 14)
+                    F.front(SHUTTER, a0, a1, z, z + 210, -14, [(0, 0.02), (0.02, 0.02), (0.02, 0), (0, 0)], rng.random())
+                    continue
+                h0, h1, k0, k1 = u0 + b * 0.22, u1 - b * 0.22, z + 92, z + 218
+                F.around(WALL, u0, u1, z, z + 290, h0, h1, k0, k1)
+                F.window(h0, h1, k0, k1, 12, 3, lod)
+                if lod == 0:                                  # burglar bars
+                    for j in range(1, 8):
+                        F.front(METAL, h0 + (h1 - h0) * j / 8 - 0.8, h0 + (h1 - h0) * j / 8 + 0.8, k0, k1, -3)
+    seed_ = rng.random()
+    gable(m, -hw, hw, -hd + stoep, hd, top, (d - stoep) * 0.24, seed_, lod)
+    m.block(TRIM, -hw, hw, -hd, -hd + stoep, 0, 18, bottom=False)          # the stoep
+    slope(m, SHUTTER, (-hw - 20, -hd - 25, 238), (hw + 20, -hd - 25, 238), (hw + 20, -hd + stoep, 292), (-hw - 20, -hd + stoep, 292), seed_)
+    F = Face(m, (0, 0), (1, 0), (0, 1))
+    F.flat(TRIM, -hw - 20, hw + 20, -hd - 25, -hd + stoep, 236, False)
+    if lod < 2:
+        n = max(2, round(w / 380))
+        for i in range(n + 1):
+            x = -hw + 14 + (w - 28) * i / n
+            m.block(TRIM, x - 9, x + 9, -hd + 5, -hd + 23, 18, 238, bottom=False)
+        m.block(WALL, hw * 0.45, hw * 0.45 + 70, hd * 0.35, hd * 0.35 + 60, top, top + (d - stoep) * 0.24 + 80, bottom=False)
+    return m
+
+
+def shed(w, d, seed, lod=0, high=620.0):
+    """A warehouse: brick to shoulder height, sheet iron above it, roller doors and a dock on -Y."""
+    m = Mesh(seed)
+    rng, hw, hd, base = m.rng, w / 2, d / 2, 240.0
+    paint = rng.random()
+    for i, (F, wide) in enumerate(sides(m, w, d)):
+        doors = max(1, round(wide / 900)) if i == 0 else 0
+        b = wide / max(doors, 1)
+        if not doors:
+            F.front(WALL, 0, wide, 0, base)
+            F.front(SHUTTER, 0, wide, base, high, 3, [(-0.01 * base, 0), (-0.01 * base, wide / 100), (-0.01 * high, wide / 100), (-0.01 * high, 0)], paint)
+        for k in range(doors):
+            u0, u1 = k * b, (k + 1) * b
+            a0, a1 = u0 + b / 2 - 210, u0 + b / 2 + 210
+            for s0, s1 in ((u0, a0), (a1, u1)):
+                F.front(WALL, s0, s1, 0, base)
+                F.front(SHUTTER, s0, s1, base, high, 3, [(-0.01 * base, s0 / 100), (-0.01 * base, s1 / 100), (-0.01 * high, s1 / 100), (-0.01 * high, s0 / 100)], paint)
+            F.front(SHUTTER, a0, a1, 440, high, 3, [(-4.4, a0 / 100), (-4.4, a1 / 100), (-0.01 * high, a1 / 100), (-0.01 * high, a0 / 100)], paint)
+            F.hole(TRIM, a0, a1, 0, 440, 30)
+            F.front(SHUTTER, a0, a1, 0, 440, -30, seed=rng.random())
+            if lod < 2:
+                F.box(METAL, a0 - 25, a0 - 5, 0, 110, 0, 26)
+                F.box(METAL, a1 + 5, a1 + 25, 0, 110, 0, 26)
+        if lod < 2 and i != 0:
+            n = round(wide / 600)
+            for k in range(n + 1):
+                u = min(max(wide * k / n, 14), wide - 14)
+                F.box(TRIM, u - 14, u + 14, 0, high, 0, 14, bottom=False)
+        F.box(TRIM, 0, wide, base - 6, base + 8, 0, 9, bottom=False)
+    row = rng.randrange(SIGNS - 1)
+    F = Face(m, (hw, -hd), (-1, 0), (0, -1))
+    F.front(SIGN, w / 2 - 330, w / 2 + 330, high - 118, high - 26, 9, [(0, (row + 1) / SIGNS), (1, (row + 1) / SIGNS), (1, row / SIGNS), (0, row / SIGNS)], 0.5)
+    gable(m, -hw, hw, -hd, hd, high, d * 0.13, 0.36, lod, over=30.0, end=SHUTTER)
+    if lod == 0:
+        for k in range(max(2, round(w / 700))):   # turning ventilators
+            m.cylinder(METAL, -hw + w * (k + 0.5) / max(2, round(w / 700)), 0, 34, high + d * 0.13, high + d * 0.13 + 62)
+    return m
+
+
+def container(seed, lod=0):
+    """A twenty-foot container on z = 0, its doors to +X."""
+    m = Mesh(seed)
+    s, hw, hd, top = (seed + 0.5) / 6.0, 303.0, 122.0, 259.0
+    for i, (F, wide) in enumerate(sides(m, 606, 244)):
+        ribs = [(-0.01 * 8, 0), (-0.01 * 8, wide / 60), (-0.01 * top, wide / 60), (-0.01 * top, 0)]
+        F.front(SHUTTER, 0, wide, 8, top, 0, ribs, s)
+        if lod == 0:
+            for a, b in ((0, 12), (wide - 12, wide)):
+                F.box(SHUTTER, a, b, 0, top, 0, 4)
+            F.box(SHUTTER, 12, wide - 12, 0, 14, 0, 4)
+            F.box(SHUTTER, 12, wide - 12, top - 12, top, 0, 4)
+            if i == 1:
+                for u in (62, 104, 140, 182):
+                    F.box(METAL, u - 2, u + 2, 14, top - 12, 4, 9)
+                    F.box(METAL, u - 2, u + 14, 108, 114, 9, 13)
+    F = Face(m, (0, 0), (1, 0), (0, 1))
+    m.quad(SHUTTER, [(-hw, -hd, top), (hw, -hd, top), (hw, hd, top), (-hw, hd, top)], (0, 0, 1), [(0, 0), (0, 10), (2.4, 10), (2.4, 0)], s)
+    for p, v in m.parts.items():   # one colour all over, frame and all
+        if p == SHUTTER:
+            v[3][:] = [s] * len(v[3])
+    return m
+
+
+def low(kind, w, d, seed, lod, storeys):
+    return house(w, d, seed, lod, storeys) if kind == "house" else shed(w, d, seed, lod) if kind == "shed" else container(seed, lod)
+
+
+def solid(kind, w, d, storeys):
+    """What a low building is to bump into: x0, x1, y0, y1, height. The stoep of a house can be stood on."""
+    if kind == "house":
+        return -w / 2, w / 2, -d / 2 + 230, d / 2, 20 + 290 * storeys + (d - 230) * 0.12
+    return -w / 2, w / 2, -d / 2, d / 2, 660 if kind == "shed" else 259
+
+
 if __name__ == "__main__":
     for style in BAY:
         lods = [building(style, 2000, 1900, 8, 1, l) for l in (0, 1, 2)]

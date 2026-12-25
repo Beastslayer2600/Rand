@@ -347,6 +347,8 @@ def make_materials():
     signs()
     r = road()
     instance("MI_Road", r)
+    for metres in (72, 78, 92, 116):   # one for every distance between crossings, so the dashes keep their length
+        instance("MI_Road%d" % metres, r, nums={"Length": metres * 100.0})
     instance("MI_Junction", r, nums={"Lines": 0.0})
     print("CITY materials done")
 
@@ -365,8 +367,21 @@ BUILDINGS = {
     "SM_Row5": ("brick", 2700, 1900, 5, 33, FRONT, False, "Frame"), "SM_Row15": ("grid", 2700, 1900, 15, 34, FRONT, False, "Frame"),
     "SM_Row12": ("ribbon", 2700, 1900, 12, 35, FRONT, False, "Frame"), "SM_Row19": ("glass", 2700, 1900, 19, 36, FRONT, True, "Frame"),
     "SM_Row24": ("grid", 2700, 1900, 24, 37, FRONT, False, "Frame"),
+    # Low town: shops with a floor or two of rooms over them.
+    "SM_Deco1": ("deco", 2100, 2100, 1, 51, CORNER, False, "FrameWhite"), "SM_Deco2": ("deco", 2100, 2100, 2, 52, CORNER, False, "Frame"),
+    "SM_Brick1": ("brick", 2100, 2100, 1, 53, CORNER, False, "Frame"), "SM_Brick3": ("brick", 2100, 2100, 3, 54, CORNER, False, "FrameWhite"),
+    "SM_Row1": ("deco", 2700, 1900, 1, 55, FRONT, False, "Frame"), "SM_Row2": ("brick", 2700, 1900, 2, 56, FRONT, False, "FrameWhite"),
+    "SM_Row3": ("deco", 2700, 1900, 3, 57, FRONT, False, "Frame"), "SM_Row4": ("grid", 2700, 1900, 3, 58, FRONT, False, "Frame"),
+    # And what has no shops at all.
+    "SM_Home1": ("house", 1500, 1250, 1, 61, None, False, "FrameWhite"), "SM_Home2": ("house", 1850, 1350, 1, 62, None, False, "Frame"),
+    "SM_Home3": ("house", 1450, 1300, 2, 63, None, False, "FrameWhite"), "SM_Home4": ("house", 2050, 1200, 1, 64, None, False, "FrameWhite"),
+    "SM_Shed1": ("shed", 2700, 1900, 1, 71, None, False, "Frame"), "SM_Shed2": ("shed", 4200, 2400, 1, 72, None, False, "Frame"),
+    "SM_Shed3": ("shed", 2000, 2000, 1, 73, None, False, "Frame"),
+    "SM_Container1": ("container", 606, 244, 1, 0, None, False, "Frame"), "SM_Container2": ("container", 606, 244, 1, 2, None, False, "Frame"),
+    "SM_Container3": ("container", 606, 244, 1, 3, None, False, "Frame"), "SM_Container4": ("container", 606, 244, 1, 1, None, False, "Frame"),
 }
-WALL_OF = {"deco": "Cream", "brick": "Red", "grid": "Pale", "ribbon": "Raw", "glass": "Slate"}
+LOW = ("house", "shed", "container")
+WALL_OF = {"house": "Cream", "shed": "Brown", "container": "Raw", "deco": "Cream", "brick": "Red", "grid": "Pale", "ribbon": "Raw", "glass": "Slate"}
 
 
 def slot_materials(style, frame):
@@ -396,7 +411,11 @@ def make_meshes():
             task.enter_progress_frame(1)
             style, w, d, floors, seed, street, lobby, frame = BUILDINGS[name]
             path = CITY + "/Meshes/" + name
-            lods = [dynamic(kit.building(style, w, d, floors, seed, l, street, lobby)) for l in range(3)]
+            shapes = [kit.low(style, w, d, seed, l, floors) if style in LOW else kit.building(style, w, d, floors, seed, l, street, lobby) for l in range(3)]
+            used = sorted(shapes[0].parts)
+            for shape in shapes:   # a shed has no shop windows: only the slots it uses
+                shape.parts = {i: shape.parts[k] for i, k in enumerate(used) if k in shape.parts}
+            lods = [dynamic(shape) for shape in shapes]
             if EAL.does_asset_exist(path):
                 EAL.delete_asset(path)
             opt = unreal.GeometryScriptCreateNewStaticMeshAssetOptions()
@@ -415,6 +434,8 @@ def make_meshes():
                 unreal.GeometryScript_AssetUtils.copy_mesh_to_static_mesh(lods[l], sm, how, to, False)
             slots = []
             for i, m in enumerate(slot_materials(style, frame)):
+                if i not in used:
+                    continue
                 s = unreal.StaticMaterial()
                 s.set_editor_property("material_interface", m)
                 s.set_editor_property("material_slot_name", kit.SLOTS[i])
@@ -423,8 +444,9 @@ def make_meshes():
             sub.set_lod_screen_sizes(sm, [1.0, 0.62, 0.26])
             # Solid as a plain block, so canopies, sills and balconies never trip a car or a pedestrian.
             top = kit.GROUND + floors * kit.FLOOR + 100
+            x0, x1, y0, y1, top = kit.solid(style, w, d, floors) if style in LOW else (-w / 2, w / 2, -d / 2, d / 2, top)
             box = unreal.DynamicMesh()
-            unreal.GeometryScript_Primitives.append_box(box, unreal.GeometryScriptPrimitiveOptions(), unreal.Transform(), w, d, top)
+            unreal.GeometryScript_Primitives.append_box(box, unreal.GeometryScriptPrimitiveOptions(), unreal.Transform(location=V((x0 + x1) / 2, (y0 + y1) / 2, 0)), x1 - x0, y1 - y0, top)
             how = unreal.GeometryScriptCollisionFromMeshOptions()
             how.set_editor_property("method", unreal.GeometryScriptCollisionGenerationMethod.ALIGNED_BOXES)
             unreal.GeometryScript_Collision.set_static_mesh_collision_from_mesh(box, sm, how)

@@ -4,6 +4,7 @@
 #include "HealthComponent.h"
 #include "RANDCharacter.h"
 #include "RANDCharacter_NPC.h"
+#include "RANDCity.h"
 #include "RANDGameMode.h"
 #include "RANDGunDisplay.h"
 #include "RANDHUD.h"
@@ -35,13 +36,13 @@ namespace
 		static const TArray<FStreetPiece> All = []()
 		{
 			TArray<FStreetPiece> Out;
-			const double* L = URANDNavigatorComponent::Lines;
-			for (int32 i = 0; i < 4; ++i) for (int32 j = 0; j < 3; ++j)
+			using City = URANDCity;
+			for (int32 i = 0; i < RANDStreets::N; ++i) for (int32 j = 0; j < RANDStreets::N; ++j)
 			{
-				Out.Add({ FVector2D(L[j], L[i]), FVector2D(L[j + 1], L[i]) });
-				Out.Add({ FVector2D(L[i], L[j]), FVector2D(L[i], L[j + 1]) });
+				if (City::HasPiece(true, i, j)) Out.Add({ FVector2D(RANDStreets::X[i], RANDStreets::Y[j]), FVector2D(RANDStreets::X[i + 1], RANDStreets::Y[j]) });
+				if (City::HasPiece(false, i, j)) Out.Add({ FVector2D(RANDStreets::X[i], RANDStreets::Y[j]), FVector2D(RANDStreets::X[i], RANDStreets::Y[j + 1]) });
 			}
-			Out.Add({ FVector2D(URANDNavigatorComponent::DriveX, L[3]), FVector2D(URANDNavigatorComponent::DriveX, URANDNavigatorComponent::DriveEnd) });
+			Out.Add({ FVector2D(RANDStreets::DriveX, RANDStreets::DriveStart), FVector2D(RANDStreets::DriveX, RANDStreets::DriveEnd) }); // always the last
 			return Out;
 		}();
 		return All;
@@ -51,7 +52,8 @@ namespace
 	{
 		int32 Best = 0;
 		double Least = DBL_MAX;
-		for (int32 i = 0; i < Edges().Num(); ++i)
+		// Behind the garden walls there is no way but the drive, however near the street outside is.
+		for (int32 i = URANDCity::InGarden(From) ? Edges().Num() - 1 : 0; i < Edges().Num(); ++i)
 		{
 			const FVector2D On = FMath::ClosestPointOnSegment2D(From, Edges()[i].A, Edges()[i].B);
 			const double D = FVector2D::DistSquared(On, From);
@@ -63,13 +65,10 @@ namespace
 	/** Between the kerbs of two streets, or on the corners. */
 	bool OnCrossing(const FVector2D& From, FVector2D& Out)
 	{
-		for (const FStreetPiece& E : Edges()) for (const FVector2D& P : { E.A, E.B })
-		{
-			if (P.Y > URANDNavigatorComponent::Lines[3] + 50.0 || FMath::Max(FMath::Abs(P.X - From.X), FMath::Abs(P.Y - From.Y)) > 1100.0) continue;
-			Out = P;
-			return true;
-		}
-		return false;
+		const int32 I = URANDCity::Nearest(RANDStreets::X, From.X), J = URANDCity::Nearest(RANDStreets::Y, From.Y);
+		if (!URANDCity::HasCrossing(I, J)) return false;
+		Out = FVector2D(RANDStreets::X[I], RANDStreets::Y[J]);
+		return FMath::Max(FMath::Abs(Out.X - From.X), FMath::Abs(Out.Y - From.Y)) <= 1100.0;
 	}
 
 	/** To the right is positive: X is ahead and Y is right, as Unreal has it. */
@@ -145,27 +144,18 @@ FVector2D URANDNavigatorComponent::OnStreet(const FVector2D& From, FVector2D* Ou
 
 FVector URANDNavigatorComponent::Reachable(const FVector2D& Point) const
 {
-	// Inside the walls of make_marshalltown.py: the city, the drive, the estate.
-	const bool bCity = FMath::Abs(Point.X) < 12000.0 && FMath::Abs(Point.Y) < 12000.0;
-	const bool bDrive = FMath::Abs(Point.X - DriveX) < 500.0 && Point.Y > 0.0 && Point.Y < 14800.0;
-	const bool bEstate = Point.X > -2300.0 && Point.X < 9500.0 && Point.Y > 14700.0 && Point.Y < 24900.0;
+	const bool bCity = URANDCity::Bounds().ExpandBy(1200.0).IsInside(Point);
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(Reachable), false, ARANDCharacter::Get(this));
-	const bool bFree = (bCity || bDrive || bEstate)
+	const bool bFree = bCity
 		&& !GetWorld()->OverlapAnyTestByObjectType(FVector(Point, 130.0), FQuat::Identity, FCollisionObjectQueryParams(ECC_WorldStatic), FCollisionShape::MakeSphere(40.0f), Params);
 	return FVector(bFree ? Point : OnStreet(Point), 100.0);
 }
 
 FString URANDNavigatorComponent::StreetName(const FVector2D& On, const FVector2D& Along)
 {
-	// Marshalltown's own, more or less in their own order.
-	static const TCHAR* const Down[] = { TEXT("Simmonds Street"), TEXT("Harrison Street"), TEXT("Loveday Street"), TEXT("Rissik Street") };
-	static const TCHAR* const Across[] = { TEXT("Commissioner Street"), TEXT("Fox Street"), TEXT("Main Street"), TEXT("Marshall Street") };
 	const bool bAcross = FMath::Abs(Along.X) > FMath::Abs(Along.Y);
-	if (!bAcross && On.Y > Lines[3] + 50.0) return TEXT("the drive of Highveld House");
-	const double At = bAcross ? On.Y : On.X;
-	int32 Best = 0;
-	for (int32 i = 1; i < 4; ++i) if (FMath::Abs(Lines[i] - At) < FMath::Abs(Lines[Best] - At)) Best = i;
-	return bAcross ? Across[Best] : Down[Best];
+	if (!bAcross && URANDCity::OnDrive(On)) return TEXT("the drive of Highveld House");
+	return URANDCity::StreetName(bAcross, bAcross ? URANDCity::Nearest(RANDStreets::Y, On.Y) : URANDCity::Nearest(RANDStreets::X, On.X));
 }
 
 TArray<FVector2D> URANDNavigatorComponent::Plan(const FVector2D& From, const FVector2D& To, const FVector2D& Facing)
@@ -422,7 +412,7 @@ bool URANDNavigatorComponent::TravelTo(ARANDProperty* Home)
 	if (ARANDVehicle* Car = Him->GetVehicle())
 	{
 		// On the drive with the nose to the house, or at the kerb on the left with the door beside him.
-		const bool bDrive = Road.Y > Lines[3] + 50.0;
+		const bool bDrive = URANDCity::OnDrive(Road);
 		const FVector2D Nose = bDrive ? FVector2D(0.0, 1.0) : FVector2D(Out.Y, -Out.X);
 		const FVector2D Spot = bDrive ? Road : Road - Out * 560.0;
 		Car->PlaceAt(FVector(Spot, 45.0), static_cast<float>(FMath::RadiansToDegrees(FMath::Atan2(Nose.Y, Nose.X))));
