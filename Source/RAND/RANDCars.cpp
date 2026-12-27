@@ -52,10 +52,10 @@ int32 RANDCars::Pick(ERANDArea Area)
 FLinearColor RANDCars::PickPaint(int32 Model)
 {
 	// Half of what drives here is white or silver.
-	static const FLinearColor Plain[] = { { 0.62f, 0.62f, 0.60f }, { 0.62f, 0.62f, 0.60f }, { 0.34f, 0.35f, 0.36f }, { 0.12f, 0.13f, 0.14f }, { 0.025f, 0.025f, 0.03f },
+	static const FLinearColor Everyday[] = { { 0.62f, 0.62f, 0.60f }, { 0.62f, 0.62f, 0.60f }, { 0.34f, 0.35f, 0.36f }, { 0.12f, 0.13f, 0.14f }, { 0.025f, 0.025f, 0.03f },
 		{ 0.30f, 0.02f, 0.02f }, { 0.02f, 0.06f, 0.20f }, { 0.36f, 0.31f, 0.21f }, { 0.03f, 0.11f, 0.06f } };
 	static const FLinearColor Old[] = { { 0.42f, 0.36f, 0.22f }, { 0.10f, 0.22f, 0.26f }, { 0.36f, 0.08f, 0.02f }, { 0.50f, 0.47f, 0.38f }, { 0.12f, 0.17f, 0.07f } };
 	static const FLinearColor Loud[] = { { 0.60f, 0.16f, 0.0f }, { 0.50f, 0.42f, 0.01f }, { 0.36f, 0.01f, 0.01f }, { 0.04f, 0.30f, 0.05f }, { 0.02f, 0.02f, 0.025f } };
-	const TConstArrayView<FLinearColor> From = Model == Classic ? TConstArrayView<FLinearColor>(Old) : Model == Supercar ? TConstArrayView<FLinearColor>(Loud) : TConstArrayView<FLinearColor>(Plain);
+	const TConstArrayView<FLinearColor> From = Model == Classic ? TConstArrayView<FLinearColor>(Old) : Model == Supercar ? TConstArrayView<FLinearColor>(Loud) : TConstArrayView<FLinearColor>(Everyday);
 	return From[FMath::RandHelper(From.Num())];
 }

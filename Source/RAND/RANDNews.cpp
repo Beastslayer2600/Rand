@@ -65,12 +65,12 @@ namespace
 
 FString RANDNews::Poster(const UObject* WorldContext, int32 Pick)
 {
-	const FCityState City = ReadCity(WorldContext);
+	const FCityState CityHere = ReadCity(WorldContext);
 	TArray<const FNewsLine*> His, Town;
 	for (const FNewsLine& Line : NewsLines)
 	{
 		if (!Line.bTrue) Town.Add(&Line);
-		else if (Line.bTrue(City)) His.Add(&Line);
+		else if (Line.bTrue(CityHere)) His.Add(&Line);
 	}
 	const URANDTimeComponent* Clock = URANDTimeComponent::Get(WorldContext);
 	const uint32 Roll = HashCombine(GetTypeHash(Pick), GetTypeHash(Clock ? Clock->GetCurrentDay() : 0));
@@ -80,7 +80,7 @@ FString RANDNews::Poster(const UObject* WorldContext, int32 Pick)
 
 FString RANDNews::Headline(const UObject* WorldContext)
 {
-	const FCityState City = ReadCity(WorldContext);
-	for (const FNewsLine& Line : NewsLines) if (Line.bTrue && *Line.Phone && Line.bTrue(City)) return Line.Phone;
+	const FCityState Town = ReadCity(WorldContext);
+	for (const FNewsLine& Line : NewsLines) if (Line.bTrue && *Line.Phone && Line.bTrue(Town)) return Line.Phone;
 	return TEXT("Goudstad FM: Another quiet day in the inner city. Taxi associations deny a corridor war.");
 }

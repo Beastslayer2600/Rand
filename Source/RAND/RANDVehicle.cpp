@@ -250,8 +250,8 @@ void ARANDVehicle::BecomeModel()
 	Chassis->SetStaticMesh(Body);
 	Glass->SetStaticMesh(nullptr);
 	const FBox Box = Body->GetBoundingBox();
-	const FVector Middle = Box.GetCenter(), Half = Box.GetExtent();
-	Hull->SetRelativeLocation(FVector(Middle.X, 0.0, 4.0 + (Box.Max.Z - 4.0) / 2.0));
+	const FVector Centre = Box.GetCenter(), Half = Box.GetExtent();
+	Hull->SetRelativeLocation(FVector(Centre.X, 0.0, 4.0 + (Box.Max.Z - 4.0) / 2.0));
 	Hull->SetBoxExtent(FVector(Half.X - 7.0, Half.Y - 3.0, (Box.Max.Z - 4.0) / 2.0));
 	Headlights->SetRelativeLocation(FVector(Box.Max.X - 12.0, 0.0, 70.0));
 	CameraBoom->SetRelativeLocation(FVector(0.0, 0.0, FMath::Max(95.0, Box.Max.Z * 0.72)));
