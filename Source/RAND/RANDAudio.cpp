@@ -421,7 +421,7 @@ void URANDAudio::TickComponent(float DeltaTime, ELevelTick TickType, FActorCompo
 
 	float Nearest = 1.e9f;
 	for (TActorIterator<ARANDTaxi> It(World); It; ++It) if (It->GetActorTickInterval() >= 0.0f && !It->IsKnockedAway() && !It->ActorHasTag(TEXT("Parked"))) Nearest = FMath::Min(Nearest, FVector::Dist(It->GetActorLocation(), Ears));
-	for (TActorIterator<ARANDTrafficCar> It(World); It; ++It) Nearest = FMath::Min(Nearest, FVector::Dist(It->GetActorLocation(), Ears));
+	for (TActorIterator<ARANDTrafficCar> It(World); It; ++It) if (!It->bParked) Nearest = FMath::Min(Nearest, FVector::Dist(It->GetActorLocation(), Ears));
 	State.Passing = Inside / (1.0f + FMath::Square(Nearest / 900.0f));
 
 	const EWeatherState Sky = GM->GetWeatherComponent()->GetWeather();

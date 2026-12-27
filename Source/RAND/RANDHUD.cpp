@@ -5,6 +5,9 @@
 #include "RANDDialogueWidget.h"
 #include "RANDHUDWidget.h"
 #include "RANDMapWidget.h"
+#include "Engine/Engine.h"
+#include "RANDShopWidget.h"
+#include "RANDBuildWidget.h"
 #include "RANDMenuWidget.h"
 #include "RANDPhoneWidget.h"
 #include "RANDAudio.h"
@@ -73,7 +76,8 @@ void ARANDHUD::HitFrom(const FVector& Where) { if (HUDWidget) HUDWidget->HitFrom
 
 bool ARANDHUD::BlocksActions() const
 {
-	return IsInDialogue() || (PhoneWidget && PhoneWidget->IsOpen()) || (MapWidget && MapWidget->IsOpen()) || (MenuWidget && MenuWidget->GetMenu() != ERANDMenu::Closed);
+	return IsInDialogue() || (PhoneWidget && PhoneWidget->IsOpen()) || (MapWidget && MapWidget->IsOpen()) || (ShopWidget && ShopWidget->IsOpen()) || (BuildWidget && BuildWidget->IsOpen())
+		|| (MenuWidget && MenuWidget->GetMenu() != ERANDMenu::Closed);
 }
 
 FString ARANDHUD::Rand(float Amount)
@@ -88,6 +92,7 @@ void ARANDHUD::BeginPlay()
 	Super::BeginPlay();
 	APlayerController* PC = GetOwningPlayerController();
 	if (!PC) return;
+	if (GEngine) GEngine->Exec(GetWorld(), TEXT("DisableAllScreenMessages")); // the engine's notes to its programmer do not belong over the game
 
 	HUDWidget = CreateWidget<URANDHUDWidget>(PC, HUDWidgetClass);
 	HUDWidget->AddToViewport(0);
@@ -98,6 +103,10 @@ void ARANDHUD::BeginPlay()
 	DialogueWidget->AddToViewport(5);
 	MapWidget = CreateWidget<URANDMapWidget>(PC, URANDMapWidget::StaticClass());
 	MapWidget->AddToViewport(50);
+	ShopWidget = CreateWidget<URANDShopWidget>(PC, URANDShopWidget::StaticClass());
+	ShopWidget->AddToViewport(40);
+	BuildWidget = CreateWidget<URANDBuildWidget>(PC, URANDBuildWidget::StaticClass());
+	BuildWidget->AddToViewport(41);
 	MenuWidget = CreateWidget<URANDMenuWidget>(PC, URANDMenuWidget::StaticClass());
 	MenuWidget->AddToViewport(100);
 
@@ -276,6 +285,8 @@ void ARANDHUD::ShowEnding(ERANDEnding Ending)
 	Career->bEndingShown = true;
 	if (PhoneWidget) PhoneWidget->ClosePhone();
 	if (MapWidget) MapWidget->Close();
+	if (ShopWidget) ShopWidget->Close();
+	if (BuildWidget) BuildWidget->Close();
 	MenuWidget->Open(ERANDMenu::Ending, Ending);
 }
 
@@ -291,7 +302,7 @@ void ARANDHUD::HandleLoaded()
 void ARANDHUD::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	for (UUserWidget* Widget : { static_cast<UUserWidget*>(HUDWidget), static_cast<UUserWidget*>(PhoneWidget),
-		static_cast<UUserWidget*>(DialogueWidget), static_cast<UUserWidget*>(MenuWidget), static_cast<UUserWidget*>(MapWidget) })
+		static_cast<UUserWidget*>(DialogueWidget), static_cast<UUserWidget*>(MenuWidget), static_cast<UUserWidget*>(MapWidget), static_cast<UUserWidget*>(ShopWidget), static_cast<UUserWidget*>(BuildWidget) })
 	{
 		if (Widget) Widget->RemoveFromParent();
 	}

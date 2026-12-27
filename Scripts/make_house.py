@@ -9,9 +9,10 @@ import unreal
 
 ROOT = os.path.abspath(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir())).replace(os.sep, "/")
 sys.path.insert(0, ROOT + "/Scripts")
-for name in ("building_kit", "house_kit"):
+for name in ("building_kit", "house_kit", "shop_kit"):
     sys.modules.pop(name, None)
 import house_kit as kit
+import shop_kit   # adds the shops, and the furniture for a house of his own, to kit.PARTS
 
 # The same tools that made the city, without remaking it.
 T = {"CITY_ONLY": "tools", "__name__": "city"}
@@ -79,8 +80,26 @@ LOOK = {
     "Bark": look("Bark", "Concrete", (0.17, 0.115, 0.080), 0.9, 0.0, 1.0, 1.6, 0.1),
     "Blossom": look("Blossom", "Asphalt", (0.80, 0.52, 1.0), 0.8, 0.0, 1.0, 2.2, 0.1),
     "Leaf": look("Leaf", "Asphalt", (0.30, 0.48, 0.11), 0.8, 0.0, 1.0, 2.2, 0.1),
+    "Red": look("Red", "Render", (0.42, 0.030, 0.022), 3.0, 0.1, 0.6, 0.3, 0.45),
+    "Green": look("Green", "Render", (0.030, 0.20, 0.070), 3.0, 0.1, 0.6, 0.3, 0.45),
+    "Blue": look("Blue", "Render", (0.020, 0.060, 0.19), 3.0, 0.1, 0.45, 0.2, 0.6),
+    "Yellow": look("Yellow", "Render", (0.70, 0.40, 0.025), 3.0, 0.1, 0.6, 0.3, 0.45),
     "Glass": glass(), "Water": water(), "Lamp": lamp(),
 }
+
+# Mapped by the world instead of the mesh: garden walls and the house he builds himself are cubes of every size.
+GROUND = unreal.load_asset(CITY + "/Materials/M_Ground")
+for name, (tex, tint, size, age) in {
+        "White": ("Plaster", (0.80, 0.77, 0.70), 3.0, 0.6), "Cream": ("Plaster", (0.74, 0.63, 0.44), 3.0, 0.5), "Ochre": ("Plaster", (0.68, 0.42, 0.17), 3.0, 0.5),
+        "Pink": ("Plaster", (0.70, 0.44, 0.34), 3.0, 0.5), "Brown": ("Brick", (0.42, 0.25, 0.16), 1.92, 0.3), "Raw": ("Concrete", (0.72, 0.68, 0.61), 3.0, 0.8),
+        "Yard": ("Concrete", (0.46, 0.44, 0.40), 3.6, 0.4)}.items():
+    instance("MI_Garden_" + name, GROUND, tex, {"Tint": tint}, {"Size": size, "Age": age})
+for name, (tex, tint, size, age, rough, spec) in {
+        "White": ("Render", (0.86, 0.845, 0.81), 3.0, 0.15, 1.0, 0.35), "Sand": ("Render", (0.72, 0.60, 0.42), 3.0, 0.15, 1.0, 0.35), "Charcoal": ("Render", (0.085, 0.085, 0.09), 3.0, 0.1, 1.0, 0.4),
+        "Terracotta": ("Render", (0.56, 0.25, 0.13), 3.0, 0.15, 1.0, 0.35), "Sage": ("Render", (0.36, 0.42, 0.31), 3.0, 0.15, 1.0, 0.35), "Brick": ("Brick", (0.62, 0.26, 0.16), 1.92, 0.2, 1.0, 0.35),
+        "Inside": ("Render", (0.84, 0.82, 0.78), 3.0, 0.0, 0.9, 0.35), "Floor": ("Timber", (0.62, 0.43, 0.28), 2.4, 0.0, 0.62, 0.5), "Deck": ("Timber", (0.52, 0.27, 0.125), 2.4, 0.1, 0.85, 0.4),
+        "Dark": ("Render", (0.035, 0.034, 0.033), 3.0, 0.0, 0.5, 0.5), "Slab": ("Concrete", (0.80, 0.77, 0.71), 3.0, 0.15, 1.0, 0.35)}.items():
+    instance("MI_Own_" + name, GROUND, tex, {"Tint": tint}, {"Size": size, "Age": age, "Rough": rough, "Specular": spec, "Bump": 0.7})
 
 for name in kit.PARTS:
     shape = kit.build(name)
@@ -93,7 +112,7 @@ for name in kit.PARTS:
     opt.set_editor_property("enable_recompute_normals", False)
     opt.set_editor_property("enable_recompute_tangents", True)
     # He walks through it and cars park in it, so what you see is what you bump into. A tree only stops you at its trunk.
-    if name not in kit.TREES:
+    if name not in kit.TREES and name not in kit.MOVES:
         opt.set_editor_property("collision_mode", unreal.CollisionTraceFlag.CTF_USE_COMPLEX_AS_SIMPLE)
     unreal.GeometryScript_NewAssetUtils.create_new_static_mesh_asset_from_mesh(dynamic(shape), path, opt)
     sm = unreal.load_asset(path)
@@ -113,7 +132,7 @@ for name in kit.PARTS:
         how = unreal.GeometryScriptCollisionFromMeshOptions()
         how.set_editor_property("method", unreal.GeometryScriptCollisionGenerationMethod.ALIGNED_BOXES)
         unreal.GeometryScript_Collision.set_static_mesh_collision_from_mesh(post, sm, how)
-    elif name != "SM_HouseInside":
+    elif name != "SM_HouseInside" and shape.solids:
         # Cars crumple against simple shapes only (RANDCrashSim), so give the walls some. People still walk on the real thing.
         walls = unreal.DynamicMesh()
         for u0, u1, v0, v1, z0, z1 in shape.solids:
@@ -123,7 +142,8 @@ for name in kit.PARTS:
         how.set_editor_property("method", unreal.GeometryScriptCollisionGenerationMethod.ALIGNED_BOXES)
         how.set_editor_property("remove_fully_contained_shapes", False)
         unreal.GeometryScript_Collision.set_static_mesh_collision_from_mesh(walls, sm, how)
-        sm.get_editor_property("body_setup").set_editor_property("collision_trace_flag", unreal.CollisionTraceFlag.CTF_USE_COMPLEX_AS_SIMPLE)
+        if name not in kit.MOVES:
+            sm.get_editor_property("body_setup").set_editor_property("collision_trace_flag", unreal.CollisionTraceFlag.CTF_USE_COMPLEX_AS_SIMPLE)
         print("HOUSE walls", name, len(shape.solids), "asked,", unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem).get_simple_collision_count(sm), "made")
     if name in kit.TREES:   # hundreds of them stand about the city
         red = unreal.EditorScriptingMeshReductionOptions()

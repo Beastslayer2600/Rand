@@ -8,6 +8,7 @@
 #include "BusinessManager.h"
 #include "RANDCareerComponent.h"
 #include "RANDInventoryComponent.h"
+#include "RANDCars.h"
 #include "RANDSaveGame.generated.h"
 
 UCLASS()
@@ -69,4 +70,15 @@ public:
 	UPROPERTY() bool bTurfTold = false;
 	/** His oupa's estate has paid out. Saves from before there was one get it when they are loaded. */
 	UPROPERTY() bool bInherited = false;
+	/** His cars, wherever they stand. */
+	UPROPERTY() TArray<FRANDSavedCar> Cars;
+	/** Highveld House: what has been added to it, and the colour of its walls. */
+	UPROPERTY() int32 HouseUpgrades = 0;
+	UPROPERTY() int32 HouseWalls = 0;
+	/** What he has built in Parktown: a letter for every square. */
+	UPROPERTY() FString PlotPlan;
+	UPROPERTY() int32 PlotCoat = 0;
+	UPROPERTY() float Armour = 0.0f;
+	UPROPERTY() int32 Kits = 0;
+	UPROPERTY() int32 Outfit = 0;
 };

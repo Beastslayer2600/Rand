@@ -220,6 +220,15 @@ TSharedRef<SWidget> URANDHUDWidget::RebuildWidget()
 		HealthCanvasSlot->SetAlignment(FVector2D(0.0f, 1.0f));
 		HealthCanvasSlot->SetPosition(FVector2D(40.0f, -40.0f));
 		HealthCanvasSlot->SetSize(FVector2D(300.0f, 26.0f));
+		ArmourBar = WidgetTree->ConstructWidget<UProgressBar>(UProgressBar::StaticClass(), TEXT("ArmourBar"));
+		ArmourBar->SetWidgetStyle(HealthStyle);
+		ArmourBar->SetFillColorAndOpacity(FLinearColor(0.28f, 0.42f, 0.62f));
+		ArmourBar->SetVisibility(ESlateVisibility::Collapsed);
+		UCanvasPanelSlot* ArmourSlot = Root->AddChildToCanvas(ArmourBar);
+		ArmourSlot->SetAnchors(FAnchors(0.0f, 1.0f));
+		ArmourSlot->SetAlignment(FVector2D(0.0f, 1.0f));
+		ArmourSlot->SetPosition(FVector2D(40.0f, -70.0f));
+		ArmourSlot->SetSize(FVector2D(300.0f, 9.0f));
 
 		InteractionText = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("InteractionText"));
 		InteractionText->SetColorAndOpacity(FSlateColor(FLinearColor::White));
@@ -433,6 +442,11 @@ void URANDHUDWidget::HandleHealthChanged(float, float Delta)
 	UHealthComponent* Health = BoundHealth.Get();
 	if (!Health) return;
 	if (HealthBar) HealthBar->SetPercent(Health->GetHealthPercent());
+	if (ArmourBar)
+	{
+		ArmourBar->SetPercent(Health->GetArmour() / 100.0f);
+		ArmourBar->SetVisibility(Health->GetArmour() > 0.5f ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+	}
 	if (HealthText) HealthText->SetText(FText::FromString(FString::Printf(TEXT("%d / %d"), FMath::RoundToInt(Health->GetHealth()), FMath::RoundToInt(Health->GetMaxHealth()))));
 }
 

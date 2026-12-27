@@ -32,6 +32,11 @@
  *   -RANDPlaytest=map      routes, left and right, waypoints, fast travel
  *   -RANDPlaytest=mapwalk  a man who knows nothing but the directions
  *   -RANDPlaytest=maplook  photographs the map, small and large (with -RANDShots)
+ *   -RANDPlaytest=city     the ground plan, crowd and traffic at every end of town, and what people do with their day
+ *   -RANDPlaytest=shops    buys something in every shop
+ *   -RANDPlaytest=home     the gate, the safe garden, the garage, the additions, a house of his own, and all of it saved
+ *   -RANDPlaytest=cars     drives every kind of car
+ *   -RANDPlaytest=newlook  photographs the lot (with -RANDShots; -RANDOnly=shop for a part of it)
  *   -RANDPlaytest=house    photographs the estate, room by room (with -RANDShots, and -RANDHour=20 for after dark)
  *   -RANDPlaytest=look     screenshots of the street and buildings (with -RANDShots), for -RANDHour=19 and the like
  *   -RANDPlaytest=flow     plays the story like a person: walks and drives with the keys, reads at reading speed,
@@ -85,6 +90,12 @@ private:
 	void ShootLook();
 	void MapLab();
 	void MapLook();
+	// RANDPlaytestCity.cpp
+	void CityLab();
+	void ShopLab();
+	void HomeLab();
+	void CarsLab();
+	void NewLook();
 	void PeopleLab();
 	void SoakLab();
 	double SoakMark = 0.0;
@@ -121,7 +132,7 @@ private:
 	FVector DriveGoal = FVector::ZeroVector, PathGoal = FVector::ZeroVector, StuckFrom = FVector::ZeroVector, FleeTo = FVector::ZeroVector;
 	float RouteAt = 0.0f, Blocked = 0.0f, Wedged = 0.0f, BackFor = 0.0f, PathAt = 0.0f, StuckAt = 0.0f, SideStep = 0.0f, ReadUntil = 0.0f, BuzzAt = 0.0f, FleeUntil = 0.0f, FlowSnapAt = 0.0f;
 	float LastHealth = 100.0f, LastHeat = 0.0f;
-	int32 WayAt = 0, MessagesSeen = 0, MessagesRead = 0;
+	int32 WayAt = 0, MessagesSeen = 0, MessagesRead = 0, StuckHere = 0;
 	bool bStepLeft = false, bNoCar = false, bCarWanted = false, bParked = false, bRescued = false;
 	FString Reading;
 	TWeakObjectPtr<const AActor> InTheWay;

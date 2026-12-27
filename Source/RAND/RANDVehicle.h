@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "WheeledVehiclePawn.h"
 #include "IInteractable.h"
+#include "RANDCars.h"
 #include "RANDVehicle.generated.h"
 
 class ARANDCharacter;
@@ -51,6 +52,8 @@ public:
 	/** When false, taking this vehicle is theft (adds SAPS heat, once). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vehicle")
 	bool bOwned = false;
+	/** How the map had it, before anybody bought or took anything: what a load goes back to. */
+	bool bOwnedAtFirst = false;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vehicle")
 	float TheftHeat = 15.0f;
@@ -60,6 +63,34 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vehicle")
 	FLinearColor PaintColor = FLinearColor(0.02f, 0.02f, 0.025f);
+
+	/** Which car it is: RANDCars. Set before it is put in the world; 0 is the coupe. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vehicle")
+	int32 Model = 0;
+
+	/** From the workshop: 0 is how it left the factory. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vehicle") int32 EngineStage = 0;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vehicle") int32 TyreStage = 0;
+	static constexpr int32 MaxStage = 3;
+
+	/** Bought, or put in his garage: it is saved with the game, and nobody sweeps it up. */
+	bool bKept = false;
+
+	/** One that stands on the map from the start. */
+	bool IsFromMap() const { return HasAnyFlags(RF_WasLoaded); }
+	/** Worth a panel-beater's time. */
+	bool IsBent() const;
+
+	const FRANDCarInfo& GetInfo() const { return RANDCars::Info(Model); }
+	void SetPaint(const FLinearColor& Color);
+	/** Reads the stages into the engine and the tyres. */
+	void ApplyTuning() { ApplyMechanicalDamage(); }
+
+	FRANDSavedCar Describe() const;
+	/** Puts one of his cars back where it was, whole. */
+	static ARANDVehicle* Restore(UWorld* World, const FRANDSavedCar& Saved);
+	/** A car of this kind there, or null. */
+	static ARANDVehicle* Create(UWorld* World, int32 Model, const FLinearColor& Paint, const FTransform& At);
 
 	UFUNCTION(BlueprintPure, Category = "Vehicle")
 	bool IsOccupied() const { return DriverCharacter != nullptr; }
@@ -171,11 +202,16 @@ private:
 	/** Wheel mesh against its bone, whose own axes point wherever Epic's rig left them. */
 	FTransform WheelRest[4];
 	FVector LastVelocity = FVector::ZeroVector;
+	/** How far over the car the camera sits; higher behind something tall. */
+	float CameraRise = 75.0f;
 	float Shake = 0.0f;
 	float UpsideDownSeconds = 0.0f;
 
 	UChaosWheeledVehicleMovementComponent* Wheels() const;
 	void ConfigurePhysics();
+	/** The body, outline, weight and wheels of whichever model it is. */
+	void BecomeModel();
+	float GetTorque() const;
 	void ConfigureInputMappings();
 	void SetParkedState(bool bParked);
 	bool IsOnWheels() const;

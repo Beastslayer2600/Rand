@@ -8,8 +8,10 @@ import math
 import random
 from building_kit import Mesh
 
-(WHITE, TIMBER, STONE, FRAME, FLOOR, GLASS, CONCRETE, LEATHER, LINEN, HEDGE, WATER, LAMP, EARTH, BRASS, RUG, INSIDE, BARK, BLOSSOM, LEAF) = range(19)
-SLOTS = ["White", "Timber", "Stone", "Frame", "Floor", "Glass", "Concrete", "Leather", "Linen", "Hedge", "Water", "Lamp", "Earth", "Brass", "Rug", "Inside", "Bark", "Blossom", "Leaf"]
+(WHITE, TIMBER, STONE, FRAME, FLOOR, GLASS, CONCRETE, LEATHER, LINEN, HEDGE, WATER, LAMP, EARTH, BRASS, RUG, INSIDE, BARK, BLOSSOM, LEAF,
+ RED, GREEN, BLUE, YELLOW) = range(23)
+SLOTS = ["White", "Timber", "Stone", "Frame", "Floor", "Glass", "Concrete", "Leather", "Linen", "Hedge", "Water", "Lamp", "Earth", "Brass", "Rug", "Inside", "Bark", "Blossom", "Leaf",
+         "Red", "Green", "Blue", "Yellow"]
 
 G, C1 = 30, 366          # ground floor and its ceiling
 F2, C2 = 390, 708        # upstairs
@@ -395,10 +397,8 @@ def grounds(m):
         m.box(STONE, s * GATE - 40, s * GATE + 40, -6920, -6840, 0, 300)
     fence(m, "u", -2250, -GATE, -6880)
     fence(m, "u", GATE, 880, -6880)
-    # The gate, slid open behind the wall, and a guard hut.
-    m.box(FRAME, 600, 1650, SOUTH + 40, SOUTH + 48, 12, 24)
-    m.box(FRAME, 600, 1650, SOUTH + 40, SOUTH + 48, 226, 238)
-    m.slats(TIMBER, "u", 604, 1640, SOUTH + 41, SOUTH + 47, 24, 226, 16, 9)
+    # A guard hut, and the rail the gate runs on (ARANDGate moves the gate itself).
+    m.box(FRAME, -GATE, 1700, SOUTH + 41, SOUTH + 47, 0, 3)
     m.box(WHITE, -960, -640, SOUTH + 40, SOUTH + 340, 0, 270)
     m.box(WHITE, -1000, -590, SOUTH + 10, SOUTH + 380, 270, 290)
     m.box(FRAME, -640, -634, SOUTH + 80, SOUTH + 180, 10, 215)
@@ -531,8 +531,174 @@ def garden_tree(mat, seed, high, wide):
     return make
 
 
+# --- the garage in the grounds, and what money adds --------------------------
+def gate(m):
+    """One leaf across the drive, its middle at the origin. RANDGate slides it along +u."""
+    m.thin = True
+    m.box(FRAME, -555, 555, -4, 4, 10, 24)
+    m.box(FRAME, -555, 555, -4, 4, 226, 238)
+    for u in (-555, 545):
+        m.box(FRAME, u, u + 10, -4, 4, 24, 226)
+    m.slats(TIMBER, "u", -543, 538, -3, 3, 24, 226, 16, 11)
+
+
+BAY = 400.0
+BAYS_U = (-5500.0, -4700.0)      # back wall and open front
+BAYS_V, MORE_V = (-3700.0, -1300.0), (-1300.0, 300.0)
+
+
+def carport(m, v0, v1, north, south):
+    """A row of bays under one roof, open to the east."""
+    u0, u1 = BAYS_U
+    m.box(CONCRETE, u0, u1, v0, v1, 0, 7)
+    m.box(WHITE, u0, u0 + 25, v0, v1, 7, 300)
+    if south:
+        m.box(WHITE, u0 + 25, u1, v0, v0 + 25, 7, 300)
+    if north:
+        m.box(WHITE, u0 + 25, u1, v1 - 25, v1, 7, 300)
+    m.box(WHITE, u0 - 30, u1 + 90, v0 - (30 if south else 0), v1 + (30 if north else 0), 300, 330)
+    m.box(FRAME, u1 + 90, u1 + 94, v0 - (30 if south else 0), v1 + (30 if north else 0), 296, 336)
+    m.box(TIMBER, u0 + 25, u1 + 86, v0 + (25 if south else 0), v1 - (25 if north else 0), 297, 300)
+    n = round((v1 - v0) / BAY)
+    for k in range(n + 1):
+        v = v0 + k * BAY
+        if 0 < k < n:
+            m.box(LINEN, u0 + 60, u1 - 20, v - 5, v + 5, 7, 7.6)          # the lines between the bays
+        if 0 < k < n and k % 2 == 0:
+            m.box(FRAME, u1 - 20, u1 - 6, v - 7, v + 7, 7, 300)
+        if k < n:
+            m.box(LAMP, u0 + 120, u0 + 520, v + BAY / 2 - 5, v + BAY / 2 + 5, 294, 297)
+            m.box(FRAME, u0 + 25, u0 + 29, v + 120, v + 280, 150, 200)
+            m.box((BRASS, RED, GREEN, BLUE, LINEN, YELLOW)[k % 6], u0 + 29, u0 + 31, v + 130, v + 270, 158, 192)
+            m.box(EARTH, u0 + 70, u0 + 90, v + 110, v + 290, 7, 18)       # a stop for the wheels
+
+
+def garage(m):
+    carport(m, *BAYS_V, north=True, south=True)
+
+
+def more_bays(m):
+    carport(m, *MORE_V, north=True, south=False)
+
+
+def tyre_stack(m, u, v, n, z=0):
+    for k in range(n):
+        m.cylinder(FRAME, u + 3 * (k % 2), v - 2 * (k % 3), 33, z + k * 21, z + k * 21 + 20, 16)
+
+
+def workbench(m, u0, u1, v0, v1, z):
+    """A bench against a wall, tools over it."""
+    m.box(TIMBER, u0, u1, v0, v1, z + 84, z + 92)
+    m.box(FRAME, u0 + 6, u1 - 6, v0 + 6, v1, z, z + 84)
+
+
+def up_workshop(m):
+    """A lean-to beside the garage: a bench, a press, a red chest on wheels and a compressor."""
+    u0, u1, v0, v1 = -5500, -4750, -4180, -3760
+    m.box(CONCRETE, u0, u1, v0, v1, 0, 7)
+    for u in (u0 + 10, u1 - 22):
+        for v in (v0 + 10, v1 - 22):
+            m.box(FRAME, u, u + 12, v, v + 12, 7, 270)
+    m.box(FRAME, u0 - 30, u1 + 40, v0 - 30, v1 + 20, 270, 282)
+    workbench(m, u0 + 40, u0 + 420, v0 + 20, v0 + 90, 7)
+    m.box(RED, u0 + 470, u0 + 570, v0 + 24, v0 + 80, 20, 118)
+    for z in range(34, 112, 14):
+        m.box(FRAME, u0 + 474, u0 + 566, v0 + 80, v0 + 82, z, z + 2)
+    m.cylinder(BLUE, u1 - 90, v0 + 70, 30, 7, 122, 18)
+    m.box(FRAME, u0 + 160, u0 + 200, v0 + 30, v0 + 60, 99, 150)
+    m.box(LAMP, u0 + 200, u0 + 560, v0 + 200, v0 + 208, 262, 268)
+    tyre_stack(m, u1 - 60, v1 - 70, 5, 7)
+    tyre_stack(m, u1 - 135, v1 - 65, 3, 7)
+
+
+def up_solar(m):
+    """Three rows of panels on the roof, tilted to the north."""
+    z = C2 + 46
+    for row in range(3):
+        v = 20 + row * 420
+        for k in range(9):
+            u = -880 + k * 262
+            m.slope(BLUE, (u, v, z + 78), (u + 250, v, z + 78), (u + 250, v + 170, z + 16), (u, v + 170, z + 16))
+            m.quad(FRAME, [(u, v, z + 76), (u, v, z), (u + 250, v, z), (u + 250, v, z + 76)], (0, -1, 0), [(0, 0), (0, 1), (2.5, 1), (2.5, 0)])
+            for w in (62, 124, 186):
+                m.slope(LINEN, (u + w, v, z + 79), (u + w + 2, v, z + 79), (u + w + 2, v + 170, z + 17), (u + w, v + 170, z + 17))
+    m.box(LINEN, -1140 - 1200, -1140 - 1080, 940, 974, 110, 230)      # the batteries, in the house's garage
+    m.box(GREEN, -2300, -2280, 938, 940, 205, 212)
+
+
+def up_armoury(m):
+    """A cabinet of body armour and ammunition by the gun room's garden door."""
+    m.box(FRAME, 2690, 2775, 150, 440, G, G + 8)
+    m.box(FRAME, 2765, 2775, 150, 440, G + 8, G + 225)
+    m.box(FRAME, 2690, 2775, 150, 156, G + 8, G + 225)
+    m.box(FRAME, 2690, 2775, 434, 440, G + 8, G + 225)
+    m.box(FRAME, 2690, 2775, 150, 440, G + 225, G + 232)
+    m.box(LAMP, 2700, 2706, 160, 430, G + 221, G + 225)
+    for k in range(3):
+        v = 176 + k * 88
+        m.box(HEDGE, 2726, 2748, v, v + 62, G + 128, G + 196)         # vests
+        m.box(LEATHER, 2720, 2726, v + 10, v + 52, G + 140, G + 172)
+        for z in (G + 8, G + 42, G + 76):
+            m.box((GREEN, EARTH, GREEN)[k], 2705, 2760, v - 8, v + 66, z, z + 30)
+            m.box(BRASS, 2703, 2705, v + 18, v + 40, z + 10, z + 20)
+    m.box(FRAME, 2696, 2770, 160, 430, G + 112, G + 116)
+
+
+def up_gym(m):
+    """An open pavilion on the west lawn."""
+    u0, u1, v0, v1 = -4950, -4050, 3150, 3850
+    m.box(TIMBER, u0, u1, v0, v1, 0, 16)
+    for u in (u0 + 10, u1 - 30):
+        for v in (v0 + 10, v1 - 30):
+            m.box(FRAME, u, u + 20, v, v + 20, 16, 290)
+    m.box(TIMBER, u0 - 50, u1 + 50, v0 - 50, v1 + 50, 290, 306)
+    m.box(FRAME, u0 - 56, u1 + 56, v0 - 56, v1 + 56, 300, 312)
+    m.box(LAMP, u0 + 150, u1 - 150, v0 + 340, v0 + 350, 286, 290)
+    m.box(RUG, u0 + 80, u1 - 80, v0 + 80, v1 - 80, 16, 18)
+    for u in (u0 + 180, u0 + 420):                                    # benches with a bar over each
+        m.box(LEATHER, u, u + 44, v0 + 200, v0 + 330, 58, 68)
+        m.box(FRAME, u + 8, u + 36, v0 + 210, v0 + 320, 18, 58)
+        for s in (-14, 52):
+            m.box(FRAME, u + s, u + s + 6, v0 + 190, v0 + 196, 18, 118)
+        m.box(FRAME, u - 70, u + 114, v0 + 191, v0 + 195, 112, 116)
+        for s in (-62, 98):
+            m.box(FRAME, u + s, u + s + 8, v0 + 170, v0 + 216, 91, 137)
+    m.box(FRAME, u1 - 210, u1 - 204, v0 + 330, v0 + 336, 270, 290)
+    m.cylinder(LEATHER, u1 - 207, v0 + 333, 19, 110, 235, 14)          # the heavy bag
+    m.box(FRAME, u1 - 208, u1 - 206, v0 + 332, v0 + 334, 235, 290)
+    m.box(FRAME, u0 + 100, u0 + 420, v1 - 110, v1 - 60, 40, 48)
+    m.box(FRAME, u0 + 100, u0 + 420, v1 - 110, v1 - 60, 76, 84)
+    for k in range(8):
+        for z in (48, 84):
+            u = u0 + 112 + k * 38
+            m.box(FRAME, u, u + 9, v1 - 104, v1 - 66, z, z + 14)
+            m.box(FRAME, u + 18, u + 27, v1 - 104, v1 - 66, z, z + 14)
+            m.box(BRASS, u + 9, u + 18, v1 - 88, v1 - 82, z + 5, z + 9)
+
+
+def up_garden(m):
+    """A fountain on the west lawn, and lanterns along the paths."""
+    u, v = -2500, 2100
+    for r0, z0, z1, mat in ((330, 0, 46, STONE), (300, 46, 47, WATER), (60, 46, 120, STONE), (165, 120, 138, STONE), (150, 138, 139, WATER), (34, 138, 200, STONE), (78, 200, 212, STONE), (68, 212, 213, WATER), (12, 212, 250, BRASS)):
+        m.cylinder(mat, u, v, r0, z0, z1, 32)
+    for a, b in ((325, 95), (230, 230), (95, 325)):
+        m.solids.append((u - a, u + a, v - b, v + b, 0, 46))
+    for a, b in ((-900, 2500), (-900, 3300), (-1900, 1300), (-1900, 2900), (-3100, 1300), (-3100, 2900), (1900, 2500), (1900, 3300), (2300, 1500), (-3700, 2100)):
+        m.thin = True
+        m.box(FRAME, a - 5, a + 5, b - 5, b + 5, 0, 96)
+        m.box(LAMP, a - 13, a + 13, b - 13, b + 13, 96, 128)
+        m.box(FRAME, a - 17, a + 17, b - 17, b + 17, 128, 134)
+        m.thin = False
+    for k in range(10):                                               # roses along the drive's inside edge
+        for s in (-1, 1):
+            m.box((RED, LINEN, YELLOW)[k % 3], s * 690 - 34, s * 690 + 34, -3620 + k * 82, -3576 + k * 82, 95, 108)
+
+
 PARTS = {"SM_House": house, "SM_HouseInside": furniture, "SM_Estate": grounds,
-         "SM_Jacaranda": garden_tree(BLOSSOM, 3, 720, 430), "SM_WildFig": garden_tree(LEAF, 5, 640, 470)}
+         "SM_Jacaranda": garden_tree(BLOSSOM, 3, 720, 430), "SM_WildFig": garden_tree(LEAF, 5, 640, 470),
+         "SM_Gate": gate, "SM_Garage": garage, "SM_UpBays": more_bays, "SM_UpWorkshop": up_workshop, "SM_UpSolar": up_solar,
+         "SM_UpArmoury": up_armoury, "SM_UpGym": up_gym, "SM_UpGarden": up_garden}
+MOVES = ("SM_Gate",)                     # slides: no walking on its triangles, plain boxes instead
 TREES = ("SM_Jacaranda", "SM_WildFig")
 
 

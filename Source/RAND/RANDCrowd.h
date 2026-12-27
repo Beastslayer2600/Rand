@@ -41,5 +41,7 @@ private:
 	ERANDArea Area = ERANDArea::Marshalltown, Entering = ERANDArea::Marshalltown;
 	float EnteringFor = 0.0f;
 
-	bool AddOne(const FVector& Him, const FVector& Way);
+	bool AddOne(const FVector& Him, const FVector& Way, bool bArrived);
+	/** Where he was a moment ago: streets away means he has only just arrived here. */
+	FVector Was = FVector(1.0e9);
 };

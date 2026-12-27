@@ -1,6 +1,7 @@
 // Copyright Fortitudo Studio. All Rights Reserved.
 
 #include "RANDCrashSim.h"
+#include "RANDScatter.h"
 #include "RANDVehicle.h"
 
 #include "Components/InstancedStaticMeshComponent.h"
@@ -383,6 +384,13 @@ void URANDCrashSubsystem::GatherObstacles(const URANDCrashComponent& Car, const 
 	const bool bUpright = World.GetUnitAxis(EAxis::Z).Z > 0.5f;
 	const float GroundLine = World.GetLocation().Z - 15.0f;
 	TSet<TPair<UPrimitiveComponent*, int32>> Seen;
+	TArray<TPair<ARANDScatter*, int32>> Flying;
+	ON_SCOPE_EXIT
+	{
+		// The last ones first: taking one out moves up those behind it.
+		Flying.Sort([](const TPair<ARANDScatter*, int32>& A, const TPair<ARANDScatter*, int32>& B) { return A.Value > B.Value; });
+		for (const TPair<ARANDScatter*, int32>& One : Flying) One.Key->Knock(One.Value, FVector(Car.Vel));
+	};
 	for (const FOverlapResult& Hit : Hits)
 	{
 		UPrimitiveComponent* Comp = Hit.GetComponent();
@@ -397,6 +405,15 @@ void URANDCrashSubsystem::GatherObstacles(const URANDCrashComponent& Car, const 
 		if (const FBoxSphereBounds Bounds = Many ? Many->GetStaticMesh()->GetBounds().TransformBy(One) : Comp->Bounds; bUpright && Bounds.Origin.Z + Bounds.BoxExtent.Z < GroundLine + KerbHeight) continue;
 		UBodySetup* Setup = Comp->GetBodySetup();
 		if (!Setup) continue;
+		// Bins, tables and signs are no match for a car that is moving. At walking pace they stop it.
+		if (ARANDScatter* Street = Many ? Cast<ARANDScatter>(Comp->GetOwner()) : nullptr; Street && Street->IsLoose() && Car.Vel.SizeSquared() > FMath::Square(330.0f))
+		{
+			const FVector Local = World.InverseTransformPosition(One.GetLocation());
+			const FBoxSphereBounds B = Many->GetStaticMesh()->GetBounds();
+			const float Girth = static_cast<float>(FMath::Max(B.BoxExtent.X, B.BoxExtent.Y));
+			if (FMath::Abs(Local.Y) < 100.0 + Girth && FMath::Abs(Local.X) < 250.0 + Girth + Car.Vel.Size() * Dt * 1.5) Flying.Add({ Street, Hit.ItemIndex });
+			continue;
+		}
 
 		const bool bLoose = Comp->IsSimulatingPhysics();
 		if (bLoose && Comp->GetMass() < 40.0f) continue; // litter

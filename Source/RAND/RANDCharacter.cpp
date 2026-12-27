@@ -155,6 +155,9 @@ ARANDCharacter::ARANDCharacter()
 	HolsterAction = CreateDefaultSubobject<UInputAction>(TEXT("IA_Holster"));
 	HolsterAction->ValueType = EInputActionValueType::Boolean;
 
+	KitAction = CreateDefaultSubobject<UInputAction>(TEXT("IA_Kit"));
+	KitAction->ValueType = EInputActionValueType::Boolean;
+
 	InteractAction = CreateDefaultSubobject<UInputAction>(TEXT("IA_Interact"));
 	InteractAction->ValueType = EInputActionValueType::Boolean;
 
@@ -195,6 +198,7 @@ void ARANDCharacter::ConfigureInputMappings()
 	DefaultMappingContext->MapKey(AimAction, EKeys::RightMouseButton);
 	DefaultMappingContext->MapKey(CycleAction, EKeys::MouseWheelAxis);
 	DefaultMappingContext->MapKey(HolsterAction, EKeys::H);
+	DefaultMappingContext->MapKey(KitAction, EKeys::G);
 }
 
 void ARANDCharacter::BeginPlay()
@@ -331,6 +335,39 @@ void ARANDCharacter::HandleDeath()
 	GetCharacterMovement()->DisableMovement();
 	ARANDCharacter_NPC::Collapse(this, TEXT("/Game/Characters/Mannequins/Anims/Death/MM_Death_Back_01.MM_Death_Back_01"), FallTimer);
 	GetWorldTimerManager().SetTimer(ReviveTimer, this, &ARANDCharacter::Respawn, 3.0f, false);
+}
+
+void ARANDCharacter::UseKit()
+{
+	const ARANDHUD* HUD = ARANDHUD::Get(this);
+	if (HealthComponent->IsDead() || (HUD && HUD->BlocksActions())) return;
+	if (Kits <= 0) { ARANDHUD::Notify(this, TEXT("No first-aid kit. A pharmacy sells them."), RANDUI::Bad); return; }
+	if (HealthComponent->GetHealth() >= HealthComponent->GetMaxHealth()) { ARANDHUD::Notify(this, TEXT("You are not hurt."), RANDUI::Dim); return; }
+	--Kits;
+	HealthComponent->Heal(60.0f);
+	ARANDHUD::Notify(this, FString::Printf(TEXT("Patched up. %d left."), Kits), RANDUI::Good);
+}
+
+const TCHAR* ARANDCharacter::OutfitName(int32 Index)
+{
+	static const TCHAR* const Names[] = { TEXT("The charcoal suit"), TEXT("Navy, white shirt, red tie"), TEXT("Sand linen"), TEXT("Black on black, gold tie"), TEXT("Oxblood, black shirt") };
+	static_assert(UE_ARRAY_COUNT(Names) == NumOutfits);
+	return Names[FMath::Clamp(Index, 0, NumOutfits - 1)];
+}
+
+void ARANDCharacter::SetOutfit(int32 Index)
+{
+	Outfit = FMath::Clamp(Index, 0, NumOutfits - 1);
+	const int32 Slot = GetMesh()->GetMaterialIndex(TEXT("body"));
+	if (Slot == INDEX_NONE) return; // the mannequin
+	UMaterialInterface* Cloth = nullptr;
+	if (Outfit > 0)
+	{
+		// Scripts/make_outfits.py: c, d, e and f.
+		const FString Name = FString::Printf(TEXT("MI_Business_Male_03_body_%c"), TEXT("cdef")[Outfit - 1]);
+		if (const FString Path = TEXT("/Game/RAND/People/Materials/") + Name; FPackageName::DoesPackageExist(Path)) Cloth = LoadObject<UMaterialInterface>(nullptr, *(Path + TEXT(".") + Name));
+	}
+	GetMesh()->SetMaterial(Slot, Cloth); // null puts the mesh's own back
 }
 
 void ARANDCharacter::LoseEverything()
@@ -483,6 +520,7 @@ void ARANDCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputCompo
 		EnhancedInput->BindAction(AimAction, ETriggerEvent::Completed, this, &ARANDCharacter::StopAim);
 		EnhancedInput->BindAction(CycleAction, ETriggerEvent::Triggered, this, &ARANDCharacter::HandleCycle);
 		EnhancedInput->BindAction(HolsterAction, ETriggerEvent::Started, this, &ARANDCharacter::HandleHolster);
+		EnhancedInput->BindAction(KitAction, ETriggerEvent::Started, this, &ARANDCharacter::UseKit);
 	}
 }
 

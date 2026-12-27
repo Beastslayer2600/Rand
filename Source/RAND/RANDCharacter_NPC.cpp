@@ -1,6 +1,7 @@
 // Copyright Fortitudo Studio. All Rights Reserved.
 
 #include "RANDCharacter_NPC.h"
+#include "RANDStreetLife.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "GameFramework/DamageType.h"
@@ -121,6 +122,7 @@ void ARANDCharacter_NPC::BeginPlay()
 	{
 		HealthComponent->OnDeath.AddDynamic(this, &ARANDCharacter_NPC::HandleDeath);
 	}
+	Pace = FMath::FRandRange(135.0f, 195.0f);
 	ApplyLook();
 }
 
@@ -134,7 +136,7 @@ void ARANDCharacter_NPC::SetIdentity(const FString& InName, ENPCType InType, boo
 
 void ARANDCharacter_NPC::SetRunning(bool bRunning)
 {
-	GetCharacterMovement()->MaxWalkSpeed = bRunning ? 520.0f : 165.0f;
+	GetCharacterMovement()->MaxWalkSpeed = bRunning ? 520.0f : Pace;
 }
 
 void ARANDCharacter_NPC::Swing()
@@ -322,12 +324,18 @@ void ARANDCharacter_NPC::HandleDeath()
 
 FText ARANDCharacter_NPC::GetInteractionPrompt_Implementation() const
 {
+	if (const FRANDWares* Wares = Sells != INDEX_NONE ? URANDStreetLife::WaresOf(static_cast<ERANDSpot>(Sells)) : nullptr) return FText::FromString(Wares->Prompt);
 	return FText::Format(NSLOCTEXT("RANDNPC", "TalkTo", "[E]  Talk to {0}"), FText::FromString(NPCName));
 }
 
 void ARANDCharacter_NPC::OnInteract_Implementation(AActor* Interactor)
 {
 	if (!DialogueComponent) return;
+	if (ARANDCharacter* Buyer = Cast<ARANDCharacter>(Interactor); Buyer && Sells != INDEX_NONE)
+	{
+		URANDStreetLife::Buy(*this, *Buyer);
+		return;
+	}
 	const ARANDCharacter* Player = Cast<ARANDCharacter>(Interactor);
 	if (Player && Player->GetWantedComponent()->GetHeatLevel(EAgency::SAPS) >= EHeatLevel::Wanted)
 	{
@@ -351,6 +359,7 @@ void ARANDCharacter_NPC::OnInteract_Implementation(AActor* Interactor)
 
 bool ARANDCharacter_NPC::CanInteract_Implementation(const AActor* /*Interactor*/) const
 {
+	if (Sells != INDEX_NONE) return !(HealthComponent && HealthComponent->IsDead());
 	return DialogueComponent && DialogueComponent->HasDialogue() && !DialogueComponent->IsDialogueActive()
 		&& !(HealthComponent && HealthComponent->IsDead());
 }

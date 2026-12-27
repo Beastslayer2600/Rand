@@ -51,13 +51,21 @@ void UHealthComponent::Revive(float Amount)
 	OnHealthChanged.Broadcast(CurrentHealth, CurrentHealth - Previous);
 }
 
+void UHealthComponent::SetArmour(float Amount)
+{
+	Armour = FMath::Clamp(Amount, 0.0f, 100.0f);
+	OnHealthChanged.Broadcast(CurrentHealth, 0.0f);
+}
+
 void UHealthComponent::HandleTakeAnyDamage(AActor* /*DamagedActor*/, float Damage,
 	const UDamageType* /*DamageType*/, AController* /*InstigatedBy*/, AActor* /*DamageCauser*/)
 {
 	if (bDead || bInvulnerable || Damage <= 0.0f) return;
 	LastHurt = GetWorld()->GetTimeSeconds();
 	const float Previous = CurrentHealth;
-	CurrentHealth = FMath::Clamp(CurrentHealth - Damage, 0.0f, MaxHealth);
+	const float Stopped = FMath::Min(Armour, Damage * 0.65f);
+	Armour -= Stopped;
+	CurrentHealth = FMath::Clamp(CurrentHealth - (Damage - Stopped), 0.0f, MaxHealth);
 	OnHealthChanged.Broadcast(CurrentHealth, CurrentHealth - Previous);
 	if (CurrentHealth <= 0.0f)
 	{

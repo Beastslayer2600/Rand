@@ -29,8 +29,7 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnLoadSheddingChanged, int32, Eskom
  *
  * Weather: every game hour between 14:00 and 17:00 there's a 40% chance a storm
  * rolls in (-> Thunderstorm); otherwise the weather eases one step toward Clear.
- * Each state drives the level's height fog density and post-process volume
- * (saturation/exposure) for a wetter, darker look.
+ * URANDSkyComponent shows it: clouds, rain, wet streets, lightning.
  *
  * Load shedding: once per game day an Eskom stage (0-8) is rolled. The stage says
  * how many two-hour blocks of the day the district is off; the next one is
@@ -93,17 +92,12 @@ private:
 	int32 EskomStage = 0;
 	bool bPowerOut = false;
 
-	TWeakObjectPtr<AExponentialHeightFog> Fog;
-	TWeakObjectPtr<APostProcessVolume> PostProcess;
-
 	UFUNCTION()
 	void HandleHourPassed(int32 Day, int32 Hour);
 
 	UFUNCTION()
 	void HandleDayPassed(int32 Day);
 
-	void CacheSceneActors();
-	void ApplyWeatherVisuals();
 	void UpdatePower(int32 Day, int32 Hour);
 
 	/** One step toward Clear (Thunderstorm -> ... -> Clear). */

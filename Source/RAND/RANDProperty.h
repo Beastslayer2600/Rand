@@ -73,6 +73,12 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Property")
 	FVector RestOffset = FVector::ZeroVector;
 
+	/** Bare ground to build on (ARANDHomePlot): nowhere to rest until there is a bedroom. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Property")
+	bool bPlot = false;
+	/** The plot says where the bed is, if there is one. */
+	void SetBed(bool bThere, const FVector& Where);
+
 	/** Bought, sold off by a load, or as the map has it. Cars tagged with the property's name come with it. */
 	void SetOwned(bool bHis);
 
@@ -93,6 +99,7 @@ private:
 	/** What the sign says, for a property that has one. */
 	UPROPERTY(VisibleAnywhere, Category = "Property") TObjectPtr<class UTextRenderComponent> Board;
 	FVector SignAt = FVector::ZeroVector;
+	bool bBed = true;
 
 	/** Day and hour of the last rest: once an hour is enough. */
 	int32 RestedAt = -1;

@@ -15,6 +15,7 @@
 #include "Components/SpotLightComponent.h"
 #include "RANDOptions.h"
 #include "RANDUIStyle.h"
+#include "EngineUtils.h"
 
 #include "Animation/AnimInstance.h"
 #include "Camera/CameraComponent.h"
@@ -47,7 +48,6 @@ namespace
 {
 	const FName WheelBones[] = { TEXT("Phys_Wheel_FL"), TEXT("Phys_Wheel_FR"), TEXT("Phys_Wheel_BL"), TEXT("Phys_Wheel_BR") };
 	const FVector WheelSpots[] = { FVector(135, -90, 30), FVector(135, 90, 30), FVector(-129, -90, 30), FVector(-129, 90, 30) };
-	constexpr float EngineTorque = 420.0f;
 	// Half as much again as a road tyre, by request: it goes where it is pointed.
 	constexpr float TyreGrip[] = { 2.75f, 2.75f, 3.05f, 3.05f };
 	constexpr float LockedGrip = 1.44f; // the handbrake still breaks the tail loose
@@ -169,19 +169,21 @@ void ARANDVehicle::ConfigurePhysics()
 	Move->WheelSetups.SetNum(4);
 	for (int32 i = 0; i < 4; ++i)
 	{
-		Move->WheelSetups[i].WheelClass = i < 2 ? URANDWheelFront::StaticClass() : URANDWheelRear::StaticClass();
+		const bool bHeavy = GetInfo().Mass > 1700.0f;
+		Move->WheelSetups[i].WheelClass = i < 2 ? (bHeavy ? URANDWheelFrontHeavy::StaticClass() : URANDWheelFront::StaticClass())
+			: (bHeavy ? URANDWheelRearHeavy::StaticClass() : URANDWheelRear::StaticClass());
 		Move->WheelSetups[i].BoneName = WheelBones[i];
 		Move->WheelSetups[i].AdditionalOffset = FVector::ZeroVector;
 	}
 
 	// A real coupe's mass, balance and rotational inertia (the inertia factors undo
 	// Chaos deriving it from the cabin box instead of the whole car).
-	Move->Mass = 1500.0f;
+	Move->Mass = GetInfo().Mass;
 	Move->bEnableCenterOfMassOverride = true;
-	Move->CenterOfMassOverride = FVector(5.0f, 0.0f, 42.0f);
+	Move->CenterOfMassOverride = FVector(5.0f, 0.0f, GetInfo().Balance);
 	Move->InertiaTensorScale = FVector(1.7f, 4.6f, 3.6f);
 
-	Move->EngineSetup.MaxTorque = EngineTorque;
+	Move->EngineSetup.MaxTorque = GetInfo().Torque;
 	Move->EngineSetup.MaxRPM = 7000.0f;
 	Move->EngineSetup.EngineIdleRPM = 900.0f;
 	Move->EngineSetup.EngineBrakeEffect = 0.25f;
@@ -236,9 +238,96 @@ void ARANDVehicle::PreRegisterAllComponents()
 	Physics->SkeletalBodySetups[Root]->CreatePhysicsMeshes();
 }
 
+void ARANDVehicle::BecomeModel()
+{
+	Model = FMath::Clamp(Model, 0, RANDCars::Num - 1);
+	UStaticMesh* Body = RANDCars::LoadMesh(Model);
+	if (!Body) Model = 0;
+	if (DisplayName == TEXT("car") && Model) DisplayName = GetInfo().Name;
+	if (Model == 0) return;
+	// One mesh with its glass in it, on the coupe's running gear.
+	Chassis->EmptyOverrideMaterials();
+	Chassis->SetStaticMesh(Body);
+	Glass->SetStaticMesh(nullptr);
+	const FBox Box = Body->GetBoundingBox();
+	const FVector Middle = Box.GetCenter(), Half = Box.GetExtent();
+	Hull->SetRelativeLocation(FVector(Middle.X, 0.0, 4.0 + (Box.Max.Z - 4.0) / 2.0));
+	Hull->SetBoxExtent(FVector(Half.X - 7.0, Half.Y - 3.0, (Box.Max.Z - 4.0) / 2.0));
+	Headlights->SetRelativeLocation(FVector(Box.Max.X - 12.0, 0.0, 70.0));
+	CameraBoom->SetRelativeLocation(FVector(0.0, 0.0, FMath::Max(95.0, Box.Max.Z * 0.72)));
+	CameraBoom->TargetArmLength = 620.0f + FMath::Max(0.0f, static_cast<float>(Box.Max.Z) - 130.0f) * 1.2f;
+	CameraRise = 75.0f + FMath::Max(0.0f, static_cast<float>(Box.Max.Z) - 130.0f) * 0.35f;
+	// The components were registered as a coupe: make the physics again for this one.
+	ConfigurePhysics();
+	Wheels()->RecreatePhysicsState();
+}
+
+float ARANDVehicle::GetTorque() const { return GetInfo().Torque * (1.0f + 0.18f * EngineStage); }
+
+void ARANDVehicle::SetPaint(const FLinearColor& Color)
+{
+	PaintColor = Color;
+	for (int32 i = 0; i < Chassis->GetNumMaterials(); ++i)
+	{
+		UMaterialInstanceDynamic* Coat = Cast<UMaterialInstanceDynamic>(Chassis->GetMaterial(i));
+		if (!Coat) Coat = Chassis->CreateAndSetMaterialInstanceDynamic(i);
+		if (Coat) Coat->SetVectorParameterValue(TEXT("Paint Tint"), PaintColor);
+	}
+}
+
+ARANDVehicle* ARANDVehicle::Create(UWorld* World, int32 Model, const FLinearColor& Paint, const FTransform& At)
+{
+	ARANDVehicle* Car = World ? World->SpawnActorDeferred<ARANDVehicle>(ARANDVehicle::StaticClass(), At, nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn) : nullptr;
+	if (!Car) return nullptr;
+	Car->Model = Model;
+	Car->PaintColor = Paint;
+	Car->FinishSpawning(At);
+	return Car;
+}
+
+FRANDSavedCar ARANDVehicle::Describe() const
+{
+	FRANDSavedCar Out;
+	Out.Model = Model;
+	Out.Paint = PaintColor;
+	Out.EngineStage = EngineStage;
+	Out.TyreStage = TyreStage;
+	Out.At = FTransform(FRotator(0.0f, GetActorRotation().Yaw, 0.0f), GetActorLocation());
+	if (HasAnyFlags(RF_WasLoaded)) Out.MapName = GetFName();
+	return Out;
+}
+
+ARANDVehicle* ARANDVehicle::Restore(UWorld* World, const FRANDSavedCar& Saved)
+{
+	const FTransform At(Saved.At.GetRotation(), Saved.At.GetLocation() + FVector(0.0, 0.0, 12.0));
+	ARANDVehicle* Car = nullptr;
+	if (!Saved.MapName.IsNone())
+	{
+		for (TActorIterator<ARANDVehicle> It(World); It && !Car; ++It) if (It->GetFName() == Saved.MapName && It->HasAnyFlags(RF_WasLoaded)) Car = *It;
+	}
+	if (Car)
+	{
+		Car->Crash->Repair();
+		Car->PoseWheels();
+		for (int32 i = 0; i < 4; ++i) Car->WheelMeshes[i]->SetRelativeTransform(Car->WheelRest[i]);
+		Car->PlaceAt(At.GetLocation(), At.Rotator().Yaw);
+		Car->SetPaint(Saved.Paint);
+	}
+	else Car = Create(World, Saved.Model, Saved.Paint, At);
+	if (!Car) return nullptr;
+	if (Saved.MapName.IsNone()) Car->PlaceAt(At.GetLocation(), At.Rotator().Yaw); // something may be standing there by now
+	Car->EngineStage = FMath::Clamp(Saved.EngineStage, 0, MaxStage);
+	Car->TyreStage = FMath::Clamp(Saved.TyreStage, 0, MaxStage);
+	Car->ApplyTuning();
+	Car->bOwned = Car->bKept = true;
+	return Car;
+}
+
 void ARANDVehicle::BeginPlay()
 {
 	Super::BeginPlay();
+	bOwnedAtFirst = bOwned;
+	BecomeModel();
 	ConfigureInputMappings();
 	const FReferenceSkeleton& Rig = GetMesh()->GetSkeletalMeshAsset()->GetRefSkeleton();
 	for (int32 i = 0; i < 4; ++i)
@@ -251,16 +340,13 @@ void ARANDVehicle::BeginPlay()
 		WheelRest[i] = FTransform(Unturn * FQuat(FRotator(0.0f, i % 2 == 0 ? 180.0f : 0.0f, 0.0f)), Unturn.RotateVector(FVector(0.0f, i % 2 == 0 ? 9.6f : -9.6f, 0.0f)));
 		WheelMeshes[i]->SetRelativeTransform(WheelRest[i]);
 	}
-	for (int32 i = 0; i < Chassis->GetNumMaterials(); ++i)
-	{
-		if (UMaterialInstanceDynamic* Paint = Chassis->CreateAndSetMaterialInstanceDynamic(i))
-		{
-			Paint->SetVectorParameterValue(TEXT("Paint Tint"), PaintColor);
-		}
-	}
-	Crash->Initialise(GetMesh(), { Chassis, Glass });
+	for (int32 i = 0; i < Chassis->GetNumMaterials(); ++i) Chassis->CreateAndSetMaterialInstanceDynamic(i);
+	SetPaint(PaintColor);
+	if (Model) Crash->Initialise(GetMesh(), { Chassis });
+	else Crash->Initialise(GetMesh(), { Chassis, Glass });
 	Crash->OnCrash.AddUObject(this, &ARANDVehicle::HandleCrash);
 	Crash->OnImpact.AddUObject(this, &ARANDVehicle::HandleImpact);
+	ApplyTuning();
 	SetParkedState(true);
 }
 
@@ -343,7 +429,7 @@ void ARANDVehicle::Tick(float DeltaSeconds)
 	// Speed opens the view up; an impact rattles it.
 	Shake = FMath::FInterpTo(Shake, 0.0f, DeltaSeconds, 5.0f);
 	const float Clock = GetWorld()->GetTimeSeconds();
-	CameraBoom->SocketOffset = FVector(0.0f, FMath::Sin(Clock * 71.0f) * 26.0f * Shake, 75.0f + FMath::Sin(Clock * 53.0f + 1.0f) * 20.0f * Shake);
+	CameraBoom->SocketOffset = FVector(0.0f, FMath::Sin(Clock * 71.0f) * 26.0f * Shake, CameraRise + FMath::Sin(Clock * 53.0f + 1.0f) * 20.0f * Shake);
 	ChaseCamera->SetRelativeRotation(FRotator(-8.0f, 0.0f, FMath::Sin(Clock * 47.0f) * 3.0f * Shake));
 	ChaseCamera->SetFieldOfView(FMath::FInterpTo(ChaseCamera->FieldOfView, 88.0f + FMath::Min(GetSpeedKmh() * 0.12f, 18.0f) - Shake * 6.0f, DeltaSeconds, 6.0f));
 
@@ -411,10 +497,11 @@ void ARANDVehicle::SetHandbrake(bool bOn)
 
 void ARANDVehicle::ApplyGrip()
 {
+	const float Rubber = GetInfo().Grip * (1.0f + 0.07f * TyreStage);
 	for (int32 i = 0; i < 4; ++i)
 	{
 		const float Bent = FMath::Clamp(WheelShift[i].Size() / 35.0f, 0.0f, 1.0f);
-		Wheels()->SetWheelFrictionMultiplier(i, (bHandbrake && i >= 2 ? LockedGrip : TyreGrip[i]) * (1.0f - 0.6f * Bent));
+		Wheels()->SetWheelFrictionMultiplier(i, Rubber * (bHandbrake && i >= 2 ? LockedGrip : TyreGrip[i]) * (1.0f - 0.6f * Bent));
 	}
 }
 
@@ -632,7 +719,7 @@ void ARANDVehicle::ApplyMechanicalDamage()
 	UChaosWheeledVehicleMovementComponent* Move = Wheels();
 	const float Radiator = Crash->GetDisplacement(FVector(215.0f, 0.0f, 50.0f)).Size();
 	EngineHealth = 1.0f - FMath::Clamp((Radiator - 15.0f) / 45.0f, 0.0f, 1.0f);
-	Move->SetMaxEngineTorque(EngineTorque * EngineHealth);
+	Move->SetMaxEngineTorque(GetTorque() * EngineHealth);
 
 	for (int32 i = 0; i < 4; ++i)
 	{
@@ -666,6 +753,8 @@ void ARANDVehicle::PoseWheels()
 	}
 }
 
+bool ARANDVehicle::IsBent() const { return Crash->GetMaxCrush() > 1.5f || EngineHealth < 0.98f; }
+
 float ARANDVehicle::GetRepairCost() const
 {
 	return 1500.0f + Crash->GetMaxCrush() * 100.0f + (EngineHealth <= 0.0f ? 10000.0f : 0.0f);
@@ -686,7 +775,7 @@ bool ARANDVehicle::FindRoomFor(FVector& OutLocation, int32 Tries, bool bWholeCar
 		const float Along = (Try + 1) / 2 * 50.0f * (Try % 2 ? -1.0f : 1.0f);
 		OutLocation = GetActorLocation() + Level.GetForwardVector() * Along;
 		TArray<FOverlapResult> Hits;
-		GetWorld()->OverlapMultiByObjectType(Hits, OutLocation + Level.RotateVector(FVector(12.0f, 0.0f, 85.0f)), Level, Solid, FCollisionShape::MakeBox(FVector(245.0f, 116.0f, 42.0f)), Params);
+		GetWorld()->OverlapMultiByObjectType(Hits, OutLocation + Level.RotateVector(FVector(12.0f, 0.0f, 85.0f)), Level, Solid, FCollisionShape::MakeBox(FVector(Model ? Hull->GetUnscaledBoxExtent().X + 14.0 : 245.0, 116.0, 42.0)), Params);
 		if (!Hits.ContainsByPredicate([bWholeCars](const FOverlapResult& Hit)
 		{
 			return Hit.GetComponent() && ((bWholeCars && Cast<ARANDVehicle>(Hit.GetActor())) || Hit.GetComponent()->GetCollisionResponseToChannel(ECC_Vehicle) == ECR_Block);

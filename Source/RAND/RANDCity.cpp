@@ -101,6 +101,23 @@ FString URANDCity::StreetName(bool bAcross, int32 Line)
 	return Line >= 0 && Line < RANDStreets::N ? (bAcross ? Across : Down)[Line] : TEXT("the street");
 }
 
+bool URANDCity::HasRobots(int32 I, int32 J)
+{
+	int32 Ways = 0;
+	for (int32 Dir = 0; Dir < 4; ++Dir) Ways += CanGo(I, J, Dir);
+	const ERANDArea Area = AreaAt(FVector2D(RANDStreets::X[I], RANDStreets::Y[J]));
+	return Ways >= 3 && ((Area != ERANDArea::Parktown && Area != ERANDArea::CityDeep) || (I + J) % 3 == 0);
+}
+
+float URANDCity::SignalOffset(int32 I, int32 J) { return FMath::Frac(1.0f - 0.27f * I - 0.31f * J + 16.0f); }
+
+ERANDSignal URANDCity::Signal(int32 I, int32 J, bool bAcross, double Now)
+{
+	// M_Robot: lamps that look along X are for the traffic that drives along X, half a round later.
+	const double Phase = FMath::Frac(Now / SignalSeconds() + SignalOffset(I, J) + (bAcross ? 0.5 : 0.0));
+	return Phase < SignalGreen() ? ERANDSignal::Green : Phase < SignalGreen() + 0.07 ? ERANDSignal::Amber : ERANDSignal::Red;
+}
+
 int32 URANDCity::Nearest(const double* Lines, double At)
 {
 	int32 Best = 0;

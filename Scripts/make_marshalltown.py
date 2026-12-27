@@ -8,8 +8,18 @@
 # waits for the navigation mesh, saves, and closes the editor itself.
 # Scripts/build_and_package.ps1 does all of this. Units are centimetres.
 import math
+import os
 import random
+import sys
 import unreal
+
+sys.path.insert(0, os.path.abspath(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir())).replace(os.sep, "/") + "/Scripts")
+sys.modules.pop("city_blocks", None)
+sys.modules.pop("street_plan", None)
+sys.modules.pop("street_kit", None)
+import city_blocks
+import street_kit
+import street_plan
 
 random.seed(2026)
 MAP = "/Game/Maps/L_Marshalltown"
@@ -73,18 +83,12 @@ F1 = unreal.CustomMaterialOutputType.CMOT_FLOAT1
 F3 = unreal.CustomMaterialOutputType.CMOT_FLOAT3
 P = unreal.MaterialProperty
 
-# What URANDSkyComponent turns: how dark it is, and whether the power is on.
-city = tools.create_asset("MPC_City", MATS, unreal.MaterialParameterCollection, unreal.MaterialParameterCollectionFactoryNew()) \
-    if not EAL.does_asset_exist(MATS + "/MPC_City") else unreal.load_asset(MATS + "/MPC_City")
-if len(city.get_editor_property("scalar_parameters")) != 2:
-    slots = []
-    for key, value in (("Night", 0.0), ("Power", 1.0)):
-        slot = unreal.CollectionScalarParameter()
-        slot.set_editor_property("parameter_name", key)
-        slot.set_editor_property("default_value", value)
-        slots.append(slot)
-    city.set_editor_property("scalar_parameters", slots)
-    EAL.save_loaded_asset(city)
+# What URANDSkyComponent turns: how dark it is, whether the power is on, the weather. make_sky.py makes
+# it. Never write it here: every material knows each number by an identity that a rewrite would change.
+city = unreal.load_asset(MATS + "/MPC_City")
+missing = {"Night", "Power", "Cloud", "Wet", "Rain"} - {str(s.get_editor_property("parameter_name")) for s in city.get_editor_property("scalar_parameters")}
+if missing:
+    raise RuntimeError("MPC_City lacks %s: run make_sky.py and the material scripts again" % sorted(missing))
 
 
 def city_param(mat, name, y):
@@ -103,6 +107,7 @@ mul = MEL.create_material_expression(flat, unreal.MaterialExpressionMultiply, -4
 MEL.connect_material_expressions(col, "RGB", mul, "A")
 MEL.connect_material_expressions(glow, "", mul, "B")
 MEL.connect_material_property(mul, "", P.MP_EMISSIVE_COLOR)
+flat.set_editor_property("used_with_instanced_static_meshes", True)
 MEL.recompile_material(flat)
 
 # Ponte, seen only from afar: a window grid drawn from world position.
@@ -178,8 +183,8 @@ for key, asset in {"ground": "MI_Veld", "asphalt": "MI_Junction", "pave": "MI_Pa
     M[key] = unreal.load_asset("%s/Materials/%s" % (CITY, asset))
 # Which paint suits which kind of building.
 PAINT = {"Deco": ["Cream", "White", "Ochre", "Mint", "Pink", "Blue"], "Brick": ["Red", "Brown", "Yellow"], "Grid": ["Pale", "Raw", "White", "Blue"],
-         "Ribbon": ["Raw", "Pale", "Brown", "Ochre"], "Glass": ["Slate"], "Office": ["Pale"]}
-KIND = {"Row7": "Deco", "Row9": "Brick", "Row5": "Brick", "Row15": "Grid", "Row12": "Ribbon", "Row19": "Glass", "Row24": "Grid"}
+         "Ribbon": ["Raw", "Pale", "Brown", "Ochre"], "Glass": ["Slate"], "Office": ["Pale"], "Home": ["White", "Cream", "Ochre", "Yellow", "Brown", "Red"], "Shed": ["Raw", "Pale", "Blue", "Slate"]}
+KIND = {"Row1": "Deco", "Row2": "Brick", "Row3": "Deco", "Row4": "Brick", "Row7": "Deco", "Row9": "Brick", "Row5": "Brick", "Row15": "Grid", "Row12": "Ribbon", "Row19": "Glass", "Row24": "Grid"}
 
 # --- level -------------------------------------------------------------------
 # A blank map saved over the old one: the editor may already have MAP open.
@@ -225,6 +230,7 @@ def sign(text, loc, yaw, size, color=(240, 225, 190)):
 
 
 def place(tag, loc, yaw=0.0):
+    marks.append((loc[0], loc[1], 330.0))
     a = spawn(unreal.TargetPoint, loc, yaw, tag)
     a.set_editor_property("tags", [tag])
     return a
@@ -237,31 +243,60 @@ LINES = [-1.5 * PITCH, -0.5 * PITCH, 0.5 * PITCH, 1.5 * PITCH]
 EDGE = 1.5 * PITCH + ROAD / 2.0
 KERB = 14.0
 
-shape("Plane", (0, 0, 0), (160000, 160000, 100), M["ground"], label="Ground")
-for i, line in enumerate(LINES):
-    shape("Plane", (0, line, 1.0), (2 * EDGE, ROAD, 100), M["road"], label="Road_EW_%d" % i, collide=False)
-    shape("Plane", (line, 0, 2.0), (2 * EDGE, ROAD, 100), M["road"], yaw=90, label="Road_NS_%d" % i, collide=False)
-for x in LINES:
-    for y in LINES:
-        shape("Plane", (x, y, 3.0), (ROAD, ROAD, 100), M["asphalt"], collide=False)
+# The streets, from the one place that knows where they are (Source/RAND/RANDCity).
+SX, SY = [float(v) for v in unreal.RANDCity.lines_x()], [float(v) for v in unreal.RANDCity.lines_y()]
+BLOCKS = [(b.x, b.y, b.z, b.w) for b in unreal.RANDCity.blocks()]
+WEST, EAST_, TOP, BOTTOM = SX[0] - ROAD / 2, SX[-1] + ROAD / 2, SY[0] - ROAD / 2, SY[-1] + ROAD / 2
+shape("Plane", (0, 0, 0), (2400000, 2400000, 100), M["ground"], label="Ground")      # to where the haze takes over
+for across in (True, False):
+    for i in range(len(SX)):
+        for j in range(len(SY)):
+            if not unreal.RANDCity.has_piece(across, i, j):
+                continue
+            a, b = (SX[i], SX[i + 1]) if across else (SY[j], SY[j + 1])
+            long_ = b - a - ROAD
+            tar = unreal.load_asset("%s/Materials/MI_Road%d" % (CITY, round((b - a) / 100)))
+            assert tar, ("no road surface for", b - a)
+            at = ((a + b) / 2, SY[j], 1.0) if across else (SX[i], (a + b) / 2, 1.0)
+            shape("Plane", at, (long_, ROAD, 100), tar, yaw=0 if across else 90, label="Road_%s_%d_%d" % ("EW" if across else "NS", i, j), collide=False)
+for i, x in enumerate(SX):
+    for j, y in enumerate(SY):
+        if unreal.RANDCity.has_crossing(i, j):
+            shape("Plane", (x, y, 1.0), (ROAD, ROAD, 100), M["asphalt"], label="Crossing", collide=False)
+
+
+posts, trunks, marks = [], [], []      # lamps, trees and places that must stay open: the street furniture goes round them
+planted, fallen = {}, []     # everything that grows, by kind (tree_kit.py), and the blossom under it: put down together, further on
+grow = random.Random(1652)
+KINDS_OF = {"Jacaranda": ("Jacaranda1", "Jacaranda2", "Jacaranda2", "JacarandaGreen"), "WildFig": ("Fig1",), "Plane": ("Plane1", "Plane2"), "Gum": ("Gum1",), "Palm": ("Palm1",)}
+
+
+def plant(kind, x, y, z, k, yaw=None):
+    """One tree or shrub. Under a jacaranda the ground is mauve."""
+    name = grow.choice(KINDS_OF[kind]) if kind in KINDS_OF else kind
+    yaw = grow.uniform(0, 360) if yaw is None else yaw
+    if kind in KINDS_OF:
+        trunks.append((x, y))
+    planted.setdefault(name, []).append(unreal.Transform(location=V(x, y, z), rotation=unreal.Rotator(roll=0, pitch=0, yaw=yaw), scale=V(k, k, k)))
+    if kind == "Jacaranda" and z < 60:
+        r = k * grow.uniform(5.6, 7.4)
+        fallen.append(unreal.Transform(location=V(x, y, z + 1.6 + 0.02 * (len(fallen) % 20)), rotation=unreal.Rotator(roll=0, pitch=0, yaw=grow.uniform(0, 360)), scale=V(r, r, 1)))
 
 
 def tree(x, y, mat="jacaranda"):
-    h = random.uniform(330, 430)
-    shape("Cylinder", (x, y, KERB + h / 2), (30, 30, h), M["trunk"])
-    for _ in range(3):
-        s = random.uniform(300, 420)
-        shape("Sphere", (x + random.uniform(-110, 110), y + random.uniform(-110, 110), KERB + h + random.uniform(20, 130)),
-              (s, s, s * 0.72), M[mat], collide=False)
+    plant({"jacaranda": "Jacaranda", "leaf": "Plane"}[mat], x, y, KERB, random.uniform(0.62, 0.80))
 
 
 def lamp(x, y, lit):
     """A post a car can knock over, taking its lamp with it. Every third one casts real light."""
+    posts.append((x, y))
     post = shape("Cylinder", (x, y, KERB + 350), (16, 16, 700), M["dark"], label="LampPost")
     post.static_mesh_component.set_mobility(unreal.ComponentMobility.MOVABLE)
     post.static_mesh_component.set_editor_property("component_tags", ["Lamp"])
+    post.static_mesh_component.set_editor_property("ld_max_draw_distance", 15000.0)
     head = box(x, y, KERB + 690, 120, 34, 14, bulb, collide=False, shadow=False)
     head.static_mesh_component.set_mobility(unreal.ComponentMobility.MOVABLE)
+    head.static_mesh_component.set_editor_property("ld_max_draw_distance", 24000.0)
     keep = unreal.AttachmentRule.KEEP_WORLD
     head.attach_to_actor(post, "", keep, keep, keep, False)
     if lit:
@@ -429,48 +464,131 @@ for x, y, yaw, text in [(-2500, -3900, -90, "SIYAKHA CIVILS\nBuilding tomorrow.\
     sign(text, (x_ + 18 * c_, y_ + 18 * s_, 790), yaw, 88, (30, 28, 26))
 
 # City beyond the ring road: closes the district off and gives it a skyline.
-OUT = EDGE + 1500
-# North of the ring road, at the top of the x = 3600 street, a gap in the row lets the drive of the estate through.
-HX, HY, HOUSE = LINES[2], 19000.0, "Highveld House"
-n = 9
-prev = None
-for side in range(4):
-    for i in range(n):
-        at = -OUT + (i + 0.5) * (2 * OUT / n)
-        x, y, yaw = [(at, -OUT, 180), (at, OUT, 0), (-OUT, at, 90), (OUT, at, 270)][side]
-        prev = random.choice([r_ for r_ in ["Row5", "Row7", "Row7", "Row9", "Row9", "Row12", "Row15", "Row19", "Row24"] if r_ != prev])
-        row = building(prev, x, y, 0, yaw, "Skyline")
-        if side == 1 and i == 5:
-            actors.destroy_actor(row)
-    x, y, sx, sy = [(0, -OUT, 2 * OUT, 3000), (0, OUT, 2 * OUT, 3000), (-OUT, 0, 3000, 2 * OUT), (OUT, 0, 3000, 2 * OUT)][side]
-    shape("Plane", (x, y, 0.5), (sx, sy, 100), M["pave"], label="FarPavement", collide=False)
-for i in range(46):
-    ang = random.uniform(0, 2 * math.pi)
-    d = random.uniform(21000, 42000)
-    k = random.uniform(0.8, 1.3)
-    far = building(random.choice(["Row5", "Row7", "Row9", "Row12", "Row15", "Row15", "Row19", "Row24"]), d * math.cos(ang), d * math.sin(ang), 0,
-             random.choice([0, 90, 180, 270]), "FarSkyline", (k, k, random.uniform(0.9, 1.5)), collide=False, shadow=False)
-    far.static_mesh_component.set_editor_property("forced_lod_model", 3)   # nobody gets close
-    at = far.get_actor_location()
-    if abs(at.x - HX) < 8500 and 12000 < at.y < 28000:   # not in the garden
-        actors.destroy_actor(far)
-# Ponte, the Hillbrow tower, and the mine dumps.
-shape("Cylinder", (27000, 7600, 8650), (5400, 5400, 17300), instance("MI_Ponte", bld, {"Wall": (0.30, 0.27, 0.23), "Shop": (0.2, 0.2, 0.2)}, {"Bay": 420}), label="Ponte", collide=False, shadow=False)
-shape("Cylinder", (27000, 7600, 17500), (5480, 5480, 900), M["red"], collide=False, shadow=False)
-shape("Cylinder", (30500, -3000, 11500), (1100, 1100, 23000), M["concrete"], label="HillbrowTower", collide=False, shadow=False)
-shape("Cylinder", (30500, -3000, 19800), (2600, 2600, 2200), M["concrete"], collide=False, shadow=False)
-shape("Cylinder", (30500, -3000, 25000), (160, 160, 5000), M["red"], collide=False, shadow=False)
-for x, y, s in [(-52000, -30000, 15000), (-46000, 12000, 12000), (-20000, -56000, 17000)]:
-    shape("Cone", (x, y, 900), (s, s * 0.7, 3600), M["mine"], label="MineDump", collide=False, shadow=False)
+def area_of(x, y):
+    return unreal.RANDCity.area_name(unreal.RANDCity.area_at(unreal.Vector2D(x, y))).replace(" Estate", "").replace(" ", "")
 
-# Invisible walls along the ring road, in case of a gap between buildings.
-GAP, SPAN = 550.0, EDGE + 700
-for x, y, sx, sy in [(0, -EDGE - 520, 2 * EDGE + 1400, 60),
-                     ((HX - GAP - SPAN) / 2, EDGE + 520, HX - GAP + SPAN, 60), ((HX + GAP + SPAN) / 2, EDGE + 520, SPAN - HX - GAP, 60),
-                     (-EDGE - 520, 0, 60, 2 * EDGE + 1400), (EDGE + 520, 0, 60, 2 * EDGE + 1400)]:
+
+plan = city_blocks.make(BLOCKS, area_of)
+print("CITY plan", {k: len(v) for k, v in vars(plan).items() if isinstance(v, list)})
+# North of Marshall Street, in the middle, a gap in the row lets the drive of the estate through.
+HX, HY, HOUSE = SX[6], 19000.0, "Highveld House"
+T_ = unreal.Transform
+
+
+def many(label, mesh, skin, where, cull=0.0, solid=False, shadow=True):
+    """One mesh many times. Kept in neighbourhoods, so that far ones can be left out as a whole."""
+    parts = {}
+    for one in where:
+        at = one.translation
+        parts.setdefault((math.floor(at.x / 24000.0), math.floor(at.y / 24000.0)), []).append(one)
+    for key, some in parts.items():
+        s_ = spawn(unreal.RANDScatter, (0, 0, 0), 0, "%s_%d_%d" % (label, key[0], key[1]))
+        s_.fill(mesh, skin, some, cull, solid, shadow)
+
+
+def cube(x, y, z0, sx, sy, sz, yaw=0.0):
+    return T_(location=V(x, y, z0 + sz / 2.0), rotation=unreal.Rotator(roll=0, pitch=0, yaw=yaw), scale=V(sx / 100.0, sy / 100.0, sz / 100.0))
+
+
+for x0, y0, x1, y1 in plan.pavements:
+    box((x0 + x1) / 2, (y0 + y1) / 2, 0, x1 - x0, y1 - y0, KERB, M["pave"], label="Pavement")
+SURFACE = {"grass": M["grass"], "pave": M["pave"], "plaza": M["plaza"], "concrete": unreal.load_asset(CITY + "/Materials/MI_Garden_Yard")}
+for skin, x0, y0, x1, y1, thick in plan.floors:
+    box((x0 + x1) / 2, (y0 + y1) / 2, KERB - 6, x1 - x0, y1 - y0, 6 + thick, SURFACE[skin], label="Floor", shadow=False)
+many("Kerbs", SHAPES["Cube"], M["kerb"], [cube(x, y, 0, sx, sy, KERB + 1) for x, y, sx, sy in plan.kerbs], 12000.0, shadow=False)
+for paint in sorted({w[0] for w in plan.walls}):
+    many("Walls_" + paint, SHAPES["Cube"], unreal.load_asset(CITY + "/Materials/MI_Garden_" + paint), [cube(x, y, KERB - 4, sx, sy, h + 4) for p_, x, y, sx, sy, h in plan.walls if p_ == paint], 22000.0, solid=True)
+for kind, x, y, k, yaw in plan.trees:
+    plant(kind, x, y, KERB, k, yaw)
+for kind, x, y, k in plan.shrubs:
+    plant(kind, x, y, KERB, k, 0.0 if kind.startswith("Hedge") else None)      # a hedge follows its wall
+for n_ in range(1, 5):
+    many("Containers%d" % n_, unreal.load_asset(CITY + "/Meshes/SM_Container%d" % n_), None,
+         [T_(location=V(x, y, z), rotation=unreal.Rotator(roll=0, pitch=0, yaw=yaw)) for c_, x, y, z, yaw in plan.containers if c_ == n_], 30000.0, solid=True)
+for x, y, lit in plan.lamps:
+    lamp(x, y, lit)
+street = street_plan.Street()
+for name, x, y, z, yaw, k, area in plan.buildings:
+    building(name, x, y, z, yaw, "%s_%s" % (area, name), k)
+    if not name.startswith("Home"):
+        across_, deep_ = city_blocks.SHEDS.get(name) or ((2700, 1900) if name.startswith("Row") else (2100, 2100))
+        floors_ = {"Row4": 3}.get(name) or int("".join(c_ for c_ in name if c_.isdigit()))
+        street_plan.building(street, name, x, y, yaw, across_ * k[0], deep_, 620 if name.startswith("Shed") else 460 + 340 * floors_, area, None)
+for x, y, yaw, w, d, area in plan.lots:
+    high = street_plan.lot(street, x, y, yaw, w, d, area)
+    c_, s_ = math.cos(math.radians(yaw)), math.sin(math.radians(yaw))
+    box(x, y, KERB - 4, w + 20, d + 20, 7, SURFACE["concrete"], yaw=yaw, label="Lot", shadow=False)
+    box(x - s_ * (d / 2 - 30), y + c_ * (d / 2 - 30), KERB, w + 24, 60, high, unreal.load_asset(CITY + "/Materials/MI_Garden_" + random.choice(("White", "Cream", "Ochre", "Raw"))), yaw=yaw, label="LotWall")
+if plan.lake:
+    x, y, sx, sy = plan.lake
+    water = unreal.load_asset(CITY + "/Materials/M_Pool")
+    for u, v, w, d in ((0, 0, sx, sy * 0.62), (0, 0, sx * 0.68, sy), (0, 0, sx * 0.88, sy * 0.86)):
+        box(x + u, y + v, KERB - 4, w + 90, d + 90, 9, M["pave"], label="LakeEdge", shadow=False)
+    for i_, (w, d) in enumerate(((sx, sy * 0.62), (sx * 0.68, sy), (sx * 0.88, sy * 0.86))):
+        shape("Plane", (x, y, KERB + 6.0 + i_ * 0.2), (w, d, 100), water, label="Lake", collide=False, shadow=False)
+
+# Marshall Street on the estate's side: rows of shops against the garden walls, either side of the drive.
+for x, name, k in ((-1725, "Row3", 0.76), (325, "Row2", 0.76), (5847, "Row5", 1.013), (8582, "Row4", 1.013)):
+    building(name, x, 13100, KERB, 0, "Marshall_" + name, (k, 1, 1))
+for x0, x1 in ((-2800, HX - 550), (HX + 550, 10000)):
+    box((x0 + x1) / 2, 13000, 0, x1 - x0, 2800, KERB, M["pave"], label="Pavement")
+    box((x0 + x1) / 2, 11613, 0, x1 - x0, 30, KERB + 1, M["kerb"], collide=False)
+for x in (-1900, 700, 5400, 7600, 9400):
+    lamp(x, 11690, x in (700, 7600))
+for x0, y0, x1, y1 in ((-2800, 14400, -2380, 25600), (9580, 14400, 10000, 25600), (-2800, 24980, 10000, 25600)):   # and the pavements round the other three
+    box((x0 + x1) / 2, (y0 + y1) / 2, 0, x1 - x0, y1 - y0, KERB, M["pave"], label="Pavement")
+for x, y in ((-2700, 16500), (-2700, 21000), (9900, 16500), (9900, 21000), (0, 25510), (6500, 25510)):
+    lamp(x, y, True)
+
+# Ponte on its own block at the end of the line, and the Hillbrow tower on a corner of the next.
+shape("Cylinder", (29800, 0, KERB + 8650), (5400, 5400, 17300), instance("MI_Ponte", bld, {"Wall": (0.30, 0.27, 0.23), "Shop": (0.2, 0.2, 0.2)}, {"Bay": 420}), label="Ponte")
+shape("Cylinder", (29800, 0, 17500), (5480, 5480, 900), M["red"], collide=False, shadow=False)
+HTX, HTY = 26000 + 1660, -17200 + 1660
+shape("Cylinder", (HTX, HTY, 11500), (1100, 1100, 23000), M["concrete"], label="HillbrowTower")
+shape("Cylinder", (HTX, HTY, 19800), (2600, 2600, 2200), M["concrete"], collide=False)
+shape("Cylinder", (HTX, HTY, 25000), (160, 160, 5000), M["red"], collide=False, shadow=False)
+
+# Outside the last streets: a pavement, veld, a fence, the mine dumps, and a skyline nobody gets to.
+for x, y, sx, sy in ((0, TOP - 600, EAST_ - WEST + 2400, 1200), (0, BOTTOM + 600, EAST_ - WEST + 2400, 1200), (WEST - 600, (TOP + BOTTOM) / 2, 1200, BOTTOM - TOP), (EAST_ + 600, (TOP + BOTTOM) / 2, 1200, BOTTOM - TOP)):
+    box(x, y, 0, sx, sy, KERB, M["pave"], label="Pavement", shadow=False)
+fence_ = []
+for k in range(-96, 97, 2):
+    at = k * 500.0
+    for x, y, yaw in ((at, TOP - 1200, 0), (at, BOTTOM + 1200, 0), (WEST - 1200, at, 90), (EAST_ + 1200, at, 90)):
+        if WEST - 1200 <= x <= EAST_ + 1200 and TOP - 1200 <= y <= BOTTOM + 1200:
+            fence_.append(cube(x, y, 0, 12, 12, 190))
+            for z in (55, 110, 165):
+                c_, s_ = (1, 0) if yaw == 0 else (0, 1)
+                fence_.append(cube(x + 500 * c_, y + 500 * s_, z, 1000 if yaw == 0 else 5, 5 if yaw == 0 else 1000, 5))
+many("VeldFence", SHAPES["Cube"], M["dark"], fence_, 12000.0, shadow=False)
+random.seed(77)
+wild = []
+for _ in range(520):
+    x, y = random.uniform(WEST - 26000, EAST_ + 26000), random.uniform(TOP - 26000, BOTTOM + 26000)
+    if WEST - 1900 < x < EAST_ + 1900 and TOP - 1900 < y < BOTTOM + 1900:
+        continue
+    plant(random.choice(("Gum", "Gum", "Fig1", "Plane")), x, y, 0, random.uniform(0.7, 1.3))
+# Grass where nobody mows: thick along the edge of town, thinner further out.
+for _ in range(2600):
+    side, along, out = random.randrange(4), random.random(), 1250 + abs(random.gauss(0, 1900))
+    x, y = [(WEST + (EAST_ - WEST) * along, TOP - out), (EAST_ + out, TOP + (BOTTOM - TOP) * along), (WEST + (EAST_ - WEST) * along, BOTTOM + out), (WEST - out, TOP + (BOTTOM - TOP) * along)][side]
+    plant(random.choice(("Veld1", "Veld1", "Veld2")), x, y, 0, random.uniform(0.7, 1.5))
+for x, y, s in [(-88000, -40000, 21000), (-80000, 30000, 17000), (-30000, 88000, 24000), (42000, 92000, 19000), (-20000, -90000, 17000)]:
+    shape("Cone", (x, y, 900), (s, s * 0.7, 4600), M["mine"], label="MineDump", collide=False, shadow=False)
+for i in range(70):
+    ang = random.uniform(0, 2 * math.pi)
+    d = random.uniform(80000, 118000)
+    k = random.uniform(1.0, 1.7)
+    far = building(random.choice(["Row9", "Row12", "Row15", "Row15", "Row19", "Row24"]), d * math.cos(ang), d * math.sin(ang), 0,
+                   random.choice([0, 90, 180, 270]), "FarSkyline", (k, k, random.uniform(1.0, 1.9)), collide=False, shadow=False)
+    far.static_mesh_component.set_editor_property("forced_lod_model", 3)   # nobody gets close
+
+GAP = 550.0
+for x, y, sx, sy in [((WEST + EAST_) / 2, TOP - 1230, EAST_ - WEST + 2600, 60), ((WEST + EAST_) / 2, BOTTOM + 1230, EAST_ - WEST + 2600, 60),
+                     (WEST - 1230, (TOP + BOTTOM) / 2, 60, BOTTOM - TOP + 2600), (EAST_ + 1230, (TOP + BOTTOM) / 2, 60, BOTTOM - TOP + 2600)]:
     wall_ = box(x, y, 0, sx, sy, 3000, M["dark"], label="Boundary", shadow=False)
     wall_.set_actor_hidden_in_game(True)
-# And on top of the garden walls of the estate: over them there is only veld.
+# And on top of the garden walls of the estate: the gate is the way in.
 for u0, u1, v0, v1 in [(-6000, 6000, 6000, 6000), (-6000, -6000, -4300, 6000), (6000, 6000, -4300, 6000), (-6000, -GAP, -4300, -4300), (GAP, 6000, -4300, -4300),
                        (-GAP, -GAP, -6880, -4300), (GAP, GAP, -6880, -4300)]:
     wall_ = box(HX + (u0 + u1) / 2, HY + (v0 + v1) / 2, 240, max(u1 - u0, 20), max(v1 - v0, 20), 2760, M["dark"], label="Boundary", shadow=False)
@@ -478,10 +596,12 @@ for u0, u1, v0, v1 in [(-6000, 6000, 6000, 6000), (-6000, -6000, -4300, 6000), (
 
 # --- gameplay ----------------------------------------------------------------
 spawn(unreal.PlayerStart, (LINES[0] + 2300, LINES[1] - ROAD / 2 - 260, KERB + 110), 0, "PlayerStart")
+marks += [(LINES[0] + 2300, LINES[1] - ROAD / 2 - 260, 420.0), (LINES[0] + 2900, LINES[1] - 690, 420.0)]
 
 
-def car(x, y, yaw, name, owned, paint):
+def car(x, y, yaw, name, owned, paint, model=0):
     a = spawn(unreal.RANDVehicle, (x, y, 60), yaw, "Car_" + name)
+    a.set_editor_property("model", model)
     a.set_editor_property("display_name", name)
     a.set_editor_property("owned", owned)
     a.set_editor_property("paint_color", C(paint[0], paint[1], paint[2], 1))
@@ -492,11 +612,18 @@ car(LINES[0] + 2900, LINES[1] - 690, 0, "your coupe", True, (0.012, 0.012, 0.016
 car(1500, LINES[1] + 690, 180, "red coupe", False, (0.42, 0.03, 0.02))
 car(LINES[2] + 690, -5200, 90, "white coupe", False, (0.65, 0.63, 0.60))
 car(LINES[1] - 690, 6000, -90, "blue coupe", False, (0.03, 0.10, 0.32))
+# And something of every kind at the kerbs of the rest of the city.
+for x, y, yaw, name, model, paint in [
+        (-20000, -10800 + 690, 180, "old classic", 3, (0.42, 0.36, 0.22)), (12500, 3600 - 690, 0, "hatchback", 1, (0.30, 0.02, 0.02)), (20000, -3600 + 690, 180, "sedan", 2, (0.34, 0.35, 0.36)),
+        (-12600, 18600 - 690, 0, "bakkie", 4, (0.62, 0.62, 0.60)), (-14400, -25200 + 690, 180, "SUV", 6, (0.025, 0.025, 0.03)), (-20500, -18000 - 690, 0, "supercar", 10, (0.60, 0.16, 0.0)),
+        (14000, 18600 + 690, 180, "off-roader", 7, (0.12, 0.17, 0.07)), (21500, 10800 - 690, 0, "double cab", 5, (0.12, 0.13, 0.14)), (-27000, 18600 + 690, 180, "panel van", 9, (0.62, 0.62, 0.60)),
+        (-3600 + 690, -21000, 90, "minibus", 8, (0.70, 0.69, 0.65)), (30000, -10800 - 690, 0, "sedan", 2, (0.02, 0.06, 0.20)), (-29500, -3600 - 690, 0, "bakkie", 4, (0.36, 0.31, 0.21))]:
+    car(x, y, yaw, name, False, paint, model)
 car(HX - 1720, HY + 420, -90, "green coupe", False, (0.008, 0.055, 0.030)).set_editor_property("tags", [HOUSE])   # comes with the house
 
 
 traffic = spawn(unreal.RANDTraffic, (0, 0, 0), 0, "Traffic")
-traffic.set_editor_property("streets", LINES)
+traffic.set_editor_property("cars", 26)
 
 
 def people(name, x, y, district, civ, cop, crook, radius):
@@ -554,26 +681,40 @@ for i, kind in enumerate(GUNS):
 
 # The estate. Local metres in house_kit.py are from the middle of the front door wall.
 HMATS = CITY + "/Materials/MI_House_"
-for part in ("SM_House", "SM_HouseInside", "SM_Estate"):
+for part in ("SM_House", "SM_HouseInside", "SM_Estate", "SM_Garage", "SM_UpBays", "SM_UpWorkshop", "SM_UpSolar", "SM_UpArmoury", "SM_UpGym", "SM_UpGarden"):
     a = actors.spawn_actor_from_object(unreal.load_asset(CITY + "/House/" + part), V(HX, HY, 0), unreal.Rotator(roll=0, pitch=0, yaw=0))
     a.set_actor_label(part)
+    a.set_editor_property("tags", ["Home_" + part[3:]])       # URANDHomeComponent shows what he has paid for, and paints the walls
+    if part.startswith("SM_Up"):
+        a.static_mesh_component.set_mobility(unreal.ComponentMobility.MOVABLE)
+        a.static_mesh_component.set_editor_property("can_ever_affect_navigation", False)
     if part == "SM_HouseInside":
         a.static_mesh_component.set_editor_property("ld_max_draw_distance", 9000.0)
 box(HX, HY + 850, 0, 12000, 10300, 4, M["grass"], label="EstateLawn", shadow=False)
 box(HX, HY - 5050, 0, 1076, 4700, 8, M["pave"], label="EstateDrive", shadow=False)
 box(HX - 400, HY - 1500, 0, 4000, 3000, 7, M["pave"], label="EstateForecourt", shadow=False)
+box(HX - 3550, HY - 2500, 0, 2300, 2400, 7, M["pave"], label="GarageApron", shadow=False)
+box(HX - 3550, HY - 500, 0, 2300, 1600, 6, M["pave"], label="GarageApron", shadow=False)
 box(HX + 2150, HY - 700, 0, 1100, 1600, 6, M["pave"], shadow=False)
-box(HX - 1400, 13300, 0, 1700, 2300, 4, M["grass"], shadow=False)
-box(HX + 700, 13300, 0, 300, 2300, 4, M["grass"], shadow=False)
 state_ = random.getstate()
 for tx, ty, kind in [(-780, -3950, "jacaranda"), (780, -3950, "jacaranda"), (-1050, -2950, "jacaranda"), (1050, -2950, "jacaranda"), (0, -1700, "jacaranda"),
-                     (-3300, -3300, "leaf"), (-4700, -1800, "jacaranda"), (-3500, 900, "leaf"), (-5000, 2500, "leaf"), (-3200, 3900, "jacaranda"), (-1500, 4900, "leaf"),
-                     (900, 5000, "jacaranda"), (2300, 4300, "leaf"), (3400, -2300, "leaf"), (5000, -3400, "jacaranda"), (4500, -1100, "leaf"), (-1500, -5700, "jacaranda")]:
-    a = actors.spawn_actor_from_object(unreal.load_asset(CITY + "/House/" + ("SM_Jacaranda" if kind == "jacaranda" else "SM_WildFig")), V(HX + tx, HY + ty, 0), unreal.Rotator(roll=0, pitch=0, yaw=random.uniform(0, 360)))
-    k = random.uniform(0.85, 1.2)
-    a.set_actor_scale3d(V(k, k, k))
-    a.set_actor_label("GardenTree")
+                     (-2000, -3700, "leaf"), (-3500, 1000, "leaf"), (-5000, 2500, "leaf"), (-3200, 3900, "jacaranda"), (-1500, 4900, "leaf"),
+                     (900, 5000, "jacaranda"), (2300, 4300, "leaf"), (3400, -2300, "leaf"), (5000, -3400, "jacaranda"), (4500, -1100, "leaf")]:
+    plant("Jacaranda" if kind == "jacaranda" else random.choice(("WildFig", "Plane", "Palm")), HX + tx, HY + ty, 4, random.uniform(0.72, 0.95))
+for kind, n_ in (("Shrub1", 26), ("Shrub2", 18), ("Aloe1", 12)):      # against the garden walls
+    for _ in range(n_):
+        side = random.randrange(3)
+        x, y = [(HX - 5860, HY + random.uniform(500, 5800)), (HX + random.uniform(-5800, 5800), HY + 5860), (HX + random.uniform(-2300, -700) * random.choice((1, -1)), HY - 4170)][side]
+        if side == 1 and 3000 < x - HX < 4800:      # not on the shooting range
+            continue
+        plant(kind, x, y, 4, random.uniform(0.6, 1.0))
 random.setstate(state_)
+# Everything that grows, in one go, so that a kind is one mesh and one draw.
+for name, where in sorted(planted.items()):
+    tall_ = name in ("Jacaranda1", "Jacaranda2", "JacarandaGreen", "Plane1", "Plane2", "Fig1", "Gum1", "Palm1")
+    many("Grows_" + name, unreal.load_asset(CITY + "/Trees/SM_" + name), None, where, 42000.0 if tall_ else 5200.0, solid=tall_, shadow=tall_)
+many("Petals", SHAPES["Plane"], unreal.load_asset(CITY + "/Materials/M_Petals"), fallen, 6500.0, shadow=False)
+print("CITY grows", {k: len(v) for k, v in planted.items()}, "petals", len(fallen))
 sign("HIGHVELD HOUSE", (HX - GAP, HY - 4300 - 47, 200), -90, 11, (250, 225, 170))
 for i, kind in enumerate(GUNS):
     gun(kind, (HX + 1705 + i * 250, HY + 1048, 210), 90, 0, HOUSE)
@@ -585,6 +726,19 @@ a.set_actor_location(V(HX - 200, HY - 14, 150), False, False)
 a.set_actor_scale3d(V(1.7, 0.06, 1.05))
 a.set_editor_property("monthly_rental_income", 0.0)
 a.set_editor_property("rest_offset", V(710, 1010, 300))
+spawn(unreal.RANDGate, (HX, HY - 4256, 0), 0, "Gate_Estate").set_editor_property("house_name", HOUSE)
+spawn(unreal.RANDHouseBook, (HX - 250, HY + 48, 118), 0, "HouseBook").set_editor_property("house_name", HOUSE)
+for u, v in ((-2500, 2100), (-900, 2900), (1900, 2900), (-3100, 2100)):
+    garden_ = spawn(unreal.PointLight, (HX + u, HY + v, 230), 0, "GardenLight")
+    garden_.set_editor_property("tags", ["Home_UpGarden"])
+    lc = garden_.light_component
+    lc.set_mobility(unreal.ComponentMobility.MOVABLE)
+    lc.set_editor_property("intensity_units", unreal.LightUnits.CANDELAS)
+    lc.set_intensity(26.0)
+    lc.set_editor_property("attenuation_radius", 1300.0)
+    lc.set_light_color(C(1.0, 0.74, 0.44, 1))
+    lc.set_editor_property("cast_shadows", False)
+    lc.set_editor_property("max_draw_distance", 9000.0)
 a = spawn(unreal.RANDShootingRange, (HX + 3900, HY + 700, 12), 90, "ShootingRange")
 a.set_editor_property("house_name", HOUSE)
 
@@ -634,15 +788,102 @@ for u0, u1, v0, v1, z0, z1 in [(-1000, 1400, 0, 1400, 0, 370), (1400, 2800, 100,
         warm.set_editor_property(key, value)
     inside.set_editor_property("settings", warm)
 
+# The shops he can walk into.
+SHOP = unreal.RANDShopKind
+KINDS = {"Food": SHOP.FOOD, "Medic": SHOP.MEDIC, "Guns": SHOP.GUNS, "Clothes": SHOP.CLOTHES, "Dealer": SHOP.DEALER, "Workshop": SHOP.WORKSHOP}
+for kind, name, x, y, yaw in plan.shops:
+    a = spawn(unreal.RANDShop, (x, y, KERB), yaw, "Shop_" + name)
+    a.set_editor_property("kind", KINDS[kind])
+    a.set_editor_property("shop_name", name)
+    shell = actors.spawn_actor_from_object(unreal.load_asset(CITY + "/House/SM_Shop" + kind), V(x, y, KERB), unreal.Rotator(roll=0, pitch=0, yaw=yaw))
+    shell.set_actor_label("ShopShell_" + name)
+
+# What stands on the pavements and is painted on the roads.
+for kind, name, x, y, yaw in plan.shops:
+    c_, s_ = math.cos(math.radians(yaw)), math.sin(math.radians(yaw))
+    marks += [(x + 1150 * s_, y - 1150 * c_, 900.0 if kind == "Workshop" else 480.0), (x + 1150 * c_, y + 1150 * s_, 300.0)]
+marks += [(HX, 11600, 700.0), (PLOT_X := city_blocks.PLOT[0], city_blocks.PLOT[1] + 2800, 800.0)]
+for x0, y0, x1, y1 in BLOCKS:
+    cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+    area = area_of(cx, cy)
+    box_ = (x0, y0, x1, y1)
+    near = lambda some: [q for q in some if x0 - 10 < q[0] < x1 + 10 and y0 - 10 < q[1] < y1 + 10]
+    if area == "Highveld":          # the garden walls are close to the kerb there: only the row of shops has a pavement to speak of
+        box_, area = (x0, y0, x1, y0 + 2800), "Marshalltown"
+    street_plan.block(street, box_, area, near(posts), near(trunks), 0.6 if area_of(cx, cy) == "Highveld" else 1.0, near(marks))
+for paint, x, y, sx, sy, h in plan.walls:
+    owner = [b for b in BLOCKS if b[0] < x < b[2] and b[1] < y < b[3]]
+    out_ = None
+    if owner:
+        b = owner[0]
+        gaps = {(0, -1): y - b[1], (0, 1): b[3] - y, (-1, 0): x - b[0], (1, 0): b[2] - x}
+        way = min(gaps, key=gaps.get)
+        if gaps[way] < 520 and (abs(way[1]) if sx > sy else abs(way[0])):
+            out_ = way
+    street_plan.wall(street, x, y, sx, sy, h, area_of(x, y), out_)
+N_ = len(SX)
+for i in range(N_):
+    for j in range(N_):
+        go = [bool(unreal.RANDCity.has_piece(True, i, j)), bool(unreal.RANDCity.has_piece(False, i, j)), i > 0 and bool(unreal.RANDCity.has_piece(True, i - 1, j)), j > 0 and bool(unreal.RANDCity.has_piece(False, i, j - 1))]
+        lit = bool(unreal.RANDCity.has_robots(i, j))
+        if unreal.RANDCity.has_crossing(i, j):
+            street_plan.crossing(street, SX[i], SY[j], go, lit, unreal.RANDCity.signal_offset(i, j), (i, j), area_of(SX[i] + 10, SY[j] + 10))
+        for across in (True, False):
+            if not unreal.RANDCity.has_piece(across, i, j):
+                continue
+            i2, j2 = (i + 1, j) if across else (i, j + 1)
+            street_plan.road(street, SX[i], SY[j], SX[i2], SY[j2], across, (sum(go) > 2, True), area_of((SX[i] + SX[i2]) / 2 + 900, (SY[j] + SY[j2]) / 2 + 900), (lit, bool(unreal.RANDCity.has_robots(i2, j2))))
+for i, j0, j1 in ((3, 0, 3), (0, 3, 11), (11, 7, 11)):        # power lines down the edge of the older parts
+    street_plan.poles(street, False, SX[i] + 800 + 60, SY[j0:j1 + 1])
+for j, i0, i1 in ((10, 0, 11), (1, 0, 4)):
+    street_plan.poles(street, True, SY[j] + 800 + 60, SX[i0:i1 + 1])
+
+
+def numbered(label, mesh, where, cull, solid, shadow, loose):
+    """Like many(), and each with its own numbers for the material."""
+    parts = {}
+    for at, numbers in where:
+        parts.setdefault((math.floor(at.translation.x / 24000.0), math.floor(at.translation.y / 24000.0)), []).append((at, numbers))
+    for key, some in parts.items():
+        s_ = spawn(unreal.RANDScatter, (0, 0, 0), 0, "%s_%d_%d" % (label, key[0], key[1]))
+        s_.fill_numbered(mesh, [q[0] for q in some], [float(n) for q in some for n in q[1]], cull, solid, shadow, loose)
+
+
+for kind, where in sorted(street.things.items()):
+    _, how_, cull = street_kit.PARTS[kind]
+    mesh = unreal.load_asset(CITY + "/Street/SM_" + kind)
+    assert mesh, kind
+    numbered("St_" + kind, mesh, [(T_(location=V(x, y, z), rotation=unreal.Rotator(roll=0, pitch=0, yaw=yaw), scale=V(*k) if isinstance(k, tuple) else V(k, k, k)), numbers) for x, y, z, yaw, k, numbers in where],
+             float(cull), how_ in ("stay", "loose"), how_ != "air" or kind.startswith("Billboard"), how_ == "loose")
+for cull, where in sorted(street.cards.items()):
+    numbered("Cards%d" % cull, unreal.load_asset(CITY + "/Street/SM_Card"), [(T_(location=V(x, y, z), rotation=unreal.Rotator(roll=roll, pitch=pitch, yaw=yaw), scale=V(w, h, 1)), uv) for x, y, z, yaw, pitch, roll, w, h, uv in where], float(cull), False, False, False)
+SPOT = {"Fruit": unreal.RANDSpot.FRUIT, "Sweets": unreal.RANDSpot.SWEETS, "Phones": unreal.RANDSpot.PHONES, "Hair": unreal.RANDSpot.HAIR, "Mielies": unreal.RANDSpot.MIELIES, "Waiting": unreal.RANDSpot.WAITING, "Guard": unreal.RANDSpot.GUARD, "Board": unreal.RANDSpot.BOARD}
+spots = spawn(unreal.RANDSpots, (0, 0, 0), 0, "Spots")
+for kind, x, y, z, yaw in street.spots:
+    spots.add(SPOT[kind], V(x, y, z), yaw)
+print("CITY street", {k: len(v) for k, v in street.things.items()})
+print("CITY cards", {k: len(v) for k, v in street.cards.items()}, "spots", len(street.spots), "lots", len(plan.lots))
+
+# A walled plot in Parktown to build on. The block is left out of city_blocks.suburb.
+PX, PY = city_blocks.PLOT
+a = spawn(unreal.RANDHomePlot, (PX, PY, KERB + 2), 0, "HomePlot")
+spawn(unreal.RANDGate, (PX, PY + city_blocks.PLOT_HALF - 44, KERB), 180, "Gate_Plot").set_editor_property("house_name", "Parktown plot")
+a = prop("Parktown plot", T.RESIDENTIAL, 180000.0, 0.0, PX - 900, PY + city_blocks.PLOT_HALF + 40)
+a.set_actor_scale3d(V(1.7, 0.06, 1.05))
+a.set_actor_rotation(unreal.Rotator(roll=0, pitch=0, yaw=180), False)
+a.set_editor_property("monthly_rental_income", 0.0)
+a.set_editor_property("plot", True)
+a.set_editor_property("rest_offset", V(1650, -240, 0))
+
 grounds = spawn(unreal.NavMeshBoundsVolume, (HX, 18300, 300), 0, "NavBounds_Estate")
 _, ext = grounds.get_actor_bounds(False)
 if ext.x > 1:
     grounds.set_actor_scale3d(V(6100 / ext.x, 6900 / ext.y, 600 / ext.z))
-nav = spawn(unreal.NavMeshBoundsVolume, (0, 0, 200), 0, "NavBounds")
+nav = spawn(unreal.NavMeshBoundsVolume, ((WEST + EAST_) / 2, (TOP + BOTTOM) / 2, 60), 0, "NavBounds")
 _, ext = nav.get_actor_bounds(False)
 print("CITY nav brush extent", ext)
 if ext.x > 1:
-    nav.set_actor_scale3d(V((EDGE + 300) / ext.x, (EDGE + 300) / ext.y, 500 / ext.z))
+    nav.set_actor_scale3d(V(((EAST_ - WEST) / 2 + 1200) / ext.x, ((BOTTOM - TOP) / 2 + 1200) / ext.y, 160 / ext.z))
 print("CITY nav bounds now", nav.get_actor_bounds(False))
 for name, district, cx, cy in [("Marshalltown", D.MARSHALL_TOWN, 0, 0), ("ParkStation", D.PARK_STATION, rx, ry)]:
     vol = spawn(unreal.RANDDistrictVolume, (cx, cy, 1500), 0, "District_" + name)
@@ -702,12 +943,14 @@ state = {"t": 0.0}
 def finish(dt):
     """Navigation builds over several editor frames: save once it has settled."""
     state["t"] += dt
-    if state["t"] < 5.0 or (unreal.NavigationSystemV1.is_navigation_being_built(world) and state["t"] < 90.0):
+    if state["t"] < 5.0 or (unreal.NavigationSystemV1.is_navigation_being_built(world) and state["t"] < 900.0):
         return
     unreal.unregister_slate_post_tick_callback(state["handle"])
     hit = unreal.NavigationSystemV1.project_point_to_navigation(world, V(0, -1900, 50), None, None, V(300, 300, 300))
     print("CITY nav at office:", hit, "after %.0fs" % state["t"])
-    for where, p in (("drive", V(HX, HY - 3500, 50)), ("lounge", V(HX + 600, HY + 850, 60)), ("gun room", V(HX + 2100, HY + 850, 60)), ("bedroom", V(HX + 200, HY + 600, 420)), ("firing line", V(HX + 3900, HY + 500, 50))):
+    for where, p in (("drive", V(HX, HY - 3500, 50)), ("lounge", V(HX + 600, HY + 850, 60)), ("gun room", V(HX + 2100, HY + 850, 60)), ("bedroom", V(HX + 200, HY + 600, 420)), ("firing line", V(HX + 3900, HY + 500, 50)),
+                     ("garage", V(HX - 4500, HY - 2500, 50)), ("Ponte", V(26500, 2500, 50)), ("far north-west", V(SX[0] - 1100, SY[0] - 1100, 50)), ("far south-east", V(SX[-1] + 1100, SY[-1] + 1100, 50)),
+                     *(("the till at " + name, V(x, y, 60)) for kind, name, x, y, yaw in plan.shops)):
         path = unreal.NavigationSystemV1.find_path_to_location_synchronously(world, V(0, -1900, 50), p)
         print("CITY walk to", where, bool(path and path.is_valid() and not path.is_partial()), "%.0f m" % (path.get_path_length() / 100 if path else -1))
     print("CITY saved", levels.save_current_level(), "with navigation")

@@ -210,7 +210,38 @@ def grime():
     return "Grime"
 
 
-ALL = [plaster, brick, concrete, asphalt, paving, shutter, timber, render, grime]
+def clouds():
+    """R the bodies of clouds, cauliflower more than fog; G their ragged edges; B high thin streaks."""
+    rng = np.random.default_rng(10)
+    puff = np.zeros((N, N))
+    for count, much in ((26, 1.0), (110, 0.55), (420, 0.28)):       # heaps on heaps
+        d1, _, _ = worley(rng, count)
+        puff += much * (1 - np.clip(d1 / (0.80 * N / np.sqrt(count)), 0, 1)) ** 1.1
+    puff = (puff - puff.mean()) / puff.std()
+    big = noise(rng, 1.9, 1, 7)
+    body = 0.62 * big + 0.55 * puff + 0.22 * noise(rng, 1.6, 6, 90)
+    img = np.stack([smooth(-2.0, 2.1, body), smooth(-2.0, 2.0, noise(rng, 1.45, 3, 200)), smooth(0.1, 2.4, noise(rng, 1.3, 2, 120, (0.30, 1.6)))], -1)
+    Image.fromarray((np.clip(img, 0, 1) * 255 + 0.5).astype(np.uint8)).save(os.path.join(OUT, "T_Clouds_X.png"))
+    return "Clouds"
+
+
+def rain():
+    """Streaks, a different handful in each channel. Falls down the picture."""
+    rng = np.random.default_rng(11)
+    img = np.zeros((N, N, 3))
+    y = np.arange(N)
+    for ch, (count, long_, wide) in enumerate(((60, 300, 1.7), (130, 190, 1.2), (260, 110, 0.9))):
+        for _ in range(count):
+            cx, cy, l, k = rng.random() * N, rng.random() * N, long_ * (0.6 + 0.7 * rng.random()), 0.35 + 0.65 * rng.random()
+            t = ((y - cy) % N) / l
+            along = np.where(t < 1, np.sin(np.pi * np.clip(t, 0, 1)) ** 0.7, 0)
+            for dx in range(-3, 4):
+                img[:, (int(cx) + dx) % N, ch] += along * k * np.exp(-((dx + int(cx) - cx) / wide) ** 2)
+    Image.fromarray((np.clip(img, 0, 1) * 255 + 0.5).astype(np.uint8)).save(os.path.join(OUT, "T_Rain_X.png"))
+    return "Rain"
+
+
+ALL = [plaster, brick, concrete, asphalt, paving, shutter, timber, render, grime, clouds, rain]
 
 if __name__ == "__main__":
     os.makedirs(OUT, exist_ok=True)

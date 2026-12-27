@@ -58,6 +58,8 @@ protected:
 	UPROPERTY() TObjectPtr<UTextBlock> InteractionText;
 	UPROPERTY() TObjectPtr<UTextBlock> TimeText;
 	UPROPERTY() TObjectPtr<UTextBlock> StatusText;
+	/** Over his health, while he is wearing any. */
+	UPROPERTY() TObjectPtr<UProgressBar> ArmourBar;
 	UPROPERTY() TObjectPtr<UVerticalBox> MissionBox;
 	UPROPERTY() TObjectPtr<UTextBlock> PhoneNotificationText;
 	UPROPERTY() TObjectPtr<URANDMinimapWidget> Minimap;

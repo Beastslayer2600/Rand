@@ -6,6 +6,7 @@
 
 #include "RANDPlaytest.h"
 #include "RANDCharacter.h"
+#include "RANDCity.h"
 #include "RANDCharacter_NPC.h"
 #include "RANDHUD.h"
 #include "RANDMapWidget.h"
@@ -124,7 +125,9 @@ void URANDPlaytest::MapLab()
 				bOk &= FMath::Min(FMath::Abs(Off.X), FMath::Abs(Off.Y)) < 1.0;
 				bOk &= FVector2D::Distance(URANDNavigatorComponent::OnStreet((Path[i] + Path[i - 1]) * 0.5), (Path[i] + Path[i - 1]) * 0.5) < 1.0;
 			}
-			const double Blocks = FMath::Abs(From.X - To.X) + FMath::Abs(From.Y - To.Y);
+			// Out of the estate there is one way, up the drive: that far and back again is nobody's fault.
+			const double Drive = URANDCity::InGarden(From) != URANDCity::InGarden(To) ? 2.0 * (RANDStreets::DriveEnd - RANDStreets::DriveStart) : 0.0;
+			const double Blocks = FMath::Abs(From.X - To.X) + FMath::Abs(From.Y - To.Y) + Drive;
 			if (Length - Blocks > Worst) { Worst = Length - Blocks; Longest1 = A.Name + TEXT(" to ") + B.Name; }
 			if (!bOk) { ++Bad; Say(A.Name + TEXT(" to ") + B.Name + TEXT(" is broken")); }
 		}

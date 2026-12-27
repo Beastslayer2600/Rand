@@ -1,6 +1,9 @@
 // Copyright Fortitudo Studio. All Rights Reserved.
 
 #include "RANDNavigator.h"
+#include "RANDHome.h"
+#include "RANDHomePlot.h"
+#include "RANDShop.h"
 #include "HealthComponent.h"
 #include "RANDCharacter.h"
 #include "RANDCharacter_NPC.h"
@@ -343,6 +346,12 @@ TArray<FRANDPlace> URANDNavigatorComponent::GetPlaces() const
 	for (ARANDProperty* Home : Homes)
 	{
 		const bool bHouse = !Home->RestOffset.IsZero();
+		if (Home->bPlot)
+		{
+			Add(Home->bIsOwned ? ERANDPlace::Home : ERANDPlace::ForSale, Home->bIsOwned ? TEXT("Your own place") : TEXT("Plot in Parktown"),
+				Home->bIsOwned ? FString(TEXT("The ground is yours. Build at the board inside the gate.")) : FString::Printf(TEXT("Walled, empty, and yours to build on for %s."), *ARANDHUD::Rand(Home->PurchasePrice)), Home->GetDoor(), Home);
+			continue;
+		}
 		const FString What = bHouse ? TEXT("A bed, a garage, a gun wall and a range.") : TEXT("A room to rest in, and rent every hour.");
 		Add(Home->bIsOwned ? ERANDPlace::Home : ERANDPlace::ForSale, bHouse ? FString::Printf(TEXT("Safehouse (%s)"), *Home->PropertyName) : Home->PropertyName,
 			What + (Home->bIsOwned ? TEXT(" It is yours.") : *FString::Printf(TEXT(" For sale at the door: %s."), *ARANDHUD::Rand(Home->PurchasePrice))), Home->GetDoor(), Home);
@@ -368,6 +377,11 @@ TArray<FRANDPlace> URANDNavigatorComponent::GetPlaces() const
 		if (!It->bOwned || It->IsOccupied()) continue;
 		if (!Car || FVector::DistSquared(It->GetActorLocation(), Him->GetActorLocation()) < FVector::DistSquared(Car->GetActorLocation(), Him->GetActorLocation())) Car = *It;
 	}
+	for (TActorIterator<ARANDShop> It(GetWorld()); It; ++It)
+	{
+		static const ERANDPlace Kinds[] = { ERANDPlace::Food, ERANDPlace::Medic, ERANDPlace::Guns, ERANDPlace::Clothes, ERANDPlace::Dealer, ERANDPlace::Workshop };
+		Add(Kinds[static_cast<int32>(It->Kind)], It->ShopName, It->GetLine(), It->GetDoor());
+	}
 	if (Car) Add(ERANDPlace::Car, TEXT("Your car"), TEXT("The nearest one that is yours."), Car->GetActorLocation());
 	return Out;
 }
@@ -380,7 +394,7 @@ bool URANDNavigatorComponent::CanTravelTo(const ARANDProperty* Home, FString& Ou
 	if (!Him || !Home) return false;
 	OutWhy.Reset();
 	// The safehouse is always open to him as far as the drive; the rest he has to own.
-	if (!Home->bIsOwned && Home->RestOffset.IsZero()) OutWhy = FString::Printf(TEXT("Not yours yet. Buy it at the door for %s."), *ARANDHUD::Rand(Home->PurchasePrice));
+	if (!Home->bIsOwned && (Home->bPlot || Home->RestOffset.IsZero())) OutWhy = FString::Printf(TEXT("Not yours yet. Buy it at the door for %s."), *ARANDHUD::Rand(Home->PurchasePrice));
 	else if (Him->GetHealthComponent()->IsDead() || (HUD && HUD->IsInDialogue())) OutWhy = TEXT("Not now.");
 	else if (Him->GetWantedComponent()->GetHeatLevel(EAgency::SAPS) >= EHeatLevel::Wanted) OutWhy = TEXT("Not with the police behind you. Lose them first.");
 	else if (Steps && Steps->IsUrgent()) OutWhy = TEXT("Not while the clock is running on this job.");

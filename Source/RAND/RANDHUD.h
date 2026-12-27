@@ -65,6 +65,8 @@ public:
 	URANDPhoneWidget* GetPhoneWidget() const { return PhoneWidget; }
 	URANDMenuWidget* GetMenuWidget() const { return MenuWidget; }
 	class URANDMapWidget* GetMapWidget() const { return MapWidget; }
+	class URANDShopWidget* GetShopWidget() const { return ShopWidget; }
+	class URANDBuildWidget* GetBuildWidget() const { return BuildWidget; }
 
 	void ShowDialogue(URANDDialogueComponent* Dialogue);
 	bool IsInDialogue() const;
@@ -101,6 +103,8 @@ private:
 	UPROPERTY() TObjectPtr<URANDDialogueWidget> DialogueWidget;
 	UPROPERTY() TObjectPtr<URANDMenuWidget> MenuWidget;
 	UPROPERTY() TObjectPtr<class URANDMapWidget> MapWidget;
+	UPROPERTY() TObjectPtr<class URANDShopWidget> ShopWidget;
+	UPROPERTY() TObjectPtr<class URANDBuildWidget> BuildWidget;
 
 	UPROPERTY() TObjectPtr<UInputMappingContext> PhoneMappingContext;
 	UPROPERTY() TObjectPtr<UInputAction> TogglePhoneAction;

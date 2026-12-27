@@ -104,6 +104,12 @@ public:
 	bool IsHostile() const;
 	/** Guards a place: goes no further from his post than this. 0 for everyone else. */
 	float Leash = 0.0f;
+	/** Stands where he was put and goes nowhere: behind a counter, at a gate. */
+	bool bPosted = false;
+	/** A hawker: which ERANDSpot's wares. Nothing: he only stands there. */
+	int32 Sells = INDEX_NONE;
+	/** How fast he walks when nothing is the matter. */
+	float Pace = 165.0f;
 	/** When Andre last hurt him. */
 	double HurtAt = -100.0;
 

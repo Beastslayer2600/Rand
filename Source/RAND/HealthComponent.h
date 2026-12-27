@@ -52,6 +52,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Health")
 	void Revive(float Amount = -1.0f);
 
+	/** Body armour, 0 to 100. It takes two thirds of every hit until it is spent. */
+	float GetArmour() const { return Armour; }
+	void SetArmour(float Amount);
+
 	UPROPERTY(BlueprintAssignable, Category = "Health")
 	FOnHealthChanged OnHealthChanged;
 
@@ -63,6 +67,7 @@ protected:
 
 private:
 	float CurrentHealth = 0.0f;
+	float Armour = 0.0f;
 	bool bDead = false;
 	double LastHurt = -100.0;
 	FTimerHandle RegenTimer;

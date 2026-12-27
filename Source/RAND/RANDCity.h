@@ -17,6 +17,8 @@ namespace RANDStreets
 	inline constexpr double DriveX = 3600.0, DriveStart = 10800.0, DriveEnd = 16600.0;
 }
 
+enum class ERANDSignal : uint8 { Green, Amber, Red };
+
 /** The parts of town. Each has its own buildings and its own people. */
 UENUM(BlueprintType)
 enum class ERANDArea : uint8 { Marshalltown, Braamfontein, Hillbrow, Maboneng, Fordsburg, Parktown, CityDeep, Highveld };
@@ -54,6 +56,14 @@ public:
 	UFUNCTION(BlueprintPure, Category = "City") static ERANDArea AreaAt(FVector2D P);
 	UFUNCTION(BlueprintPure, Category = "City") static FString AreaName(ERANDArea Area);
 	UFUNCTION(BlueprintPure, Category = "City") static FString StreetName(bool bAcross, int32 Line);
+	/** Robots stand where at least three streets meet, except between gardens. M_Robot (make_street.py) shows the same clock. */
+	UFUNCTION(BlueprintPure, Category = "City") static bool HasRobots(int32 I, int32 J);
+	UFUNCTION(BlueprintPure, Category = "City") static float SignalSeconds() { return 26.0f; }
+	UFUNCTION(BlueprintPure, Category = "City") static float SignalGreen() { return 0.41f; }
+	/** How far this crossing is ahead of the clock, as a part of one round: a car at town speed finds the next one green. */
+	UFUNCTION(BlueprintPure, Category = "City") static float SignalOffset(int32 I, int32 J);
+	/** bAcross: for traffic going east or west. */
+	static ERANDSignal Signal(int32 I, int32 J, bool bAcross, double Now);
 	/** Which street runs nearest to that coordinate. */
 	static int32 Nearest(const double* Lines, double At);
 	static FBox2D Bounds() { return FBox2D(FVector2D(RANDStreets::X[0], RANDStreets::Y[0]), FVector2D(RANDStreets::X[RANDStreets::N - 1], RANDStreets::Y[RANDStreets::N - 1])); }

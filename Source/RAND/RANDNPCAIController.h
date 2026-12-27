@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "AIController.h"
+#include "RANDErrands.h"
 #include "RANDNPCAIController.generated.h"
 
 class UBlackboardComponent;
@@ -36,6 +37,16 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "AI")
 	void NotifyCrimeWitnessed();
 
+	/** Standing about, with time for somebody. */
+	bool IsIdle() const { return State == EAIState::Idle && !bTalking; }
+	/** Somebody he knows is on his way over: wait for him, and turn to him. */
+	void WaitFor(ARANDCharacter_NPC* Who, float Seconds);
+	/** What he is doing, for the playtest. */
+	const FRANDErrand& GetErrand() const { return Errand; }
+	bool IsThere() const { return bThere; }
+	/** How many errands he has finished. */
+	int32 GetDone() const { return Done; }
+
 	static const FName Key_HomeLocation;
 	static const FName Key_PatrolRadius;
 	static const FName Key_PlayerNearby;
@@ -64,11 +75,26 @@ private:
 
 	FVector HomeLocation = FVector::ZeroVector;
 	FTimerHandle IdleTimer;
+	FTimerHandle TalkTimer;
+	FRANDErrand Errand;
+	int32 Leg = 0, Done = 0, Waited = 0, ChatLine = 0;
+	bool bThere = false, bTalking = false, bAnswer = false;
+	/** Inside MoveToLocation: a goal he is standing on reports back before the call returns. */
+	bool bAsking = false;
+	FRotator HomeFacing = FRotator::ZeroRotator;
 
 	void SetupBlackboard(const FVector& Home);
 	void EnterIdle();
 	void BeginPatrol();
 	void GoToPatrolPoint();
+	/** The next stretch of the way, or what he came for. */
+	void NextLeg();
+	void Arrive();
+	void Stand(float Seconds);
+	/** Turns on the spot. Null lets the legs decide again. */
+	void LookAt(const FVector* Where);
+	void SayToFriend();
+	void HandleGunPointed();
 	void UpdateProximity();
 	void HandleCrimeReaction();
 	void UpdateWantedPursuit();

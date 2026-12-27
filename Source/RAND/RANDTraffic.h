@@ -12,7 +12,7 @@ class UBoxComponent;
 class UStaticMeshComponent;
 
 /**
- * ARANDTaxi — a minibus taxi built from boxes. Parked at the rank or driven by
+ * ARANDTaxi — a minibus taxi. Parked at the rank or driven by
  * ARANDTraffic. The crash solver treats the Taxi tag as 1.9 tonnes that can be
  * shoved, at which point it stops being driven and is just a thing in the road.
  */
@@ -32,10 +32,11 @@ protected:
 
 	UPROPERTY(VisibleAnywhere, Category = "Taxi") TObjectPtr<UStaticMeshComponent> Shell;
 	UPROPERTY(VisibleAnywhere, Category = "Taxi") TArray<TObjectPtr<UStaticMeshComponent>> Parts;
+	UPROPERTY(VisibleAnywhere, Category = "Taxi") TObjectPtr<UStaticMeshComponent> Body;
 };
 
 /**
- * ARANDTrafficCar — a coupe on rails: only meshes and a box, so a street full of
+ * ARANDTrafficCar — a car on rails: only meshes and a box, so a street full of
  * them costs little. Becomes a real ARANDVehicle, at the same speed, the moment
  * somebody is about to hit it or pulls the door open.
  */
@@ -48,7 +49,11 @@ public:
 	ARANDTrafficCar();
 
 	FLinearColor Paint = FLinearColor(0.3f, 0.3f, 0.3f);
+	/** Which car: RANDCars. ApplyPaint reads it. */
+	int32 Model = 0;
 	float Speed = 0.0f;
+	/** At the kerb with nobody in it. */
+	bool bParked = false;
 
 	/** Swaps itself for the full car. Null if there was no room. */
 	ARANDVehicle* BecomeReal();
@@ -85,10 +90,14 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Traffic") float LaneOffset = 330.0f;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Traffic") float JunctionHalf = 860.0f;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Traffic") int32 Cars = 12;
+	/** Cars standing at the kerbs near him: anybody's, until he takes one. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Traffic") int32 MostParked = 16;
 
 	/** How many are on the road, and how far they have driven altogether (for the playtest bot). */
 	int32 CountMoving() const;
+	int32 CountParked() const { return Parked.Num(); }
 	AActor* FindDriving(TSubclassOf<AActor> Kind) const;
+	ARANDTrafficCar* FindParked(const FVector& To) const;
 	double TotalDistance = 0.0;
 	/** One line per driver: where, how fast, what for. */
 	TArray<FString> Describe() const;
@@ -108,6 +117,8 @@ private:
 		int32 X = 0, Y = 0, Dir = 0, NextDir = 0;   // heading for junction X,Y; leaving it towards NextDir
 		float Along = 0.0f;                          // distance on the current piece
 		bool bTurning = false;
+		bool bHolds = false;                         // the junction ahead is his to cross
+		float Pause = 0.0f;                          // a taxi letting somebody out, wherever it happens to be
 		FVector Off = FVector::ZeroVector;           // still this far off its line after a bump
 		float OffYaw = 0.0f, Rest = 0.0f;
 		float Speed = 0.0f, Cruise = 1100.0f, Clear = 0.0f, Waited = 0.0f, NextLook = 0.0f, Stuck = 0.0f;
@@ -115,7 +126,16 @@ private:
 	TArray<FDriver> Drivers;
 	TArray<FDriver> Shaken;                          // taxis somebody hit, until they drive on or are swept up
 	void Recover(float Dt);
-	TMap<int32, int32> Junctions;                    // junction -> driver holding it
+	/** Somebody is crossing the junction ahead whose way would cut this one's. */
+	bool IsTaken(const FDriver& D) const;
+	bool bRobotsWork = true;                         // not during load shedding: then everybody takes turns
+	struct FParkedCar { TWeakObjectPtr<ARANDTrafficCar> Body; int32 Slot = 0; };
+	TArray<FParkedCar> Parked;
+	TArray<FVector2D> KeepClear;                     // shop doors and the like: nobody parks there
+	float KerbIn = 0.0f;
+	void WatchKerbs(bool bFirst);
+	/** Where he was a moment ago: streets away means he has only just arrived here. */
+	FVector Was = FVector::ZeroVector;
 	TArray<TWeakObjectPtr<ARANDVehicle>> Abandoned;
 	float RefillIn = 5.0f;
 
@@ -127,4 +147,6 @@ private:
 	float LookAhead(FDriver& D) const;
 	void MakeRoomForCrashes();
 	void Tidy();
+	/** Every body stays loaded: a street must not stutter when a new kind of car turns up. */
+	UPROPERTY() TArray<TObjectPtr<class UStaticMesh>> Bodies;
 };

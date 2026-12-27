@@ -35,6 +35,7 @@ SHOPS = [
     ((14400, 0), (-1, -1), "Dealer", "Rissik Motors"), ((-21600, 0), (1, -1), "Dealer", "Ferreira Exotics"),
     ((-14400, 14700), (1, -1), "Workshop", "Bra Solly's Workshop"), ((0, -21600), (1, 1), "Workshop", "Smit Street Tyre & Exhaust"),
 ]
+PLOT, PLOT_HALF = (-14400.0, -21600.0), 2350.0        # where he builds his own house: the middle, and out to the wall
 
 
 class Plan:
@@ -45,9 +46,11 @@ class Plan:
         self.floors = []        # surface, x0, y0, x1, y1, thickness over the pavement
         self.lamps = []         # x, y, lit
         self.trees = []         # kind, x, y, scale, yaw
+        self.shrubs = []        # kind, x, y, scale
         self.walls = []         # surface, x, y, sx, sy, height (standing on the pavement)
         self.kerbs = []         # x, y, sx, sy
         self.containers = []    # number, x, y, z, yaw
+        self.lots = []          # x, y, yaw, width, depth, area: a gap in a row, with a painted wall at the back
         self.lake = None
 
 
@@ -67,7 +70,10 @@ def furnish(p, rng, block, area):
             u = a0 + (a1 - a0) * (k + 0.5) / n
             p.lamps.append((at, u, lit % 2 == 0) if along else (u, at, lit % 2 == 0))
             lit += 1
-    kind, every = {"Parktown": ("Jacaranda", 1500), "Highveld": ("Jacaranda", 1500), "CityDeep": (None, 0), "Hillbrow": ("WildFig", 3600)}.get(area, ("Jacaranda", 2700))
+    kind, every = {"Parktown": ("Jacaranda", 1500), "Highveld": ("Jacaranda", 1500), "CityDeep": (None, 0), "Hillbrow": ("Plane", 3000), "Braamfontein": ("Plane", 2400), "Fordsburg": ("Palm", 3600)}.get(area, ("Jacaranda", 2700))
+    for _ in range(int((w + h) / 700)):       # weeds in the cracks along the kerb
+        along, side = rng.random(), rng.randrange(4)
+        p.shrubs.append((rng.choice(("Weeds1", "Weeds1", "Veld2")), *[(x0 + w * along, y0 + 55), (x1 - 55, y0 + h * along), (x0 + w * along, y1 - 55), (x0 + 55, y0 + h * along)][side], rng.uniform(0.4, 0.9)))
     if kind:
         for a0, a1, at, along in ((x0, x1, y0 + 200, 0), (y0, y1, x1 - 200, 1), (x0, x1, y1 - 200, 0), (y0, y1, x0 + 200, 1)):
             u = a0 + every * 0.5
@@ -108,6 +114,9 @@ def town(p, rng, block, area, decks, skip=()):
         for i in range(n):
             u = -free / 2 + free * (i + 0.5) / n
             x, y, yaw = [(cx + u, y0 + SETBACK + DEEP / 2, 0), (x1 - SETBACK - DEEP / 2, cy + u, 90), (cx + u, y1 - SETBACK - DEEP / 2, 180), (x0 + SETBACK + DEEP / 2, cy + u, 270)][side]
+            if rng.random() < {"Maboneng": 0.22, "Fordsburg": 0.16, "Hillbrow": 0.08}.get(area, 0.05):
+                p.lots.append((x, y, yaw, free / n - 30, DEEP, area))
+                continue
             p.buildings.append((deal("row"), x, y, KERB, yaw, (k, 1, 1), area))
     # The yard inside the big blocks: somebody parks there, somebody keeps a container there.
     dx, dy = (x1 - x0) / 2 - SETBACK - CORNER, (y1 - y0) / 2 - SETBACK - CORNER
@@ -149,13 +158,35 @@ def suburb(p, rng, block):
             if abs(y - cy) < hd / 2 + 60:
                 y = cy + s * (hd / 2 + 60)
             p.buildings.append((name, x, y, KERB + 4, 0 if s < 0 else 180, (1, 1, 1), "Parktown"))
+            for u0, u1 in ((left + 90, gate - 330), (gate + 330, left + lot - 90)):      # a hedge behind the garden wall, or bougainvillea over it
+                u, what = u0, rng.choice(("Hedge1", "HedgeBloom", "Shrub2", None))
+                while what and u < u1 - 150:
+                    p.shrubs.append((what, u + 150, front - s * 70, rng.uniform(0.9, 1.15)))
+                    u += 290
+            for _ in range(rng.randint(2, 5)):
+                p.shrubs.append((rng.choice(("Shrub1", "Shrub2", "Aloe1", "Aloe1")), left + rng.uniform(200, lot - 200), front - s * rng.uniform(180, 760), rng.uniform(0.55, 0.95)))
             for _ in range(rng.randint(1, 2)):
                 tx, ty = left + rng.uniform(300, lot - 300), front - s * rng.uniform(330, 700)
                 if abs(tx - gate) > 330:
-                    p.trees.append((rng.choice(["Jacaranda", "WildFig", "WildFig"]), tx, ty, rng.uniform(0.75, 1.05), rng.uniform(0, 360)))
+                    p.trees.append((rng.choice(["Jacaranda", "WildFig", "Plane", "Palm"]), tx, ty, rng.uniform(0.70, 0.95), rng.uniform(0, 360)))
             back = abs(cy - y) - hd / 2
             if back > 700:
                 p.trees.append(("WildFig", left + rng.uniform(400, lot - 400), y - s * (hd / 2 + back * 0.55), rng.uniform(0.8, 1.1), rng.uniform(0, 360)))
+
+
+def plot(p, block):
+    """The one he can buy and build on: lawn and a wall, with a gap to the south for the gate (RANDGate)."""
+    x0, y0, x1, y1 = block
+    cx, cy = PLOT
+    h = PLOT_HALF
+    p.floors.append(("grass", cx - h, cy - h, cx + h, cy + h, 2))
+    p.floors.append(("pave", cx - 500, cy + h - 100, cx + 500, y1 - 20, 3))
+    for x in (cx - h, cx + h):
+        p.walls.append(("White", x, cy, 26, 2 * h + 26, 250))
+    p.walls.append(("White", cx, cy - h, 2 * h - 26, 26, 250))
+    for s in (-1, 1):
+        p.walls.append(("White", cx + s * (h + 560) / 2, cy + h, h - 560, 26, 250))
+        p.walls.append(("Raw", cx + s * 590, cy + h, 60, 60, 330))
 
 
 def works(p, rng, block):
@@ -223,7 +254,12 @@ def park(p, rng, block):
             continue
         if any(math.hypot(x - t[1], y - t[2]) < 620 for t in p.trees[-150:]):
             continue
-        p.trees.append((rng.choice(["Jacaranda", "WildFig", "WildFig"]), x, y, rng.uniform(0.85, 1.35), rng.uniform(0, 360)))
+        p.trees.append((rng.choice(["Jacaranda", "Jacaranda", "WildFig", "Plane", "Plane"]), x, y, rng.uniform(0.85, 1.25), rng.uniform(0, 360)))
+    for _ in range(420):
+        x, y = rng.uniform(x0 + 450, x1 - 450), rng.uniform(y0 + 450, y1 - 450)
+        if abs(x - cx) < 3400 and abs(y - cy + 900) < 2600 or abs(y - cy - 3075) < 260 or abs(x - cx) < 260:
+            continue
+        p.shrubs.append((rng.choice(("Weeds1", "Weeds1", "Weeds1", "Veld2", "Shrub1")), x, y, rng.uniform(0.6, 1.1)))
 
 
 def make(blocks, area_of):
@@ -244,6 +280,8 @@ def make(blocks, area_of):
             depot(p, rng, block)
         elif abs(cx - 29800) < 10 and abs(cy) < 10:
             p.floors.append(("plaza", x0 + 420, y0 + 420, x1 - 420, y1 - 420, 3))     # Ponte stands here
+        elif abs(cx - PLOT[0]) < 10 and abs(cy - PLOT[1]) < 10:
+            plot(p, block)
         elif area == "Parktown":
             suburb(p, rng, block)
         elif area == "CityDeep":

@@ -20,6 +20,8 @@
 #include "RANDSARSComponent.h"
 #include "RANDVehicle.h"
 #include "RANDProperty.h"
+#include "RANDHome.h"
+#include "RANDHomePlot.h"
 #include "RANDMissionManager.h"
 #include "RANDMission_Consultation.h"
 #include "RANDCampaignDirector.h"
@@ -239,6 +241,20 @@ bool URANDSaveGameManager::SaveGame(bool bAuto)
 		Save->TurfFellDay = It->GetFellDay();
 		Save->bTurfTold = It->WasTold();
 	}
+	if (const URANDHomeComponent* Home = URANDHomeComponent::Get(this))
+	{
+		Save->Cars = Home->DescribeCars();
+		Save->HouseUpgrades = Home->GetUpgrades();
+		Save->HouseWalls = Home->GetWalls();
+	}
+	if (const ARANDHomePlot* Plot = ARANDHomePlot::Get(this))
+	{
+		Save->PlotPlan = Plot->GetPlan();
+		Save->PlotCoat = Plot->GetCoat();
+	}
+	Save->Armour = Player->GetHealthComponent()->GetArmour();
+	Save->Kits = Player->Kits;
+	Save->Outfit = Player->GetOutfit();
 	return UGameplayStatics::SaveGameToSlot(Save, URANDSaveGame::GetSlotName(bAuto), 0);
 }
 
@@ -308,6 +324,20 @@ bool URANDSaveGameManager::LoadGame(const FString& Slot)
 	{
 		It->SetOwned(Save->OwnedBusinesses.ContainsByPredicate(
 			[&It](const FRANDBusiness& B) { return B.BusinessName == It->PropertyName; }));
+	}
+	// The house before the cars that stand in it.
+	if (ARANDHomePlot* Plot = ARANDHomePlot::Get(this)) Plot->Load(Save->PlotPlan, Save->PlotCoat);
+	if (URANDHomeComponent* Home = URANDHomeComponent::Get(this))
+	{
+		Home->Load(Save->HouseUpgrades, Save->HouseWalls);
+		Home->RestoreCars(Save->Cars);
+	}
+	if (ARANDCharacter* Player = ARANDCharacter::Get(this))
+	{
+		Player->GetHealthComponent()->Revive(); // a gym makes him bigger than he was a moment ago
+		Player->GetHealthComponent()->SetArmour(Save->Armour);
+		Player->Kits = FMath::Clamp(Save->Kits, 0, ARANDCharacter::MaxKits);
+		Player->SetOutfit(Save->Outfit);
 	}
 	for (TActorIterator<ARANDShootingRange> It(GetWorld()); It; ++It)
 	{

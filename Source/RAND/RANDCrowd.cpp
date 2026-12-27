@@ -16,8 +16,8 @@
 
 namespace
 {
-	/** Nobody appears nearer than this, nor nearer than Seen where he is looking. */
-	constexpr double Closest = 3200.0, Seen = 7500.0, Furthest = 9500.0, Gone = 13000.0;
+	/** Nobody appears nearer than this, nor nearer than CrowdSeen where he is looking. */
+	constexpr double CrowdNear = 3200.0, CrowdSeen = 7500.0, CrowdFar = 9500.0, CrowdGone = 13000.0;
 
 	/** Out of a hundred: criminals, police. The rest are only going somewhere. */
 	struct FMix { int32 Crooks, Police; };
@@ -68,22 +68,22 @@ int32 URANDCrowd::Count() const
 	return Out;
 }
 
-bool URANDCrowd::AddOne(const FVector& Him, const FVector& Way)
+bool URANDCrowd::AddOne(const FVector& Him, const FVector& Way, bool bArrived)
 {
 	UNavigationSystemV1* Nav = UNavigationSystemV1::GetCurrent(GetWorld());
 	if (!Nav) return false;
 	// Somewhere on the pavement along a street near him, rather further on if he is driving.
 	const FVector2D About(Him + Way);
-	const FVector2D Off = FVector2D(1.0, 0.0).GetRotated(FMath::FRandRange(0.0f, 360.0f)) * FMath::FRandRange(Closest, Furthest);
+	const FVector2D Off = FVector2D(1.0, 0.0).GetRotated(FMath::FRandRange(0.0f, 360.0f)) * FMath::FRandRange(bArrived ? 900.0 : CrowdNear, CrowdFar);
 	const FVector2D Near = About + Off;
 	const bool bAcross = FMath::RandBool();
 	const int32 Line = bAcross ? URANDCity::Nearest(RANDStreets::Y, Near.Y) : URANDCity::Nearest(RANDStreets::X, Near.X);
 	const double Kerb = (FMath::RandBool() ? 1.0 : -1.0) * (RANDStreets::RoadWidth * 0.5 + FMath::FRandRange(180.0f, 420.0f));
 	const FVector2D Spot = bAcross ? FVector2D(Near.X, RANDStreets::Y[Line] + Kerb) : FVector2D(RANDStreets::X[Line] + Kerb, Near.Y);
 	const double Away = FVector2D::Distance(Spot, FVector2D(Him));
-	if (Away < Closest || Away > Gone - 1000.0 || URANDCity::InGarden(Spot) || !URANDCity::Bounds().ExpandBy(1100.0).IsInside(Spot)) return false;
+	if (Away < (bArrived ? 900.0 : CrowdNear) || Away > CrowdGone - 1000.0 || URANDCity::InGarden(Spot) || !URANDCity::Bounds().ExpandBy(1100.0).IsInside(Spot)) return false;
 	const APlayerController* PC = GetWorld()->GetFirstPlayerController();
-	if (PC && PC->PlayerCameraManager && Away < Seen)
+	if (PC && PC->PlayerCameraManager && Away < CrowdSeen && !bArrived)
 	{
 		const FVector2D Look(PC->PlayerCameraManager->GetCameraRotation().Vector());
 		if ((Look.GetSafeNormal() | (Spot - FVector2D(Him)).GetSafeNormal()) > 0.45) return false;
@@ -122,14 +122,16 @@ void URANDCrowd::TickComponent(float DeltaTime, ELevelTick TickType, FActorCompo
 		if (One && !One->GetHealthComponent()->IsDead())
 		{
 			const double Away = FVector::Dist2D(One->GetActorLocation(), Him);
-			if (Away < Gone || One->IsHostile() || (Away < Gone * 1.6 && One->WasRecentlyRendered(1.0f))) continue;
+			if (Away < CrowdGone || One->IsHostile() || (Away < CrowdGone * 1.6 && One->WasRecentlyRendered(1.0f))) continue;
 			One->Destroy();
 		}
 		People.RemoveAtSwap(i);
 	}
+	const bool bArrived = FVector::Dist2D(Him, Was) > 6000.0;
+	Was = Him;
 	// The people of Marshalltown are there already.
 	if (FMath::Max(FMath::Abs(Him.X), FMath::Abs(Him.Y)) < 13000.0) return;
 	const FVector Way = Andre->GetVehicle() ? (Andre->GetVehicle()->GetVelocity() * 2.5).GetClampedToMaxSize(5000.0) : FVector::ZeroVector;
 	int32 Added = 0;
-	for (int32 Try = 0; Try < 6 && Added < 2 && People.Num() < Wanted; ++Try) Added += AddOne(Him, Way);
+	for (int32 Try = 0; Try < (bArrived ? 60 : 6) && Added < (bArrived ? Wanted : 2) && People.Num() < Wanted; ++Try) Added += AddOne(Him, Way, bArrived);
 }

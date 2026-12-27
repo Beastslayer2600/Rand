@@ -5,6 +5,8 @@
 #include "RANDCharacter.h"
 #include "RANDGunman.h"
 #include "RANDHUD.h"
+#include "RANDHome.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "HealthComponent.h"
 #include "WantedComponent.h"
 #include "BehaviorTree/BehaviorTree.h"
@@ -37,6 +39,7 @@ void ARANDNPCAIController::OnPossess(APawn* InPawn)
 	Super::OnPossess(InPawn);
 	if (!InPawn) return;
 	HomeLocation = InPawn->GetActorLocation();
+	HomeFacing = InPawn->GetActorRotation();
 	SetupBlackboard(HomeLocation);
 	if (BehaviorTreeAsset)
 	{
@@ -52,7 +55,11 @@ void ARANDNPCAIController::OnPossess(APawn* InPawn)
 
 void ARANDNPCAIController::OnUnPossess()
 {
-	if (UWorld* World = GetWorld()) World->GetTimerManager().ClearTimer(IdleTimer);
+	if (UWorld* World = GetWorld())
+	{
+		World->GetTimerManager().ClearTimer(IdleTimer);
+		World->GetTimerManager().ClearTimer(TalkTimer);
+	}
 	Super::OnUnPossess();
 }
 
@@ -90,6 +97,7 @@ void ARANDNPCAIController::Tick(float DeltaSeconds)
 	UpdateProximity();
 	if (bUsingCodeLogic)
 	{
+		HandleGunPointed();
 		HandleCrimeReaction();
 		UpdateWantedPursuit();
 	}
@@ -141,6 +149,8 @@ void ARANDNPCAIController::HandleCrimeReaction()
 	{
 		if (UWorld* World = GetWorld()) World->GetTimerManager().ClearTimer(IdleTimer);
 		State = EAIState::Flee;
+		bTalking = false;
+		LookAt(nullptr);
 		SetRunning(true);
 
 		// Away from Andre, not "home", which may well be where he is standing.
@@ -192,7 +202,8 @@ void ARANDNPCAIController::UpdateWantedPursuit()
 	// Uniformed police answer to street heat; Hawks files are not a foot chase.
 	const EHeatLevel Street = Player->GetWantedComponent()->GetHeatLevel(EAgency::SAPS);
 	const bool bTooFar = NPC->Leash > 0.0f && FVector::Dist2D(HomeLocation, Player->GetActorLocation()) > NPC->Leash;
-	const bool bAfterHim = !bDead && (!NPC->IsLeaving() || (bPolice && NPC->bRecalled)) && (bPolice ? Street >= EHeatLevel::Wanted : NPC->IsHostile());
+	const bool bAfterHim = !bDead && (!NPC->IsLeaving() || (bPolice && NPC->bRecalled)) && (bPolice ? Street >= EHeatLevel::Wanted : NPC->IsHostile())
+		&& !URANDHomeComponent::IsHisGround(this, Player->GetActorLocation()); // nobody follows him in there
 	// At Wanted they want him in cuffs (URANDWantedResponseComponent). Past that, and for anyone who is not police, guns.
 	const bool bShoot = bAfterHim && (!bPolice || Street >= EHeatLevel::Manhunt);
 	if (Gunman && Gunman->IsOut() && !bShoot)
@@ -215,6 +226,8 @@ void ARANDNPCAIController::UpdateWantedPursuit()
 	{
 		// Whatever he was about to wander off to can wait.
 		GetWorld()->GetTimerManager().ClearTimer(IdleTimer);
+		bTalking = false;
+		LookAt(nullptr);
 		StopMovement();
 	}
 	if (bPolice && CanSeePlayer(*NPC, *Player)) Player->GetWantedComponent()->Spotted();
@@ -242,15 +255,142 @@ void ARANDNPCAIController::EnterIdle()
 
 void ARANDNPCAIController::BeginPatrol()
 {
-	// People with something to say stay where the objective marker says they are.
+	// People with something to say stay where the objective marker says they are, and some have a post.
 	const ARANDCharacter_NPC* NPC = Cast<ARANDCharacter_NPC>(GetPawn());
-	if (NPC && NPC->GetDialogueComponent() && NPC->GetDialogueComponent()->HasDialogue())
+	if (NPC && NPC->bPosted && FVector::Dist2D(NPC->GetActorLocation(), HomeLocation) > 140.0)
+	{
+		// Ran from something. It is over: back to his post.
+		State = EAIState::Patrol;
+		LookAt(nullptr);
+		if (MoveToLocation(HomeLocation, 25.0f) == EPathFollowingRequestResult::Failed) EnterIdle();
+		return;
+	}
+	if (!NPC || NPC->bPosted || (NPC->GetDialogueComponent() && NPC->GetDialogueComponent()->HasDialogue()))
 	{
 		EnterIdle();
 		return;
 	}
+	bTalking = false;
+	LookAt(nullptr);
 	State = EAIState::Patrol;
-	GoToPatrolPoint();
+	if (NPC->Leash > 0.0f) { GoToPatrolPoint(); return; } // the yard is his whole beat
+	Errand = RANDErrands::Next(*NPC, HomeLocation);
+	Leg = Waited = 0;
+	bThere = false;
+	if (ARANDCharacter_NPC* Pal = Errand.Friend.Get())
+	{
+		if (ARANDNPCAIController* Other = Cast<ARANDNPCAIController>(Pal->GetController())) Other->WaitFor(Cast<ARANDCharacter_NPC>(GetPawn()), Errand.StayMax + 16.0f);
+	}
+	NextLeg();
+}
+
+void ARANDNPCAIController::NextLeg()
+{
+	if (!Errand.Legs.IsValidIndex(Leg)) { Arrive(); return; }
+	if (Errand.Crosses[Leg] && Waited < 16 && !RANDErrands::IsClear(GetWorld(), GetPawn()->GetActorLocation(), Errand.Legs[Leg]))
+	{
+		// At the kerb until it has gone by, looking up the street for it.
+		++Waited;
+		if (Waited == 1) LookAt(&Errand.Legs[Leg]);
+		GetWorld()->GetTimerManager().SetTimer(IdleTimer, this, &ARANDNPCAIController::NextLeg, 0.8f, false);
+		return;
+	}
+	Waited = 0;
+	LookAt(nullptr);
+	FVector To = Errand.Legs[Leg];
+	FNavLocation On;
+	if (UNavigationSystemV1* Nav = UNavigationSystemV1::GetCurrent(GetWorld()); Nav && Nav->ProjectPointToNavigation(To, On, FVector(260.0f, 260.0f, 250.0f))) To = On.Location;
+	const bool bLast = Leg == Errand.Legs.Num() - 1;
+	bAsking = true;
+	const EPathFollowingRequestResult::Type Got = MoveToLocation(To, bLast ? 40.0f : 90.0f);
+	bAsking = false;
+	if (Got == EPathFollowingRequestResult::Failed) Stand(FMath::FRandRange(IdleMinSeconds, IdleMaxSeconds));
+	else if (Got == EPathFollowingRequestResult::AlreadyAtGoal)
+	{
+		// Not from in here: a string of corners he is standing on would call itself.
+		++Leg;
+		GetWorld()->GetTimerManager().SetTimer(IdleTimer, this, &ARANDNPCAIController::NextLeg, 0.05f, false);
+	}
+}
+
+void ARANDNPCAIController::Arrive()
+{
+	bThere = true;
+	++Done;
+	const float Stay = FMath::FRandRange(Errand.StayMin, Errand.StayMax);
+	if (Errand.Kind != ERANDErrand::Stroll) LookAt(&Errand.Face);
+	if (Errand.Kind == ERANDErrand::Talk)
+	{
+		const ARANDCharacter_NPC* Pal = Errand.Friend.Get();
+		if (Pal && FVector::Dist2D(Pal->GetActorLocation(), GetPawn()->GetActorLocation()) < 260.0)
+		{
+			const FVector Face = Pal->GetActorLocation();
+			LookAt(&Face);
+			bTalking = true;
+			bAnswer = false;
+			ChatLine = FMath::RandHelper(1000);
+			SayToFriend();
+		}
+		else { Stand(1.5f); return; }
+	}
+	Stand(Stay);
+}
+
+void ARANDNPCAIController::Stand(float Seconds)
+{
+	State = EAIState::Idle;
+	GetWorld()->GetTimerManager().SetTimer(IdleTimer, this, &ARANDNPCAIController::BeginPatrol, FMath::Max(0.1f, Seconds), false);
+}
+
+void ARANDNPCAIController::WaitFor(ARANDCharacter_NPC* Who, float Seconds)
+{
+	if (!Who || State == EAIState::Flee || State == EAIState::Pursue) return;
+	StopMovement();
+	Errand = FRANDErrand();
+	Errand.Kind = ERANDErrand::Talk;
+	Errand.Friend = Who;
+	bThere = bTalking = true;
+	const FVector Face = Who->GetActorLocation();
+	LookAt(&Face);
+	Stand(Seconds);
+}
+
+/** A line, his friend's answer, and after a while the next one. Only words he is near enough to overhear are said. */
+void ARANDNPCAIController::SayToFriend()
+{
+	ARANDCharacter_NPC* Pal = Errand.Friend.Get();
+	APawn* Self = GetPawn();
+	const ARANDCharacter* Andre = ARANDCharacter::Get(this);
+	if (!bTalking || State != EAIState::Idle || !Pal || !Self || !Andre || Pal->GetHealthComponent()->IsDead()) return;
+	if (ARANDNPCAIController* Other = Cast<ARANDNPCAIController>(Pal->GetController()); Other && Other->State == EAIState::Idle)
+	{
+		const FVector Me = Self->GetActorLocation();
+		Other->LookAt(&Me);
+	}
+	if (FVector::DistSquared(Andre->GetActorLocation(), Self->GetActorLocation()) < FMath::Square(900.0)) ARANDHUD::Say(this, bAnswer ? Pal : Self, RANDErrands::Chat(ChatLine, bAnswer));
+	if (bAnswer) ++ChatLine;
+	bAnswer = !bAnswer;
+	GetWorld()->GetTimerManager().SetTimer(TalkTimer, this, &ARANDNPCAIController::SayToFriend, bAnswer ? 2.6f : 5.5f, false);
+}
+
+void ARANDNPCAIController::LookAt(const FVector* Where)
+{
+	const ACharacter* Self = Cast<ACharacter>(GetPawn());
+	if (!Self) return;
+	Self->GetCharacterMovement()->bOrientRotationToMovement = !Where;
+	Self->GetCharacterMovement()->bUseControllerDesiredRotation = Where != nullptr;
+	if (Where) SetFocalPoint(FVector(Where->X, Where->Y, Self->GetPawnViewLocation().Z));
+	else ClearFocus(EAIFocusPriority::Gameplay);
+}
+
+/** A gun in the face needs no shot. */
+void ARANDNPCAIController::HandleGunPointed()
+{
+	const ARANDCharacter_NPC* NPC = Cast<ARANDCharacter_NPC>(GetPawn());
+	const ARANDCharacter* Andre = ARANDCharacter::Get(this);
+	if (!NPC || !Andre || bReactedToCrime || State == EAIState::Flee || NPC->NPCType != ENPCType::Civilian || NPC->bPosted || !Andre->IsAimHeld() || NPC->GetDialogueComponent()->HasDialogue()) return;
+	const FVector To = NPC->GetActorLocation() - Andre->GetActorLocation();
+	if (To.SizeSquared() < FMath::Square(1100.0) && (To.GetSafeNormal() | Andre->GetBaseAimRotation().Vector()) > 0.985) NotifyCrimeWitnessed();
 }
 
 void ARANDNPCAIController::GoToPatrolPoint()
@@ -268,9 +408,24 @@ void ARANDNPCAIController::GoToPatrolPoint()
 void ARANDNPCAIController::OnMoveCompleted(FAIRequestID RequestID, const FPathFollowingResult& Result)
 {
 	Super::OnMoveCompleted(RequestID, Result);
-	if (!bUsingCodeLogic) return;
+	if (!bUsingCodeLogic || bAsking) return;
 	if (Result.HasFlag(FPathFollowingResultFlags::NewRequest)) return; // only making way for the next move
 	if (State == EAIState::Pursue) return; // Tick re-issues the chase.
+	const ARANDCharacter_NPC* NPC = Cast<ARANDCharacter_NPC>(GetPawn());
+	if (NPC && NPC->bPosted && State == EAIState::Patrol)
+	{
+		const FVector Ahead = NPC->GetActorLocation() + HomeFacing.Vector() * 500.0;
+		LookAt(&Ahead);
+		EnterIdle();
+		return;
+	}
+	if (State == EAIState::Patrol && NPC && NPC->Leash <= 0.0f && Result.IsSuccess())
+	{
+		++Leg;
+		NextLeg();
+		return;
+	}
+	if (State == EAIState::Idle && bThere) return; // stopped because somebody wants a word
 	EnterIdle();
 }
 

@@ -1,6 +1,7 @@
 // Copyright Fortitudo Studio. All Rights Reserved.
 
 #include "RANDProperty.h"
+#include "RANDHome.h"
 #include "RANDCharacter.h"
 #include "EconomyComponent.h"
 #include "BusinessManager.h"
@@ -72,6 +73,13 @@ void ARANDProperty::SetOwned(bool bHis)
 	for (TActorIterator<ARANDVehicle> It(GetWorld()); It; ++It) if (It->ActorHasTag(Tag)) It->bOwned = bHis;
 }
 
+void ARANDProperty::SetBed(bool bThere, const FVector& Where)
+{
+	bBed = bThere;
+	RestOffset = Where - GetDoor();
+	if (bIsOwned) SetActorLocation(Where);
+}
+
 bool ARANDProperty::IsHis(const UObject* WorldContext, const FString& Name)
 {
 	const UWorld* World = WorldContext ? WorldContext->GetWorld() : nullptr;
@@ -83,13 +91,14 @@ bool ARANDProperty::IsHis(const UObject* WorldContext, const FString& Name)
 FText ARANDProperty::GetInteractionPrompt_Implementation() const
 {
 	if (bIsOwned) return NSLOCTEXT("RANDProperty", "Rest", "[E]  Rest here: heal, cool off, save");
+	if (bPlot) return FText::FromString(FString::Printf(TEXT("[E]  Buy this ground for %s, and build on it"), *ARANDHUD::Rand(PurchasePrice)));
 	if (GetRentPerHour() < 1.0f) return FText::FromString(FString::Printf(TEXT("[E]  Buy %s for %s"), *PropertyName, *ARANDHUD::Rand(PurchasePrice)));
 	return FText::FromString(FString::Printf(TEXT("[E]  Buy %s for %s   (rent %s an hour)"), *PropertyName, *ARANDHUD::Rand(PurchasePrice), *ARANDHUD::Rand(GetRentPerHour())));
 }
 
 float ARANDProperty::GetRentPerHour() const { return RentPerHour > 0.0f ? RentPerHour : MonthlyRentalIncome / GameHoursPerMonth; }
 
-bool ARANDProperty::CanInteract_Implementation(const AActor*) const { return true; }
+bool ARANDProperty::CanInteract_Implementation(const AActor*) const { return !bIsOwned || bBed; }
 
 void ARANDProperty::OnInteract_Implementation(AActor* Interactor)
 {
@@ -123,6 +132,7 @@ void ARANDProperty::OnInteract_Implementation(AActor* Interactor)
 			Wanted->SetHeat(EAgency::SAPS, FMath::Max(0.f, Wanted->GetRawHeat(EAgency::SAPS) - 20.f));
 		}
 		ARANDHUD::Notify(this, TEXT("Rested. The street has forgotten a little."), RANDUI::Good);
+		if (URANDHomeComponent* Home = URANDHomeComponent::Get(this); Home && PropertyName == URANDHomeComponent::House) Home->HandleRested(*Buyer);
 		if (ARANDGameMode* GM = Cast<ARANDGameMode>(UGameplayStatics::GetGameMode(this)))
 		{
 			if (URANDSaveGameManager* Save = GM->GetSaveManager()) Save->SaveGame(true);
@@ -140,7 +150,7 @@ void ARANDProperty::OnInteract_Implementation(AActor* Interactor)
 		ARANDHUD::Notify(this, FString::Printf(TEXT("You are %s short."), *ARANDHUD::Rand(PurchasePrice - Economy->GetBalance())), RANDUI::Bad);
 		return;
 	}
-	ARANDHUD::Banner(this, PropertyName, RestOffset.IsZero() ? TEXT("It's yours. You can rest here.") : TEXT("It's yours. The bed, the car in the garage, and the range out back."), RANDUI::Gold);
+	ARANDHUD::Banner(this, PropertyName, bPlot ? TEXT("It's yours. The plans are inside the gate, on the left.") : RestOffset.IsZero() ? TEXT("It's yours. You can rest here.") : TEXT("It's yours. The bed, the car in the garage, and the range out back."), RANDUI::Gold);
 
 	SetOwned(true);
 	OwnerName = Buyer->GetName();

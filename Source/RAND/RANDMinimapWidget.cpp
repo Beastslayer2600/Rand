@@ -33,7 +33,7 @@ namespace
 	const FBox2D City = URANDCity::Bounds().ExpandBy(RANDStreets::RoadWidth * 0.5);
 	const FBox2D Estate(FVector2D(-2400.0, 14700.0), FVector2D(9600.0, 25000.0));
 	/** As close as the big map goes, and how close it has to be before every place gets its name. Centimetres to a pixel. */
-	constexpr float Closest = 13.0f, NamesFrom = 62.0f;
+	constexpr float ClosestZoom = 13.0f, NamesFrom = 62.0f;
 
 	/** Filled shapes, cut off at the edge of the map and sent to the screen in one go. */
 	struct FInk
@@ -239,7 +239,7 @@ void URANDMinimapWidget::ResetView() { bFitted = bPressed = bDragging = false; }
 
 void URANDMinimapWidget::KeepInside()
 {
-	Scale = FMath::Clamp(Scale, Closest, FitScale());
+	Scale = FMath::Clamp(Scale, ClosestZoom, FitScale());
 	const FVector2D Half = Extent * 0.5 * Scale;
 	const FBox2D All = City.ExpandBy(750.0);
 	for (int32 i = 0; i < 2; ++i)
@@ -252,7 +252,7 @@ void URANDMinimapWidget::KeepInside()
 void URANDMinimapWidget::ZoomBy(float Factor, const FVector2D& AboutLocal)
 {
 	const FVector2D Under = ToWorld(AboutLocal);
-	Scale = FMath::Clamp(Scale * Factor, Closest, FitScale());
+	Scale = FMath::Clamp(Scale * Factor, ClosestZoom, FitScale());
 	Middle += Under - ToWorld(AboutLocal);
 	KeepInside();
 }
@@ -406,7 +406,7 @@ int32 URANDMinimapWidget::NativePaint(const FPaintArgs& Args, const FGeometry& A
 		};
 		for (TActorIterator<ARANDVehicle> It(GetWorld()); It; ++It) if (!It->IsOccupied()) Cars(*It);
 		for (TActorIterator<ARANDTaxi> It(GetWorld()); It; ++It) Cars(*It);
-		for (TActorIterator<ARANDTrafficCar> It(GetWorld()); It; ++It) Cars(*It);
+		for (TActorIterator<ARANDTrafficCar> It(GetWorld()); It; ++It) if (!It->bParked) Cars(*It);
 	}
 	for (TActorIterator<ARANDCharacter_NPC> It(GetWorld()); It; ++It)
 	{

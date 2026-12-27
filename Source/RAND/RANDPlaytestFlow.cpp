@@ -239,11 +239,14 @@ bool URANDPlaytest::WalkTowards(const FVector& To, float Near, float Dt)
 		StuckAt = Total + 1.5f;
 		if (KeysDown.Contains(EKeys::W) && FVector::Dist2D(At, StuckFrom) < 50.0f)
 		{
+			// First a hop to one side and the other; then along whatever it is, a parked car or a stall, until it ends.
 			++Flow.Stuck;
-			Tap(EKeys::SpaceBar);
-			SideStep = Total + 0.6f;
-			bStepLeft = !bStepLeft;
+			++StuckHere;
+			if (StuckHere < 3) Tap(EKeys::SpaceBar);
+			SideStep = Total + (StuckHere < 3 ? 0.6f : 2.6f);
+			if (StuckHere < 4 || StuckHere % 3 == 0) bStepLeft = !bStepLeft;
 		}
+		else StuckHere = 0;
 		StuckFrom = At;
 	}
 	Hold(EKeys::A, Total < SideStep && bStepLeft);

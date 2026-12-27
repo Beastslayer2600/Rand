@@ -81,7 +81,7 @@ class Mat:
 
     def join(self, src, pin, to, slot):
         if not MEL.connect_material_expressions(src, pin, to, slot):
-            print("CITY FAILED wire", self.m.get_name(), type(src).__name__, repr(pin), "->", type(to).__name__, slot, "has", list(MEL.get_material_expression_input_names(to)))
+            raise RuntimeError("CITY FAILED wire %s: %s %r -> %s %s, which has %s" % (self.m.get_name(), type(src).__name__, pin, type(to).__name__, slot, list(MEL.get_material_expression_input_names(to))))
 
     def code(self, text, out, **ins):
         e = self.node(unreal.MaterialExpressionCustom, -350, code=text, output_type=out)
@@ -119,6 +119,7 @@ F2 = unreal.CustomMaterialOutputType.CMOT_FLOAT2
 def surface(name, world):
     """Walls, trim, roofs, tar and paving: a tiling surface, tinted, aged by rain and dust so no two walls match."""
     m = Mat(name)
+    m.m.set_editor_property("used_with_instanced_static_meshes", True)      # kerbs, walls, containers and his own house
     wp = m.node(unreal.MaterialExpressionWorldPosition)
     nrm = m.node(unreal.MaterialExpressionVertexNormalWS)
     seed = m.node(unreal.MaterialExpressionVertexColor)
@@ -149,8 +150,16 @@ return c * lerp(1.0, K.r, 0.7);
 """, F3, D=pale, K=(k, "RGB"), Tint=(m.vec("Tint", (0.8, 0.76, 0.68)), "RGB"), Runs=(runs, "RGB"), Blot=(blot, "RGB"), N=nrm, WP=wp,
                   Age=age, Seed=(seed, "R"), Vary=m.num("Vary", 0.0), World=m.num("World", 1.0 if world else 0.0))
     m.out(base, P.MP_BASE_COLOR)
-    m.out(m.code("return saturate(K.g * Rough + 0.08 * (Blot.g - 0.5));", F1, K=(k, "RGB"), Rough=m.num("Rough", 1.0), Blot=(blot, "RGB")), P.MP_ROUGHNESS)
-    m.out(m.code("return normalize(float3(N.xy * Bump, N.z));", F3, N=(n, "RGB"), Bump=m.num("Bump", 1.0)), P.MP_NORMAL)
+    dry = m.code("return saturate(K.g * Rough + 0.08 * (Blot.g - 0.5));", F1, K=(k, "RGB"), Rough=m.num("Rough", 1.0), Blot=(blot, "RGB"))
+    if world:      # after rain the ground shines, most where it is low
+        pool = m.code("return Wet * saturate(N.z) * smoothstep(0.42, 0.72, B.g + 0.35 * (1.0 - K.b));", F1, Wet=m.city("Wet"), N=nrm, B=(blot, "RGB"), K=(k, "RGB"))
+        m.out(m.code("return lerp(lerp(Dry, 0.42, 0.75 * Wet * saturate(N.z)), 0.07, Pool);", F1, Dry=dry, Wet=m.city("Wet"), N=nrm, Pool=pool), P.MP_ROUGHNESS)
+        m.out(m.code("return normalize(float3(N.xy * Bump * (1.0 - 0.9 * Pool), N.z));", F3, N=(n, "RGB"), Bump=m.num("Bump", 1.0), Pool=pool), P.MP_NORMAL)
+        base = m.code("return B * lerp(1.0, 0.60, Wet * saturate(N.z));", F3, B=base, Wet=m.city("Wet"), N=nrm)
+        m.out(base, P.MP_BASE_COLOR)
+    else:
+        m.out(dry, P.MP_ROUGHNESS)
+        m.out(m.code("return normalize(float3(N.xy * Bump, N.z));", F3, N=(n, "RGB"), Bump=m.num("Bump", 1.0)), P.MP_NORMAL)
     m.out(m.num("Specular", 0.35), P.MP_SPECULAR)
     # The sky light has no lower half, so undersides of canopies go black. This stands in for light off the pavement.
     m.out(m.code("return B * saturate(-N.z) * (0.16 * (1.0 - Night) * float3(1.0, 0.94, 0.85) + 0.05 * Night * Power * float3(1.0, 0.85, 0.6));",
@@ -283,18 +292,31 @@ def road():
 float along = UV.x * Len, v = UV.y * 1600.0;
 float worn = saturate(1.25 * K.b + 0.9 * B.g - 0.55);
 float dash = step(abs(v - 800.0), 7.0) * step(frac(along / 700.0), 0.45);
-float edge = step(abs(abs(v - 800.0) - 725.0), 6.0);
-float3 c = lerp(D, D2, smoothstep(0.35, 0.65, B2.g)) * lerp(0.49, 0.60, saturate(0.65 * B.g + 0.35 * B2.g));
+float edge = step(abs(abs(v - 800.0) - 578.0), 5.0);                 // beyond it people park
+float3 c = lerp(D, D2, smoothstep(0.35, 0.65, B2.g)) * lerp(0.47, 0.60, saturate(0.65 * B.g + 0.35 * B2.g)) * float3(0.97, 1.0, 1.04);
 float lane = abs(abs(v - 800.0) - 380.0);                          // oil down the middle of each lane, polish where wheels run
 c *= 1.0 - Lines * 0.22 * exp(-lane * lane / 3200.0) * (0.5 + 0.5 * B.g);
 c *= 1.0 + Lines * 0.12 * exp(-pow((lane - 85.0) / 30.0, 2.0));
 float gutter = saturate((abs(v - 800.0) - 735.0) / 60.0);
 c = lerp(c, c * float3(0.75, 0.66, 0.54) + float3(0.02, 0.016, 0.01), Lines * gutter);
-return lerp(c, float3(0.56, 0.55, 0.50), Lines * saturate(dash + edge) * worn * 0.85);
-""", F3, UV=uv, Len=ln, Lines=lines, D=(d, "RGB"), D2=(d2, "RGB"), B2=(b2, "RGB"), K=(k, "RGB"), B=(b, "RGB"))
+return lerp(c, float3(0.56, 0.55, 0.50), Lines * saturate(dash + edge) * worn * 0.85) * lerp(1.0, 0.52, Wet);
+""", F3, UV=uv, Len=ln, Lines=lines, D=(d, "RGB"), D2=(d2, "RGB"), B2=(b2, "RGB"), K=(k, "RGB"), B=(b, "RGB"), Wet=m.city("Wet"))
     m.out(base, P.MP_BASE_COLOR)
-    m.out(m.code("return saturate(K.g - 0.10 * B.r);", F1, K=(k, "RGB"), B=(b, "RGB")), P.MP_ROUGHNESS)
-    m.out(n, P.MP_NORMAL, "RGB")
+    # Water stands in the gutters and wherever the tar has sunk, and rings where the rain hits it.
+    pool = m.code("float v = UV.y * 1600.0; return Wet * smoothstep(0.50, 0.74, 0.62 * B.g + 0.38 * B2.g + 0.30 * Lines * saturate((abs(v - 800.0) - 560.0) / 240.0));", F1, UV=uv, B=(b, "RGB"), B2=(b2, "RGB"), Wet=m.city("Wet"), Lines=lines)
+    m.out(m.code("return lerp(lerp(saturate(K.g - 0.10 * B.r), 0.36, 0.8 * Wet), 0.045, Pool);", F1, K=(k, "RGB"), B=(b, "RGB"), Wet=m.city("Wet"), Pool=pool), P.MP_ROUGHNESS)
+    m.out(m.code("""
+float2 q = WP.xy / 46.0, cell = floor(q), s = 0;
+for (int i = 0; i < 4; ++i)
+{
+    float2 c = cell + float2(i & 1, i >> 1);
+    float h = frac(sin(dot(c, float2(127.1, 311.7))) * 43758.5453);
+    float2 at = c + 0.25 + 0.5 * float2(frac(h * 57.0), frac(h * 131.0)) - 0.5;
+    float life = frac(Now * 1.35 + h), r = length(q - at);
+    s += normalize(q - at + 1e-4) * sin((r - life * 0.62) * 34.0) * exp(-pow((r - life * 0.62) * 9.0, 2.0)) * (1.0 - life);
+}
+return normalize(float3(N.xy * (1.0 - 0.92 * Pool) + s * Rain * (0.10 + 0.30 * Pool), N.z));
+""", F3, N=(n, "RGB"), WP=wp, Now=m.node(unreal.MaterialExpressionTime), Rain=m.city("Rain"), Pool=pool), P.MP_NORMAL)
     m.out(m.num("Specular", 0.4), P.MP_SPECULAR)
     return m.done()
 

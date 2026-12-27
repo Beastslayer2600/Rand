@@ -5,6 +5,7 @@
 #include "EngineUtils.h"
 #include "HealthComponent.h"
 #include "RANDHUD.h"
+#include "RANDHome.h"
 #include "RANDPhoneWidget.h"
 #include "RANDUIStyle.h"
 #include "TimeComponent.h"
@@ -81,6 +82,8 @@ void URANDWantedResponseComponent::Pulse()
 	case EHeatLevel::Burned:  Desired = UnitsAtBurned;  break;
 	default: break;
 	}
+	// Behind his own walls they have nothing to do but go home.
+	if (URANDHomeComponent::IsSafe(this)) Desired = 0;
 	EnsureUnitCount(Desired);
 }
 
@@ -157,7 +160,7 @@ ARANDCharacter_NPC* URANDWantedResponseComponent::SpawnUnit(const FVector& Aroun
 void URANDWantedResponseComponent::CheckArrest()
 {
 	ARANDCharacter* Player = ARANDCharacter::Get(this);
-	if (!Player || Player->GetVehicle() || Player->GetHealthComponent()->IsDead()
+	if (!Player || Player->GetVehicle() || Player->GetHealthComponent()->IsDead() || URANDHomeComponent::IsSafe(this)
 		|| Player->GetWantedComponent()->GetHeatLevel(EAgency::SAPS) != EHeatLevel::Wanted)
 	{
 		HeldSeconds = 0.0f;
@@ -208,7 +211,7 @@ void URANDWantedResponseComponent::HandleHourPassed(int32, int32)
 		}
 	}
 
-	if (Player->GetWantedComponent()->GetHeatLevel(EAgency::Rivals) >= EHeatLevel::Wanted && !Player->GetVehicle() && FMath::FRand() < 0.4f)
+	if (Player->GetWantedComponent()->GetHeatLevel(EAgency::Rivals) >= EHeatLevel::Wanted && !Player->GetVehicle() && !URANDHomeComponent::IsSafe(this) && FMath::FRand() < 0.4f)
 	{
 		SendEnforcers(Player->GetWantedComponent()->GetHeatLevel(EAgency::Rivals));
 	}

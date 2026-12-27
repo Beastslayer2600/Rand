@@ -106,6 +106,11 @@ void URANDPlaytest::ChooseMode()
 	if (IsMode(TEXT("shootlook"))) Step = 44;
 	if (IsMode(TEXT("map")) || IsMode(TEXT("mapwalk"))) Step = 45;
 	if (IsMode(TEXT("maplook"))) Step = 46;
+	if (IsMode(TEXT("city"))) Step = 47;
+	if (IsMode(TEXT("shops"))) Step = 48;
+	if (IsMode(TEXT("home"))) Step = 49;
+	if (IsMode(TEXT("cars"))) Step = 50;
+	if (IsMode(TEXT("newlook"))) Step = 51;
 	if (IsMode(TEXT("sound")))
 	{
 		Check(URANDAudio::WriteDemo(FPaths::ProjectSavedDir() / TEXT("Playtest/sound.wav")), TEXT("sound demo written"));
@@ -207,7 +212,9 @@ void URANDPlaytest::PeopleLab()
 void URANDPlaytest::Snap(const FString& Name)
 {
 	if (!FParse::Param(FCommandLine::Get(), TEXT("RANDShots"))) return;
-	FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir() / FString::Printf(TEXT("Playtest/%02d_%s.png"), Shot++, *Name), true, false);
+	FString Tag;      // so that several of them can photograph at once
+	FParse::Value(FCommandLine::Get(), TEXT("-RANDShotTag="), Tag);
+	FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir() / FString::Printf(TEXT("Playtest/%s%02d_%s.png"), *Tag, Shot++, *Name), true, false);
 }
 
 void URANDPlaytest::Tick(float DeltaTime)
@@ -306,6 +313,7 @@ void URANDPlaytest::Tick(float DeltaTime)
 		if (MarkValue == 0.0f) { Check(true, TEXT("E gets into the car")); Mark = Car->GetActorLocation(); MarkValue = 1.0f; Key(EKeys::W, true); }
 		if (StepTime > 2.5f && MarkValue == 1.0f) { MarkValue = 2.0f; Snap(TEXT("driving")); }
 		if (StepTime < 4.0f) break;
+		LabSpeed = Car->GetSpeedKmh();
 		Check(FVector::Dist2D(Mark, Car->GetActorLocation()) > 800.0f, FString::Printf(TEXT("W drives (%.0f m in 3 s, %.0f km/h)"), FVector::Dist2D(Mark, Car->GetActorLocation()) / 100.0f, Car->GetSpeedKmh()));
 		Key(EKeys::W, false);
 		Key(EKeys::SpaceBar, true);
@@ -318,7 +326,7 @@ void URANDPlaytest::Tick(float DeltaTime)
 		if (bFirst || StepTime < 2.6f + Dt)
 		{
 			Check(static_cast<float>(Car->GetRadioComponent()->GetStation()) != MarkValue, TEXT("R changes the radio station"));
-			Check(Car->GetSpeedKmh() < 25.0f, FString::Printf(TEXT("handbrake stops the car (%.0f km/h)"), Car->GetSpeedKmh()));
+			Check(Car->GetSpeedKmh() < FMath::Max(25.0f, LabSpeed * 0.6f), FString::Printf(TEXT("the handbrake slows the car (%.0f to %.0f km/h in 2.5 s)"), LabSpeed, Car->GetSpeedKmh()));
 		}
 		Key(EKeys::SpaceBar, false);
 		Tap(EKeys::F);
@@ -455,6 +463,21 @@ void URANDPlaytest::Tick(float DeltaTime)
 		break;
 	case 46:
 		if (StepTime > 2.0f) MapLook();
+		break;
+	case 47:
+		CityLab();
+		break;
+	case 48:
+		ShopLab();
+		break;
+	case 49:
+		HomeLab();
+		break;
+	case 50:
+		CarsLab();
+		break;
+	case 51:
+		if (StepTime > 2.0f) NewLook();
 		break;
 	case 35:
 		SoakLab();

@@ -105,6 +105,17 @@ public:
 	UPROPERTY(BlueprintReadWrite, Category = "Story")
 	bool bAcceptedBribe = false;
 
+	/** First-aid kits on him: G opens one. */
+	int32 Kits = 0;
+	static constexpr int32 MaxKits = 3;
+	void UseKit();
+
+	/** What he is wearing: his own suit, or one from a tailor. */
+	static constexpr int32 NumOutfits = 5;
+	static const TCHAR* OutfitName(int32 Index);
+	int32 GetOutfit() const { return Outfit; }
+	void SetOutfit(int32 Index);
+
 protected:
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaSeconds) override;
@@ -140,6 +151,7 @@ protected:
 	UPROPERTY() TObjectPtr<UInputAction> AimAction;
 	UPROPERTY() TObjectPtr<UInputAction> CycleAction;
 	UPROPERTY() TObjectPtr<UInputAction> HolsterAction;
+	UPROPERTY() TObjectPtr<UInputAction> KitAction;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Movement", meta = (AllowPrivateAccess = "true"))
 	float WalkSpeed = 400.0f;
@@ -207,6 +219,7 @@ private:
 	int32 NextTracer = 0, NextHole = 0, ShownGun = -1;
 	FTimerHandle TracerTimer;
 
+	int32 Outfit = 0;
 	bool bAimHeld = false, bSprinting = false;
 	double LastShot = -100.0, LastRivalFire = -100.0;
 	void UpdateStance(float DeltaSeconds);
