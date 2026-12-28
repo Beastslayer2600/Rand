@@ -79,6 +79,10 @@ private:
 	FRANDErrand Errand;
 	int32 Leg = 0, Done = 0, Waited = 0, ChatLine = 0;
 	bool bThere = false, bTalking = false, bAnswer = false;
+	/** How long an officer has been looking at somebody who fits what was called in. */
+	float Stare = 0.0f;
+	/** What the walk he is on is for: back to the car, or to look somewhere. When that changes the walk stops. */
+	bool bBoarding = false, bSearching = false;
 	/** Inside MoveToLocation: a goal he is standing on reports back before the call returns. */
 	bool bAsking = false;
 	FRotator HomeFacing = FRotator::ZeroRotator;

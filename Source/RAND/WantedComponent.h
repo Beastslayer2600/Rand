@@ -86,8 +86,42 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Heat|Decay")
 	float RivalsDecayPerGameHour = 2.5f;
 
-	/** An officer has eyes on him: street heat holds while this keeps being called. */
-	void Spotted() { DecayTimer[0] = FMath::Max(DecayTimer[0], 4.0f); }
+	// --- The chase ----------------------------------------------------------
+
+	/** The police are after him: they have him in sight, or are looking for him. */
+	bool IsChased() const { return GetHeatLevel(EAgency::SAPS) >= EHeatLevel::Wanted; }
+	/** Somebody has eyes on him now, and has told the rest. */
+	bool IsSeen() const { return IsHunted() && HiddenFor <= 0.0f; }
+	/** The first of them is near. Until then there is nobody to hide from, and people ring in with where he is going. */
+	bool IsHunted() const { return IsChased() && bHunted; }
+	/** They have been where he was reported for a while and he is not there: from now on they have to use their own eyes. */
+	void SetHunted();
+	/** An officer has eyes on him, here. */
+	void Spotted(const FVector& Where);
+	/** How long he has been out of sight, and how long it takes: they give up after that. */
+	float GetHiddenFor() const { return HiddenFor; }
+	float GetHideNeeded() const;
+	FVector GetLastKnown() const { return LastKnown; }
+	/** Which way he was going there, and how fast. */
+	FVector GetLastWay() const { return LastWay; }
+	/** They look within this of where he was last seen. */
+	float GetSearchRadius() const;
+	/** How far an officer on foot can make him out. Shorter with the street lights off. */
+	float SightRange() const;
+	/** Is he still in the suit, or the car, that was called in? */
+	bool FitsDescription() const;
+	/** They gave up a while ago, but they have not forgotten what he looked like. */
+	bool IsRemembered() const;
+	/** "White bakkie", or "Man in a navy suit". */
+	FString Describe() const;
+
+	/** Fired when they lose him for good. */
+	DECLARE_MULTICAST_DELEGATE(FOnEscaped);
+	FOnEscaped OnEscaped;
+	/** And when somebody rings in about the car that has just raced past. */
+	FOnEscaped OnCaller;
+	/** Slower than this nobody looks up, km/h. */
+	static constexpr float RacingKmh = 70.0f;
 
 	// --- Mutation -----------------------------------------------------------
 
@@ -135,6 +169,23 @@ private:
 
 	float RawHeat[AgencyCount]     = {};
 	float DecayTimer[AgencyCount]  = {};
+
+	float HiddenFor = 0.0f;
+	bool bHunted = false;
+	double LastSpotted = -1000.0, RememberUntil = -1000.0, ChaseSince = -1000.0;
+	FVector LastKnown = FVector::ZeroVector, LastWay = FVector::ZeroVector;
+	/** Seconds he has been racing about in the car they are looking for. */
+	float Racing = 0.0f;
+	/** What was called in. A suit is only known from people who saw him on foot. */
+	struct FLook { int32 Outfit = INDEX_NONE; TWeakObjectPtr<const AActor> Car; int32 Model = INDEX_NONE; FLinearColor Paint = FLinearColor::Black; };
+	FLook Look;
+	void CallIn();
+	/** Somebody has just said where he is and what he looks like, before anybody is told that they want him. */
+	void Report();
+	void TickChase(float DeltaTime);
+	/** Where he is now becomes where he was last known to be. */
+	void Place();
+	bool SomebodyWatches() const;
 
 	/** Converts a raw 0–100 float to the appropriate EHeatLevel bucket. */
 	static EHeatLevel BucketHeat(float Raw);

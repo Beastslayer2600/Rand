@@ -427,14 +427,11 @@ void URANDAudio::TickComponent(float DeltaTime, ELevelTick TickType, FActorCompo
 	const EWeatherState Sky = GM->GetWeatherComponent()->GetWeather();
 	State.Rain = Sky == EWeatherState::Thunderstorm ? 1.0f : Sky == EWeatherState::HeavyRain ? 0.8f : Sky == EWeatherState::LightRain ? 0.35f : 0.0f;
 
+	// The nearest one with its lights on: he hears them coming streets away.
 	float Blue = 0.0f;
-	if (Player->GetWantedComponent()->GetHeatLevel(EAgency::SAPS) >= EHeatLevel::Wanted)
+	for (TActorIterator<ARANDVehicle> It(World); It; ++It)
 	{
-		Blue = 0.25f; // on their way
-		for (TActorIterator<ARANDCharacter_NPC> It(World); It; ++It)
-		{
-			if (It->NPCType == ENPCType::Police) Blue = FMath::Max(Blue, 0.8f / (1.0f + FMath::Square(FVector::Dist(It->GetActorLocation(), Ears) / 2500.0f)));
-		}
+		if (It->IsSirenOn()) Blue = FMath::Max(Blue, 0.85f / (1.0f + FMath::Square(FVector::Dist(It->GetActorLocation(), Ears) / 3600.0f)));
 	}
 	State.Siren = Blue * Inside;
 }

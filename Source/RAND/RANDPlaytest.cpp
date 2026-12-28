@@ -111,6 +111,7 @@ void URANDPlaytest::ChooseMode()
 	if (IsMode(TEXT("home"))) Step = 49;
 	if (IsMode(TEXT("cars"))) Step = 50;
 	if (IsMode(TEXT("newlook"))) Step = 51;
+	if (IsMode(TEXT("chase"))) Step = 52;
 	if (IsMode(TEXT("sound")))
 	{
 		Check(URANDAudio::WriteDemo(FPaths::ProjectSavedDir() / TEXT("Playtest/sound.wav")), TEXT("sound demo written"));
@@ -362,7 +363,7 @@ void URANDPlaytest::Tick(float DeltaTime)
 		if (StepTime < 1.0f) break;
 		Andre->GetWantedComponent()->SetHeat(EAgency::SAPS, 70.0f);
 		const bool bHurt = Andre->GetHealthComponent()->GetHealth() < 100.0f;
-		if (!bHurt && StepTime < 25.0f) break;
+		if (!bHurt && StepTime < 70.0f) break;
 		Check(bHurt, FString::Printf(TEXT("police reach and hit a stationary suspect (%.0f s)"), StepTime));
 		Snap(TEXT("arrest"));
 		Andre->GetWantedComponent()->SetHeat(EAgency::SAPS, 40.0f);
@@ -374,7 +375,7 @@ void URANDPlaytest::Tick(float DeltaTime)
 	case 15: // and at Wanted, with the officers right there, they arrest him instead
 	{
 		const bool bTaken = Andre->GetWantedComponent()->GetRawHeat(EAgency::SAPS) <= 0.0f;
-		if (!bTaken && StepTime < 25.0f)
+		if (!bTaken && StepTime < 60.0f)
 		{
 			Andre->GetWantedComponent()->SetHeat(EAgency::SAPS, 40.0f);
 			break;
@@ -478,6 +479,9 @@ void URANDPlaytest::Tick(float DeltaTime)
 		break;
 	case 51:
 		if (StepTime > 2.0f) NewLook();
+		break;
+	case 52:
+		if (StepTime > 2.0f) ChaseLab();
 		break;
 	case 35:
 		SoakLab();

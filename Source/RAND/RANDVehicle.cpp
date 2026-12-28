@@ -1,6 +1,8 @@
 // Copyright Fortitudo Studio. All Rights Reserved.
 
 #include "RANDVehicle.h"
+#include "Components/PointLightComponent.h"
+#include "Components/TextRenderComponent.h"
 #include "RANDVehicleWheels.h"
 #include "RANDCharacter.h"
 #include "RANDCharacter_NPC.h"
@@ -254,6 +256,26 @@ void ARANDVehicle::BecomeModel()
 	Hull->SetRelativeLocation(FVector(Centre.X, 0.0, 4.0 + (Box.Max.Z - 4.0) / 2.0));
 	Hull->SetBoxExtent(FVector(Half.X - 7.0, Half.Y - 3.0, (Box.Max.Z - 4.0) / 2.0));
 	Headlights->SetRelativeLocation(FVector(Box.Max.X - 12.0, 0.0, 70.0));
+	if (Model == RANDCars::Police)
+	{
+		const auto Letter = [this](const TCHAR* Words, const FVector& At, float Yaw, float Size)
+		{
+			UTextRenderComponent* Text = NewObject<UTextRenderComponent>(this);
+			Text->SetupAttachment(Chassis);
+			Text->SetRelativeLocationAndRotation(At, FRotator(0.0f, Yaw, 0.0f));
+			Text->SetHorizontalAlignment(EHTA_Center);
+			Text->SetVerticalAlignment(EVRTA_TextCenter);
+			Text->SetTextRenderColor(FColor(8, 28, 110));
+			Text->SetWorldSize(Size);
+			Text->SetText(FText::FromString(Words));
+			Text->SetCullDistance(5500.0f);
+			Text->RegisterComponent();
+			Lettering.Add(Text);
+		};
+		Letter(TEXT("POLICE"), FVector(-42.0, 91.2, 55.0), 90.0f, 17.0f);
+		Letter(TEXT("POLICE"), FVector(-42.0, -91.2, 55.0), -90.0f, 17.0f);
+		Letter(TEXT("10111"), FVector(Box.Min.X - 0.5, 0.0, 79.0), 180.0f, 11.0f);
+	}
 	CameraBoom->SetRelativeLocation(FVector(0.0, 0.0, FMath::Max(95.0, Box.Max.Z * 0.72)));
 	CameraBoom->TargetArmLength = 620.0f + FMath::Max(0.0f, static_cast<float>(Box.Max.Z) - 130.0f) * 1.2f;
 	CameraRise = 75.0f + FMath::Max(0.0f, static_cast<float>(Box.Max.Z) - 130.0f) * 0.35f;
@@ -420,11 +442,23 @@ void ARANDVehicle::Tick(float DeltaSeconds)
 	StrikePedestrians();
 	LastVelocity = GetVelocity();
 	const URANDSkyComponent* Sky = URANDSkyComponent::Get(this);
-	const bool bLamps = DriverCharacter && Sky && Sky->GetNight() > 0.3f && Crash->GetDisplacement(FVector(225.0f, 0.0f, 60.0f)).Size() < 45.0f;
+	const bool bLamps = IsOccupied() && Sky && Sky->GetNight() > 0.3f && Crash->GetDisplacement(FVector(225.0f, 0.0f, 60.0f)).Size() < 45.0f;
 	if (Headlights->IsVisible() != bLamps) Headlights->SetVisibility(bLamps);
-	if (!DriverCharacter) return;
+	// Letters do not bend with the panel they are on.
+	if (Lettering.Num() > 0 && Crash->GetMaxCrush() > 14.0f)
+	{
+		for (UTextRenderComponent* Text : Lettering) Text->SetVisibility(false);
+		Lettering.Reset();
+	}
+	if (Beacon && bSiren)
+	{
+		const float Beat = FMath::Frac(GetWorld()->GetTimeSeconds() * 1.9f);
+		Beacon->SetIntensity(Beat < 0.12f || (Beat > 0.5f && Beat < 0.62f) ? 260.0f : 12.0f);
+	}
+	if (!IsOccupied()) return;
 
 	UpdateSteering(DeltaSeconds);
+	if (!DriverCharacter) return;
 
 	// Speed opens the view up; an impact rattles it.
 	Shake = FMath::FInterpTo(Shake, 0.0f, DeltaSeconds, 5.0f);
@@ -454,24 +488,65 @@ void ARANDVehicle::Tick(float DeltaSeconds)
 	}
 }
 
+float ARANDVehicle::GetSteerLimit() const
+{
+	// A key is all or nothing, so full deflection means the most the front tyres can use at
+	// this speed: the radius grip allows plus a few degrees of slip. More only scrubs.
+	static const FVector2f Limits[] = { { 0, 35 }, { 20, 35 }, { 30, 31 }, { 50, 16 }, { 70, 10 }, { 100, 7 }, { 160, 4.8f } }; // km/h, degrees
+	const float Speed = GetActorTransform().InverseTransformVectorNoScale(GetVelocity()).Size2D() * 0.036f;
+	for (int32 i = 1; i < UE_ARRAY_COUNT(Limits); ++i)
+	{
+		if (Speed < Limits[i].X) return FMath::GetMappedRangeValueClamped(FVector2f(Limits[i - 1].X, Limits[i].X), FVector2f(Limits[i - 1].Y, Limits[i].Y), Speed);
+	}
+	return Limits[UE_ARRAY_COUNT(Limits) - 1].Y;
+}
+
+void ARANDVehicle::SetDriven(bool bNow)
+{
+	if (bDriven == bNow) return;
+	bDriven = bNow;
+	Wheels()->SetRequiresControllerForInputs(!bNow); // or the pedals of a car without a player in it do nothing
+	SetParkedState(!bNow);
+}
+
+void ARANDVehicle::DriveBy(float InThrottle, float InBrake, float InStick, bool bInHandbrake)
+{
+	if (DriverCharacter) return;
+	Wheels()->SetThrottleInput(InThrottle);
+	Wheels()->SetBrakeInput(InBrake);
+	SteerInput = InStick;
+	SetHandbrake(bInHandbrake);
+}
+
+void ARANDVehicle::SetSiren(bool bOn)
+{
+	bSiren = bOn;
+	for (int32 i = 0; i < Chassis->GetNumMaterials(); ++i)
+	{
+		if (UMaterialInstanceDynamic* Coat = Cast<UMaterialInstanceDynamic>(Chassis->GetMaterial(i))) Coat->SetScalarParameterValue(TEXT("Lit"), bOn ? 1.0f : 0.0f);
+	}
+	if (bOn && !Beacon)
+	{
+		Beacon = NewObject<UPointLightComponent>(this);
+		Beacon->SetupAttachment(GetMesh());
+		Beacon->SetRelativeLocation(FVector(-40.0, 0.0, 185.0));
+		Beacon->SetIntensityUnits(ELightUnits::Candelas);
+		Beacon->SetLightColor(FLinearColor(0.05f, 0.18f, 1.0f));
+		Beacon->SetAttenuationRadius(1500.0f);
+		Beacon->SetCastShadows(false);
+		Beacon->RegisterComponent();
+	}
+	if (Beacon) Beacon->SetVisibility(bOn);
+}
+
 void ARANDVehicle::UpdateSteering(float DeltaSeconds)
 {
 	// Hands, not a switch: a quarter of a second to the stop, quicker back.
 	const bool bUnwinding = SteerInput * SteerWheel < 0.0f || FMath::Abs(SteerInput) < 0.1f;
 	SteerWheel = FMath::FInterpConstantTo(SteerWheel, SteerInput, DeltaSeconds, bUnwinding ? 7.0f : 4.0f);
 
-	// A key is all or nothing, so full deflection means the most the front tyres can use at
-	// this speed: the radius grip allows plus a few degrees of slip. More only scrubs.
-	static const FVector2f Limits[] = { { 0, 35 }, { 20, 35 }, { 30, 31 }, { 50, 16 }, { 70, 10 }, { 100, 7 }, { 160, 4.8f } }; // km/h, degrees
-	const FVector Local = GetActorTransform().InverseTransformVectorNoScale(GetVelocity());
-	const float Speed = Local.Size2D() * 0.036f;
-	float Limit = Limits[UE_ARRAY_COUNT(Limits) - 1].Y;
-	for (int32 i = 1; i < UE_ARRAY_COUNT(Limits); ++i)
-	{
-		if (Speed >= Limits[i].X) continue;
-		Limit = FMath::GetMappedRangeValueClamped(FVector2f(Limits[i - 1].X, Limits[i].X), FVector2f(Limits[i - 1].Y, Limits[i].Y), Speed);
-		break;
-	}
+	const float Speed = GetActorTransform().InverseTransformVectorNoScale(GetVelocity()).Size2D() * 0.036f;
+	const float Limit = GetSteerLimit();
 
 	// Sideways, the wheels have to point where the car is going, not where it is facing.
 	// Hands off, castor pulls them there; steering into the slide adds to it; asking for
@@ -523,13 +598,13 @@ void ARANDVehicle::OnInteract_Implementation(AActor* Interactor)
 	DriverCharacter = Character;
 	SavedController = PC;
 
+	Character->SetDriving(this);
 	if (!bOwned)
 	{
-		if (UWantedComponent* Heat = Character->GetWantedComponent()) Heat->AddHeat(EAgency::SAPS, TheftHeat);
+		// Once he is in it, so that it is the car they are told to look for.
 		bOwned = true; // His now, as far as he is concerned: getting back in is not a second theft.
+		if (UWantedComponent* Heat = Character->GetWantedComponent()) Heat->AddHeat(EAgency::SAPS, TheftHeat);
 	}
-
-	Character->SetDriving(this);
 	PC->Possess(this);
 	if (UEnhancedInputLocalPlayerSubsystem* Input = ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(PC->GetLocalPlayer()))
 	{

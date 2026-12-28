@@ -39,7 +39,7 @@ struct FRANDSavedCar
 
 namespace RANDCars
 {
-	enum { Coupe, Hatch, Sedan, Classic, Bakkie, DoubleCab, SUV, Offroader, Minibus, Van, Supercar, Num };
+	enum { Coupe, Hatch, Sedan, Classic, Bakkie, DoubleCab, SUV, Offroader, Minibus, Van, Supercar, Police, Num };
 
 	RAND_API const FRANDCarInfo& Info(int32 Model);
 	/** Null for the coupe, or when the bodies have not been made. */
@@ -47,6 +47,8 @@ namespace RANDCars
 	/** What somebody in that part of town drives. */
 	RAND_API int32 Pick(ERANDArea Area);
 	RAND_API FLinearColor PickPaint(int32 Model);
+	/** What a witness would call it. */
+	RAND_API const TCHAR* PaintName(const FLinearColor& Paint);
 	/** The bodywork's box: x along the car, z up from the road. */
 	RAND_API FBox Size(int32 Model);
 }

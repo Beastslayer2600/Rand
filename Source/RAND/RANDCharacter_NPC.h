@@ -110,6 +110,8 @@ public:
 	int32 Sells = INDEX_NONE;
 	/** How fast he walks when nothing is the matter. */
 	float Pace = 165.0f;
+	/** The police car he came in, while he is being called back to it (URANDPursuitDriver). */
+	TWeakObjectPtr<AActor> Ride;
 	/** When Andre last hurt him. */
 	double HurtAt = -100.0;
 

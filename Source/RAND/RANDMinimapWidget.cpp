@@ -393,6 +393,23 @@ int32 URANDMinimapWidget::NativePaint(const FPaintArgs& Args, const FGeometry& A
 		Layer += 2;
 	}
 
+	// Where they are looking for him, while they are looking.
+	const UWantedComponent* Heat = Him->GetWantedComponent();
+	const bool bChased = Heat->IsChased(), bSeen = Heat->IsSeen();
+	const double Beat = FMath::Frac(GetWorld()->GetTimeSeconds() * 1.6);
+	if (bChased && !bSeen)
+	{
+		const FVector2D Known(Heat->GetLastKnown());
+		const double Wide = Heat->GetSearchRadius();
+		FVector2D Last = ToLocal(Known + FVector2D(Wide, 0.0));
+		for (int32 i = 1; i <= 72; ++i)
+		{
+			const FVector2D Next = ToLocal(Known + FVector2D(FMath::Cos(UE_TWO_PI * i / 72), FMath::Sin(UE_TWO_PI * i / 72)) * Wide);
+			Ink.Stroke(Last, Next, bFull ? 3.0 : 3.5, PoliceColor.CopyWithNewOpacity(0.85f));
+			Last = Next;
+		}
+	}
+
 	// Who is about.
 	const double Dot = bFull ? 3.0 : 3.2;
 	const auto Near = [&](const AActor* Who) { return FVector2D::Distance(FVector2D(Who->GetActorLocation()), Middle) < Reach; };
@@ -407,6 +424,13 @@ int32 URANDMinimapWidget::NativePaint(const FPaintArgs& Args, const FGeometry& A
 		for (TActorIterator<ARANDVehicle> It(GetWorld()); It; ++It) if (!It->IsOccupied()) Cars(*It);
 		for (TActorIterator<ARANDTaxi> It(GetWorld()); It; ++It) Cars(*It);
 		for (TActorIterator<ARANDTrafficCar> It(GetWorld()); It; ++It) if (!It->bParked) Cars(*It);
+	}
+	for (TActorIterator<ARANDVehicle> It(GetWorld()); It; ++It)
+	{
+		if (!It->IsDriven() || !Near(*It)) continue;
+		// Police: blue, and white on every other beat while the lights are on.
+		const FVector2D Nose(It->GetActorForwardVector()), Mid(It->GetActorLocation());
+		Ink.Stroke(ToLocal(Mid - Nose * 250.0), ToLocal(Mid + Nose * 250.0), FMath::Max(230.0 / Scale, 4.5), It->IsSirenOn() && Beat < 0.5 ? FLinearColor(0.75f, 0.85f, 1.0f) : PoliceColor);
 	}
 	for (TActorIterator<ARANDCharacter_NPC> It(GetWorld()); It; ++It)
 	{
@@ -468,6 +492,19 @@ int32 URANDMinimapWidget::NativePaint(const FPaintArgs& Args, const FGeometry& A
 	TArray<FVector2f> Rim;
 	for (int32 i = 0; i <= 64; ++i) Rim.Add(FVector2f(Centre + FVector2D(FMath::Cos(UE_TWO_PI * i / 64), FMath::Sin(UE_TWO_PI * i / 64)) * (Radius - 0.5)));
 	FSlateDrawElement::MakeLines(OutDrawElements, Layer, AllottedGeometry.ToPaintGeometry(), MoveTemp(Rim), ESlateDrawEffect::None, FLinearColor(0.02f, 0.018f, 0.015f, 1.0f), true, 3.0f);
+	if (bChased)
+	{
+		// Red and blue in turn while they have him; once they do not, what is left of the wait.
+		const double Left = bSeen ? 1.0 : 1.0 - FMath::Clamp(Heat->GetHiddenFor() / Heat->GetHideNeeded(), 0.0f, 1.0f);
+		TArray<FVector2f> Ring;
+		for (int32 i = 0; i <= FMath::CeilToInt32(64 * Left); ++i)
+		{
+			const double A = UE_TWO_PI * FMath::Min(i / 64.0, Left) - UE_HALF_PI;
+			Ring.Add(FVector2f(Centre + FVector2D(FMath::Cos(A), FMath::Sin(A)) * (Radius - 2.5)));
+		}
+		if (Ring.Num() > 1) FSlateDrawElement::MakeLines(OutDrawElements, Layer + 1, AllottedGeometry.ToPaintGeometry(), MoveTemp(Ring), ESlateDrawEffect::None, !bSeen ? FLinearColor(0.72f, 0.80f, 0.95f) : Beat < 0.5 ? DangerColor : PoliceColor, true, 5.0f);
+		Write(OutDrawElements, Layer + 2, AllottedGeometry, !Heat->IsHunted() ? FString(TEXT("CALLED IN")) : bSeen ? FString(TEXT("THEY SEE YOU")) : FString::Printf(TEXT("HIDE  %d"), FMath::CeilToInt32((Heat->GetHideNeeded() - Heat->GetHiddenFor()))), Centre + FVector2D(0.0, Radius - 26.0), 12.0f, bSeen ? FLinearColor(1.0f, 0.35f, 0.25f) : RANDUI::Paper);
+	}
 	const FVector2D North = (ToLocal(Middle + FVector2D(0.0, -10000.0)) - Centre).GetSafeNormal();
 	Write(OutDrawElements, Layer + 1, AllottedGeometry, TEXT("N"), Centre + North * (Radius - 9.0), 10.0f, RANDUI::Gold);
 	return Layer + 2;

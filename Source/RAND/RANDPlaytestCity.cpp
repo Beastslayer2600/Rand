@@ -408,9 +408,14 @@ void URANDPlaytest::HomeLab()
 	case 1: // chased up the drive
 		if (LabTime > 4.0f) Worst = FMath::Min(Worst, Gate->GetOpen());
 		if (Heat->GetRawHeat(EAgency::SAPS) < 80.0f) Heat->SetHeat(EAgency::SAPS, 90.0f); // it cools by itself, and the point here is that they come
-		if (LabTime < 14.0f) break;
-		Say(FString::Printf(TEXT("%d police near him in the street"), Near(6000.0f)));
-		Check(Near(9000.0f) > 0, TEXT("outside, the police come for him"));
+		{
+			// They come by car now, and get out at the gate.
+			int32 Cars = 0;
+			for (TActorIterator<ARANDVehicle> It(World); It; ++It) Cars += It->IsSirenOn() && FVector::Dist2D(It->GetActorLocation(), Andre->GetActorLocation()) < 9000.0;
+			if (LabTime < 14.0f || (Near(9000.0f) + Cars == 0 && LabTime < 45.0f)) break;
+			Say(FString::Printf(TEXT("%d police on foot and %d cars near him in the street after %.0f s"), Near(6000.0f), Cars, LabTime));
+			Check(Near(9000.0f) + Cars > 0, TEXT("outside, the police come for him"));
+		}
 		Check(Worst < 0.05f, FString::Printf(TEXT("the gate is shut to the street (%.2f)"), Gate->GetOpen()));
 		Andre->GetHealthComponent()->bInvulnerable = false;
 		Andre->TeleportTo(Garden, FRotator(0, 90, 0), false, true);
@@ -679,7 +684,7 @@ void URANDPlaytest::NewLook()
 	ARANDHomePlot* Plot = ARANDHomePlot::Get(this);
 	const FVector Est(3600.0, 19000.0, 0.0), Lot = Plot ? Plot->GetActorLocation() : FVector::ZeroVector;
 	struct FView { FString Name; FVector Stand, At, Look; float Wide = 75.0f; int32 Do = 0; };
-	enum { None, OwnHouse, AllUpgrades, OwnPlot, OpenShop, OpenBoard, Suit, ShowCars, OpenMapNow };
+	enum { None, OwnHouse, AllUpgrades, OwnPlot, OpenShop, OpenBoard, Suit, ShowCars, OpenMapNow, PoliceCars };
 	static TArray<FView> Views;
 	if (Views.Num() == 0)
 	{
@@ -688,6 +693,7 @@ void URANDPlaytest::NewLook()
 		Add(TEXT("over_north"), FVector(0, -3250, 110), FVector(30000, -40000, 13000), FVector(-6000, 0, 0), 80.0f);
 		for (const auto& [Name, X, Y, LX, LY] : { MakeTuple(TEXT("braam"), 0.0, -25600.0, 4000.0, -25300.0), MakeTuple(TEXT("hillbrow"), 21600.0, -18400.0, 26000.0, -17600.0), MakeTuple(TEXT("maboneng"), 25600.0, 7200.0, 25100.0, 12000.0), MakeTuple(TEXT("fordsburg"), -25600.0, 0.0, -25100.0, 5000.0), MakeTuple(TEXT("citydeep"), 25600.0, 27000.0, 24900.0, 32000.0), MakeTuple(TEXT("highveld"), -10400.0, 18900.0, -15000.0, 18300.0), MakeTuple(TEXT("ponte"), 25600.0, -2000.0, 30500.0, 300.0) })
 			Add(Name, FVector(X, Y, 110), FVector(X, Y, 260), FVector(LX, LY, 420), 85.0f);
+		Add(TEXT("police"), FVector(0, -9700, 110), FVector(-760, -10330, 185), FVector(250, -10930, 95), 70.0f, PoliceCars);
 		// Whoever stands in the street, and what they stand at.
 		if (const URANDStreetLife* Life = World->GetAuthGameMode<ARANDGameMode>()->GetStreetLife())
 		{
@@ -775,6 +781,12 @@ void URANDPlaytest::NewLook()
 			Say(FString::Printf(TEXT("%d cars brought home"), Home->BringCarsHome()));
 			break;
 		case OpenMapNow: Tap(EKeys::M); break;
+		case PoliceCars:
+			for (int32 i = 0; i < 2; ++i)
+			{
+				if (ARANDVehicle* One = ARANDVehicle::Create(World, RANDCars::Police, RANDCars::PickPaint(RANDCars::Police), FTransform(FRotator(0.0f, i ? 160.0f : -28.0f, 0.0f), FVector(-60 + 760 * i, -10980 + 330 * i, 60)))) One->SetSiren(true);
+			}
+			break;
 		default: break;
 		}
 		if (View.At.IsZero()) { if (View.Do != OpenBoard) PC->SetViewTarget(Andre); return; }

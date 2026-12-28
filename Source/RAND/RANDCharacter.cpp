@@ -403,6 +403,7 @@ void ARANDCharacter::StandUp(bool bHeal)
 
 void ARANDCharacter::Arrest()
 {
+	++TimesArrested;
 	const float Fine = FMath::Min(10000.0f, EconomyComponent->GetBalance());
 	EconomyComponent->DeductFunds(Fine, TEXT("Bail, Johannesburg Central"));
 	const bool bHadGun = CombatComponent->HasAny();

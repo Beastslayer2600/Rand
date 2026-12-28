@@ -37,7 +37,7 @@ namespace
 	TArray<int32> Range(const FString& Name)
 	{
 		TArray<int32> Out;
-		for (int32 i = 0; i < RANDCars::Num; ++i) if (IsExotic(Name) == (RANDCars::Info(i).Price >= 500000.0f)) Out.Add(i);
+		for (int32 i = 0; i < RANDCars::Num; ++i) if (RANDCars::Info(i).Price > 0.0f && IsExotic(Name) == (RANDCars::Info(i).Price >= 500000.0f)) Out.Add(i);
 		Out.Sort([](int32 A, int32 B) { return RANDCars::Info(A).Price < RANDCars::Info(B).Price; });
 		return Out;
 	}

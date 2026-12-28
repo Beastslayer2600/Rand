@@ -4,10 +4,15 @@
 #include "BusinessManager.h"
 #include "EngineUtils.h"
 #include "HealthComponent.h"
+#include "RANDCars.h"
+#include "RANDCity.h"
 #include "RANDHUD.h"
 #include "RANDHome.h"
+#include "RANDNavigator.h"
 #include "RANDPhoneWidget.h"
+#include "RANDPursuitDriver.h"
 #include "RANDUIStyle.h"
+#include "RANDVehicle.h"
 #include "TimeComponent.h"
 #include "RANDCharacter.h"
 #include "RANDCharacter_NPC.h"
@@ -20,9 +25,52 @@
 #include "TimerManager.h"
 #include "NavigationSystem.h"
 
+namespace
+{
+	const FLinearColor RadioBlue(0.107f, 0.292f, 0.791f);
+
+	FVector BodyAt(const ARANDCharacter& Him) { return Him.GetVehicle() ? Him.GetVehicle()->GetActorLocation() : Him.GetActorLocation(); }
+	FVector BodySpeed(const ARANDCharacter& Him) { return Him.GetVehicle() ? Him.GetVehicle()->GetVelocity() : Him.GetVelocity(); }
+
+	FString StreetOf(const FVector& At)
+	{
+		FVector2D Along;
+		const FVector2D On = URANDNavigatorComponent::OnStreet(FVector2D(At), &Along);
+		return URANDNavigatorComponent::StreetName(On, Along);
+	}
+
+	const TCHAR* HeadingOf(const FVector& V)
+	{
+		if (V.Size2D() < 250.0) return TEXT("");
+		if (FMath::Abs(V.X) > FMath::Abs(V.Y)) return V.X > 0.0 ? TEXT(", going east") : TEXT(", going west");
+		return V.Y > 0.0 ? TEXT(", going south") : TEXT(", going north");
+	}
+
+	/** Which piece of a street line a coordinate is on. */
+	int32 PieceAt(const double* Along, double On)
+	{
+		int32 k = 0;
+		while (k < RANDStreets::N - 2 && On > Along[k + 1]) ++k;
+		return k;
+	}
+}
+
 URANDWantedResponseComponent::URANDWantedResponseComponent()
 {
 	PrimaryComponentTick.bCanEverTick = false;
+}
+
+float URANDWantedResponseComponent::ResponseSeconds(ERANDArea Area)
+{
+	// Some parts of town are worth hurrying to.
+	switch (Area)
+	{
+	case ERANDArea::Marshalltown:
+	case ERANDArea::Braamfontein:
+	case ERANDArea::Parktown:
+	case ERANDArea::Highveld: return FMath::FRandRange(9.0f, 16.0f);
+	default: return FMath::FRandRange(18.0f, 28.0f);
+	}
 }
 
 void URANDWantedResponseComponent::BeginPlay()
@@ -30,8 +78,7 @@ void URANDWantedResponseComponent::BeginPlay()
 	Super::BeginPlay();
 	if (UWorld* World = GetWorld())
 	{
-		World->GetTimerManager().SetTimer(PulseTimer, this,
-			&URANDWantedResponseComponent::Pulse, 2.0f, true, 1.5f);
+		World->GetTimerManager().SetTimer(PulseTimer, this, &URANDWantedResponseComponent::Pulse, 1.0f, true, 1.0f);
 		World->GetTimerManager().SetTimer(ArrestTimer, this, &URANDWantedResponseComponent::CheckArrest, 0.25f, true);
 	}
 	if (URANDTimeComponent* Clock = URANDTimeComponent::Get(this))
@@ -46,74 +93,258 @@ void URANDWantedResponseComponent::EndPlay(const EEndPlayReason::Type EndPlayRea
 	if (UWorld* World = GetWorld())
 	{
 		World->GetTimerManager().ClearTimer(PulseTimer);
+		World->GetTimerManager().ClearTimer(ArrestTimer);
 	}
 	Super::EndPlay(EndPlayReason);
 }
 
 void URANDWantedResponseComponent::BindToPlayer()
 {
-	if (ARANDCharacter* Player = ARANDCharacter::Get(this))
-	{
-		if (UWantedComponent* Wanted = Player->GetWantedComponent())
-		{
-			if (!Wanted->OnHeatChanged.IsAlreadyBound(this, &URANDWantedResponseComponent::HandleHeatChanged))
-			{
-				Wanted->OnHeatChanged.AddDynamic(this, &URANDWantedResponseComponent::HandleHeatChanged);
-			}
-		}
-	}
+	ARANDCharacter* Player = ARANDCharacter::Get(this);
+	UWantedComponent* Wanted = Player ? Player->GetWantedComponent() : nullptr;
+	if (!Wanted || Wanted->OnHeatChanged.IsAlreadyBound(this, &URANDWantedResponseComponent::HandleHeatChanged)) return;
+	Wanted->OnHeatChanged.AddDynamic(this, &URANDWantedResponseComponent::HandleHeatChanged);
+	Wanted->OnEscaped.AddUObject(this, &URANDWantedResponseComponent::HandleEscaped);
+	Wanted->OnCaller.AddUObject(this, &URANDWantedResponseComponent::HandleCaller);
+}
+
+void URANDWantedResponseComponent::HandleHeatChanged(EAgency Agency, EHeatLevel OldLevel, EHeatLevel NewLevel)
+{
+	if (Agency != EAgency::SAPS) return;
+	// Worse than it was called in as: whoever was still finishing his coffee drives now.
+	if (NewLevel >= EHeatLevel::Manhunt && OldLevel < EHeatLevel::Manhunt) NextCar = FMath::Min(NextCar, GetWorld()->GetTimeSeconds() + 6.0);
+	Pulse();
+}
+
+void URANDWantedResponseComponent::HandleEscaped()
+{
+	Radio(TEXT("All cars, stand down. He's gone."), true);
+	ARANDHUD::Notify(this, TEXT("You lost them. They know what you look like: change something."), RANDUI::Good);
+}
+
+void URANDWantedResponseComponent::HandleCaller()
+{
+	const ARANDCharacter* Him = ARANDCharacter::Get(this);
+	if (!Him) return;
+	Radio(FString::Printf(TEXT("%s again, %s%s. A caller says it's racing."), *Him->GetWantedComponent()->Describe(), *StreetOf(BodyAt(*Him)), HeadingOf(BodySpeed(*Him))), true);
+	if (bToldToSlow) return;
+	bToldToSlow = true;
+	ARANDHUD::Notify(this, FString::Printf(TEXT("People ring in when that car races past. Under %.0f km/h nobody looks up."), UWantedComponent::RacingKmh), RANDUI::Gold);
 }
 
 void URANDWantedResponseComponent::Pulse()
 {
 	BindToPlayer();
-	ARANDCharacter* Player = ARANDCharacter::Get(this);
-	if (!Player || !Player->GetWantedComponent())
+	const ARANDCharacter* Player = ARANDCharacter::Get(this);
+	if (!Player || !Player->GetWantedComponent()) return;
+	ActiveUnits.RemoveAll([](const TObjectPtr<ARANDCharacter_NPC>& Unit) { return !IsValid(Unit); });
+	Cars.RemoveAll([](const TWeakObjectPtr<URANDPursuitDriver>& Car) { return !Car.IsValid(); });
+
+	const EHeatLevel Level = Player->GetWantedComponent()->GetHeatLevel(EAgency::SAPS);
+	// Behind his own walls they have nothing to do but go home.
+	if (Level < EHeatLevel::Wanted || URANDHomeComponent::IsSafe(this) || Player->GetHealthComponent()->IsDead())
 	{
+		StandDown();
 		return;
 	}
-
-	const EHeatLevel Peak = Player->GetWantedComponent()->GetHeatLevel(EAgency::SAPS);
-	int32 Desired = 0;
-	switch (Peak)
-	{
-	case EHeatLevel::Wanted:  Desired = UnitsAtWanted;  break;
-	case EHeatLevel::Manhunt: Desired = UnitsAtManhunt; break;
-	case EHeatLevel::Burned:  Desired = UnitsAtBurned;  break;
-	default: break;
-	}
-	// Behind his own walls they have nothing to do but go home.
-	if (URANDHomeComponent::IsSafe(this)) Desired = 0;
-	EnsureUnitCount(Desired);
+	Dispatch(*Player, Level);
+	FollowOnRadio(*Player);
 }
 
-void URANDWantedResponseComponent::HandleHeatChanged(EAgency, EHeatLevel, EHeatLevel)
+void URANDWantedResponseComponent::StandDown()
 {
-	Pulse();
+	bCalledOut = bHadHim = false;
+	FailedSince = 0.0;
+	for (int32 i = ActiveUnits.Num() - 1; i >= 0; --i)
+	{
+		// The ones with a car near them walk back to it: their driver sees to that.
+		if (ActiveUnits[i]->Ride.IsValid()) continue;
+		ActiveUnits[i]->WalkOff();
+		ActiveUnits.RemoveAt(i);
+	}
 }
 
-void URANDWantedResponseComponent::EnsureUnitCount(int32 Desired)
+void URANDWantedResponseComponent::Dispatch(const ARANDCharacter& Him, EHeatLevel Level)
 {
-	ActiveUnits.RemoveAll([](const TObjectPtr<ARANDCharacter_NPC>& Unit) { return !IsValid(Unit); });
-	while (ActiveUnits.Num() > Desired)
+	const double Now = GetWorld()->GetTimeSeconds();
+	if (!bCalledOut)
 	{
-		ARANDCharacter_NPC* Extra = ActiveUnits.Pop();
-		if (IsValid(Extra)) Extra->WalkOff();
+		bCalledOut = bHadHim = true;
+		NextCar = Now + ResponseSeconds(URANDCity::AreaAt(FVector2D(BodyAt(Him)))) * (Level >= EHeatLevel::Manhunt ? 0.6f : 1.0f);
+		NextBlock = Now + 40.0;
+		FailedSince = 0.0;
+		Radio(FString::Printf(TEXT("%s, %s%s. Any car."), *Him.GetWantedComponent()->Describe(), *StreetOf(BodyAt(Him)), HeadingOf(BodySpeed(Him))), true);
 	}
 
-	ARANDCharacter* Player = ARANDCharacter::Get(this);
-	if (!Player) return;
-
-	while (ActiveUnits.Num() < Desired)
+	const int32 Desired = Level >= EHeatLevel::Manhunt ? CarsAtManhunt : CarsAtWanted;
+	int32 Chasing = 0;
+	for (const TWeakObjectPtr<URANDPursuitDriver>& Car : Cars) Chasing += !Car->IsLeaving() && !Car->IsStanding() && Car->IsInAction();
+	// What the last lot left behind goes first, or the street fills up with empty cars.
+	if (Chasing < Desired && Cars.Num() >= MostCars)
 	{
-		if (ARANDCharacter_NPC* Unit = SpawnUnit(Player->GetActorLocation(), Desired > UnitsAtWanted ? 2000.0f : 1200.0f))
+		for (const TWeakObjectPtr<URANDPursuitDriver>& Car : Cars)
 		{
-			// Long guns only once they have given up on taking him alive.
-			if (Desired >= UnitsAtBurned) Unit->Carries = ActiveUnits.Num() % 3 == 0 ? ERANDGun::Rifle : ActiveUnits.Num() % 3 == 1 ? ERANDGun::Shotgun : ERANDGun::Pistol;
-			ActiveUnits.Add(Unit);
+			if (Car->IsInAction() || Car->IsStanding() || !Car->GetCar() || Car->GetCar()->WasRecentlyRendered(1.0f)) continue;
+			Car->Retire();
+			break;
 		}
-		else break;
 	}
+	if (Chasing < Desired && Cars.Num() < MostCars && Now >= NextCar)
+	{
+		FTransform At;
+		URANDPursuitDriver* Car = FindRoad(Him, 6500.0f, 12500.0f, Level >= EHeatLevel::Manhunt, At) ? URANDPursuitDriver::Send(GetWorld(), At, 900.0f) : nullptr;
+		if (Car)
+		{
+			Cars.Add(Car);
+			NextCar = Now + (Chasing + 1 < Desired ? 6.0 : 14.0);
+			FailedSince = 0.0;
+		}
+		else
+		{
+			if (FailedSince <= 0.0) FailedSince = Now;
+			NextCar = Now + 1.5;
+			// No street a car could come down: then on foot, round the corner.
+			if (Now - FailedSince > 9.0 && ActiveUnits.Num() < 2)
+			{
+				if (ARANDCharacter_NPC* Unit = SpawnUnit(Him.GetWantedComponent()->GetLastKnown(), 2000.0f))
+				{
+					ActiveUnits.Add(Unit);
+					Him.GetWantedComponent()->SetHunted();
+				}
+			}
+		}
+	}
+
+	if (Level >= EHeatLevel::Burned && Now >= NextBlock && Him.GetVehicle() && BodySpeed(Him).Size2D() > 900.0 && Him.GetWantedComponent()->IsSeen())
+	{
+		const bool bClosed = CloseTheRoad(Him);
+		NextBlock = Now + (bClosed ? FMath::FRandRange(75.0f, 90.0f) : 2.0f);
+		if (bClosed)
+		{
+			++Roadblocks;
+			Radio(FString::Printf(TEXT("%s is closed. Bring him to us."), *StreetOf(BodyAt(Him))), true);
+		}
+	}
+}
+
+bool URANDWantedResponseComponent::FindRoad(const ARANDCharacter& Him, float Nearest, float Furthest, bool bAhead, FTransform& Out) const
+{
+	const FVector There = Him.GetWantedComponent()->GetLastKnown(); // they come to where he is said to be
+	const FVector2D At(There), V(BodySpeed(Him));
+	const FVector2D Going = V.Size() > 400.0 ? V.GetSafeNormal() : FVector2D::ZeroVector;
+	const APlayerCameraManager* Eye = UGameplayStatics::GetPlayerCameraManager(this, 0);
+	FCollisionQueryParams NotHim(SCENE_QUERY_STAT(PoliceCarSeen), false, &Him);
+	if (Him.GetVehicle()) NotHim.AddIgnoredActor(Him.GetVehicle());
+	double Best = -1.0e9;
+	for (int32 Try = 0; Try < 48; ++Try)
+	{
+		const FVector2D Near = At + FVector2D(1.0, 0.0).GetRotated(FMath::FRandRange(0.0f, 360.0f)) * FMath::FRandRange(Nearest, Furthest);
+		const bool bAcross = FMath::RandBool();
+		const double* Along = bAcross ? RANDStreets::X : RANDStreets::Y;
+		const double* Over = bAcross ? RANDStreets::Y : RANDStreets::X;
+		const int32 Line = URANDCity::Nearest(Over, bAcross ? Near.Y : Near.X);
+		const double On = bAcross ? Near.X : Near.Y;
+		const int32 k = PieceAt(Along, On);
+		if (On < Along[k] + 1300.0 || On > Along[k + 1] - 1300.0 || !URANDCity::HasPiece(bAcross, bAcross ? k : Line, bAcross ? Line : k)) continue;
+		const FVector2D Middle = bAcross ? FVector2D(On, Over[Line]) : FVector2D(Over[Line], On);
+		const double Away = FVector2D::Distance(Middle, At);
+		if (Away < Nearest || Away > Furthest) continue;
+		// Nose towards him, on the left of the street.
+		const double Toward = (bAcross ? At.X - Middle.X : At.Y - Middle.Y) >= 0.0 ? 1.0 : -1.0;
+		const FVector2D Way = bAcross ? FVector2D(Toward, 0.0) : FVector2D(0.0, Toward);
+		const FVector Spot(Middle + FVector2D(Way.Y, -Way.X) * 330.0, 40.0);
+		if (Eye)
+		{
+			const FVector Roof = Spot + FVector(0.0, 0.0, 120.0), To = Roof - Eye->GetCameraLocation();
+			if ((To.GetSafeNormal() | Eye->GetCameraRotation().Vector()) > 0.3 && !GetWorld()->LineTraceTestByObjectType(Eye->GetCameraLocation(), Roof, FCollisionObjectQueryParams(ECC_WorldStatic), NotHim)) continue;
+		}
+		const float Yaw = static_cast<float>(FMath::RadiansToDegrees(FMath::Atan2(Way.Y, Way.X)));
+		if (GetWorld()->OverlapAnyTestByObjectType(Spot + FVector(0.0, 0.0, 55.0), FQuat(FRotator(0.0f, Yaw, 0.0f)), FCollisionObjectQueryParams(FCollisionObjectQueryParams::AllDynamicObjects), FCollisionShape::MakeBox(FVector(420.0f, 115.0f, 50.0f)))) continue;
+		// Rather from behind him or out of a side street; to cut him off once it is a manhunt. And not all from one side.
+		double Score = FMath::FRand() + (Going.IsZero() ? 0.0 : ((Middle - At).GetSafeNormal() | Going) * (bAhead ? 1.0 : -0.3));
+		for (const TWeakObjectPtr<URANDPursuitDriver>& Car : Cars)
+		{
+			if (Car.IsValid() && Car->GetCar()) Score -= FMath::Max(0.0, 1.0 - FVector2D::Distance(FVector2D(Car->GetCar()->GetActorLocation()), Middle) / 6000.0);
+		}
+		if (Score <= Best) continue;
+		Best = Score;
+		Out = FTransform(FRotator(0.0f, Yaw, 0.0f), Spot);
+	}
+	return Best > -1.0e8;
+}
+
+bool URANDWantedResponseComponent::CloseTheRoad(const ARANDCharacter& Him)
+{
+	const FVector2D At(BodyAt(Him)), V(BodySpeed(Him));
+	const bool bAcross = FMath::Abs(V.X) > FMath::Abs(V.Y);
+	const double* Along = bAcross ? RANDStreets::X : RANDStreets::Y;
+	const double* Over = bAcross ? RANDStreets::Y : RANDStreets::X;
+	const int32 Line = URANDCity::Nearest(Over, bAcross ? At.Y : At.X);
+	if (FMath::Abs((bAcross ? At.Y : At.X) - Over[Line]) > 900.0) return false;
+	const double Sign = (bAcross ? V.X : V.Y) > 0.0 ? 1.0 : -1.0, From = bAcross ? At.X : At.Y;
+	for (const double Ahead : { 13500.0, 15500.0, 12000.0, 17500.0 })
+	{
+		const double On = From + Sign * Ahead;
+		if (On < Along[0] || On > Along[RANDStreets::N - 1]) continue;
+		const int32 k = PieceAt(Along, On);
+		if (On < Along[k] + 1700.0 || On > Along[k + 1] - 1700.0) continue;
+		// The same street all the way, or he never gets there.
+		bool bThrough = true;
+		for (int32 p = FMath::Min(PieceAt(Along, From), k); p <= FMath::Max(PieceAt(Along, From), k); ++p) bThrough &= URANDCity::HasPiece(bAcross, bAcross ? p : Line, bAcross ? Line : p);
+		if (!bThrough) continue;
+		int32 Placed = 0;
+		for (int32 i = 0; i < 2; ++i)
+		{
+			const double Step = On + Sign * i * 340.0, Aside = Over[Line] + (i ? 320.0 : -320.0);
+			const FVector Spot(bAcross ? FVector2D(Step, Aside) : FVector2D(Aside, Step), 40.0);
+			const FTransform T(FRotator(0.0f, (bAcross ? 90.0f : 0.0f) + (i ? 14.0f : -14.0f), 0.0f), Spot);
+			if (GetWorld()->OverlapAnyTestByObjectType(Spot + FVector(0.0, 0.0, 55.0), T.GetRotation(), FCollisionObjectQueryParams(FCollisionObjectQueryParams::AllDynamicObjects), FCollisionShape::MakeBox(FVector(260.0f, 115.0f, 50.0f)))) continue;
+			if (URANDPursuitDriver* Car = URANDPursuitDriver::Stand(GetWorld(), T))
+			{
+				Cars.Add(Car);
+				++Placed;
+			}
+		}
+		if (Placed) return true;
+	}
+	return false;
+}
+
+void URANDWantedResponseComponent::Radio(const FString& Words, bool bUrgent)
+{
+	const double Now = GetWorld()->GetTimeSeconds();
+	if (!bUrgent && Now < NextRadio) return;
+	NextRadio = Now + 9.0;
+	ARANDHUD::Notify(this, FString(TEXT("Police radio: ")) + Words, RadioBlue);
+}
+
+void URANDWantedResponseComponent::FollowOnRadio(const ARANDCharacter& Him)
+{
+	const UWantedComponent* Heat = Him.GetWantedComponent();
+	const bool bHave = Heat->GetHiddenFor() < 2.5f;
+	if (bHave == bHadHim) return;
+	bHadHim = bHave;
+	if (bHave) Radio(FString::Printf(TEXT("There he is. %s%s."), *StreetOf(BodyAt(Him)), HeadingOf(BodySpeed(Him))));
+	else Radio(FString::Printf(TEXT("We lost him. Last seen %s."), *StreetOf(Heat->GetLastKnown())));
+}
+
+void URANDWantedResponseComponent::Adopt(ARANDCharacter_NPC* One)
+{
+	if (One) ActiveUnits.AddUnique(One);
+}
+
+TArray<URANDPursuitDriver*> URANDWantedResponseComponent::GetCars() const
+{
+	TArray<URANDPursuitDriver*> Out;
+	for (const TWeakObjectPtr<URANDPursuitDriver>& Car : Cars) if (Car.IsValid()) Out.Add(Car.Get());
+	return Out;
+}
+
+int32 URANDWantedResponseComponent::CountOnFoot() const
+{
+	int32 Out = 0;
+	for (const TObjectPtr<ARANDCharacter_NPC>& Unit : ActiveUnits) Out += IsValid(Unit) && !Unit->GetHealthComponent()->IsDead();
+	return Out;
 }
 
 ARANDCharacter_NPC* URANDWantedResponseComponent::SpawnUnit(const FVector& Around, float Nearest)
@@ -160,16 +391,20 @@ ARANDCharacter_NPC* URANDWantedResponseComponent::SpawnUnit(const FVector& Aroun
 void URANDWantedResponseComponent::CheckArrest()
 {
 	ARANDCharacter* Player = ARANDCharacter::Get(this);
-	if (!Player || Player->GetVehicle() || Player->GetHealthComponent()->IsDead() || URANDHomeComponent::IsSafe(this)
+	const ARANDVehicle* His = Player ? Player->GetVehicle() : nullptr;
+	// In a car they have him once it stands still: then it is only a matter of opening the door.
+	if (!Player || (His && His->GetVelocity().Size() > 280.0) || Player->GetHealthComponent()->IsDead() || URANDHomeComponent::IsSafe(this)
 		|| Player->GetWantedComponent()->GetHeatLevel(EAgency::SAPS) != EHeatLevel::Wanted)
 	{
 		HeldSeconds = 0.0f;
 		return;
 	}
+	const FVector Him = BodyAt(*Player);
+	const double Reach = His ? 330.0 : 180.0;
 	ARANDCharacter_NPC* Officer = nullptr;
 	for (TActorIterator<ARANDCharacter_NPC> It(GetWorld()); It && !Officer; ++It)
 	{
-		if (It->NPCType == ENPCType::Police && !It->IsLeaving() && !It->GetHealthComponent()->IsDead() && FVector::Dist(It->GetActorLocation(), Player->GetActorLocation()) < 180.0f) Officer = *It;
+		if (It->NPCType == ENPCType::Police && !It->IsLeaving() && !It->Ride.IsValid() && !It->GetHealthComponent()->IsDead() && FVector::Dist(It->GetActorLocation(), Him) < Reach) Officer = *It;
 	}
 	if (!Officer)
 	{
@@ -178,8 +413,8 @@ void URANDWantedResponseComponent::CheckArrest()
 	}
 	if (HeldSeconds == 0.0f)
 	{
-		ARANDHUD::Say(this, Officer, TEXT("Hands! Let me see your hands!"));
-		ARANDHUD::Notify(this, TEXT("You are being arrested. Get away from them."), RANDUI::Bad);
+		ARANDHUD::Say(this, Officer, His ? TEXT("Out of the car! Out, out!") : TEXT("Hands! Let me see your hands!"));
+		ARANDHUD::Notify(this, His ? TEXT("They have the door. Drive.") : TEXT("You are being arrested. Get away from them."), RANDUI::Bad);
 	}
 	HeldSeconds += 0.25f;
 	if (HeldSeconds >= 3.0f)
@@ -261,4 +496,7 @@ void URANDWantedResponseComponent::DespawnAll()
 		if (IsValid(Unit)) Unit->Destroy();
 	}
 	ActiveUnits.Reset();
+	for (const TWeakObjectPtr<URANDPursuitDriver>& Car : Cars) if (Car.IsValid()) Car->Retire();
+	Cars.Reset();
+	bCalledOut = bHadHim = false;
 }

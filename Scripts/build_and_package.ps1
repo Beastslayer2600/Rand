@@ -64,7 +64,7 @@ if ($FreshCity -or @(Get-ChildItem $Meshes -ErrorAction SilentlyContinue).Count 
 # A script each, and the folder and number of assets it must leave behind.
 $Kits = @(
     @("Build the estate", "make_house.py", "Content\RAND\City\House\SM_*.uasset", 23),
-    @("Make the cars", "make_cars.py", "Content\RAND\City\Cars\SM_*.uasset", 10),
+    @("Make the cars", "make_cars.py", "Content\RAND\City\Cars\SM_*.uasset", 11),
     @("Make the guns", "make_weapons.py", "Content\RAND\Weapons\*.uasset", 10),
     @("Grow the trees", "make_trees.py", "Content\RAND\City\Trees\SM_*.uasset", 16),
     @("Make the street furniture", "make_street.py", "Content\RAND\City\Street\SM_*.uasset", 40),

@@ -295,6 +295,7 @@ bool URANDSaveGameManager::LoadGame(const FString& Slot)
 		if (URANDBusinessManager* Biz = Player->GetBusinessManager()) Biz->SetBusinesses(Save->OwnedBusinesses);
 		if (UWantedComponent* Wanted = Player->GetWantedComponent())
 		{
+			Wanted->ClearAllHeat(); // the chase he was in is not the one in the save
 			Wanted->SetHeat(EAgency::SAPS, Save->HeatSAPS);
 			Wanted->SetHeat(EAgency::Hawks, Save->HeatHawks);
 			Wanted->SetHeat(EAgency::Rivals, Save->HeatRivals);

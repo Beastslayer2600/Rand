@@ -121,6 +121,7 @@ private:
 		float Pause = 0.0f;                          // a taxi letting somebody out, wherever it happens to be
 		FVector Off = FVector::ZeroVector;           // still this far off its line after a bump
 		float OffYaw = 0.0f, Rest = 0.0f;
+		float Aside = 0.0f;                          // 0 to 1: over to the left, for blue lights
 		float Speed = 0.0f, Cruise = 1100.0f, Clear = 0.0f, Waited = 0.0f, NextLook = 0.0f, Stuck = 0.0f;
 	};
 	TArray<FDriver> Drivers;
@@ -132,7 +133,8 @@ private:
 	struct FParkedCar { TWeakObjectPtr<ARANDTrafficCar> Body; int32 Slot = 0; };
 	TArray<FParkedCar> Parked;
 	TArray<FVector2D> KeepClear;                     // shop doors and the like: nobody parks there
-	float KerbIn = 0.0f;
+	float KerbIn = 0.0f, SirensIn = 0.0f;
+	TArray<FVector2D> Sirens;                        // police cars with their lights on
 	void WatchKerbs(bool bFirst);
 	/** Where he was a moment ago: streets away means he has only just arrived here. */
 	FVector Was = FVector::ZeroVector;

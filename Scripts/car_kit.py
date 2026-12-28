@@ -8,8 +8,8 @@
 import math
 import sys
 
-PAINT, GLASS, DARK, CHROME, LIGHT, TAIL, PLATE, ACCENT = range(8)
-SLOTS = ["Paint", "Glass", "Dark", "Chrome", "Light", "Tail", "Plate", "Accent"]
+PAINT, GLASS, DARK, CHROME, LIGHT, TAIL, PLATE, ACCENT, STROBE, BLUE = range(10)
+SLOTS = ["Paint", "Glass", "Dark", "Chrome", "Light", "Tail", "Plate", "Accent", "Strobe", "Blue"]
 AXLES, AXLE_Z = (135.0, -129.0), 34.0
 
 
@@ -113,6 +113,7 @@ MODELS = {
     "Supercar": dict(tail=-222, nose=236, w=99, deck=[(-222, 88), (-190, 92), (-110, 92), (40, 80), (120, 72), (170, 66), (236, 48)], roof=116, house=(-150, -70, 0, 92),
                      windows=[(0.34, 0.90)], doors=(-46, 74), nosew=0.80, tailw=0.90, low=True, wing=True),
 }
+MODELS["Police"] = dict(MODELS["Sedan"], police=True)
 
 
 def build(name, lod=0):
@@ -298,7 +299,7 @@ def build(name, lod=0):
         x = r3 - (r3 - r2) * 0.22 - 8
         m.box(PAINT if not o.get("flare") else DARK, x - 5, x + 6, W * (0.80 if o.get("low") else 0.90), W + 19, deck(x) + 4, deck(x) + 17, both=True)
         m.box(GLASS, x - 6, x - 4.8, W + 1, W + 18, deck(x) + 5.5, deck(x) + 15.5, both=True)
-        if not square and not o.get("low"):
+        if not square and not o.get("low") and not o.get("police"):
             m.box(DARK, AXLES[1] + R + 6, AXLES[0] - R - 6, W * 0.985, W + 0.7, 52 + lift, 57 + lift, both=True)
         if o.get("rack"):
             m.box(DARK, r1 + 10, r2 - 6, W * lean - 12, W * lean - 8, top + 1, top + 7, both=True)
@@ -316,16 +317,31 @@ def build(name, lod=0):
             for s in (1, -1):
                 for x0, x1 in ((L0 + 8, AXLES[1] - R - 9), (AXLES[1] + R + 9, AXLES[0] - R - 9)):
                     m.box(ACCENT, x0, x1, *sorted((s * width(x0) * 0.97, s * (W + 0.6))), 80, 91)
+        if o.get("police"):      # the blue band with yellow under it, and the bar on the roof
+            band = [L0 + 8 + (L1 - L0 - 20) * k / 40.0 for k in range(41)]
+            for xa, xb in zip(band, band[1:]):
+                for mat, z0, z1 in ((BLUE, 69.0, 82.0), (ACCENT, 64.5, 67.5)):
+                    if max(low(xa), low(xb)) > z0 - 1:
+                        continue
+                    for s in (1, -1):
+                        at = lambda x, z: (x, s * ((width(x) - 5 * end(x)) * bulge(z) + 0.5), z)
+                        za, zb = min(z1, deck(xa) - 5), min(z1, deck(xb) - 5)
+                        if min(za, zb) > z0 + 1:
+                            m.quad(mat, [at(xa, z0), at(xb, z0), at(xb, zb), at(xa, za)], (0, s, 0))
         if o.get("wing"):
             m.box(DARK, L0 + 2, L0 + 32, -W * 0.86, W * 0.86, dt + 22, dt + 25)
             m.box(DARK, L0 + 8, L0 + 26, W * 0.6, W * 0.63, dt - 2, dt + 22, both=True)
             m.box(DARK, -100, -52, W * 0.93, W + 0.8, 58, 76, both=True)          # intakes
             for k in range(4):
                 m.box(DARK, -142 + k * 14, -134 + k * 14, -40, 40, 93 + k * 3, 96.5 + k * 3)
+    if o.get("police"):
+        m.box(DARK, -53, -21, -55, 55, top + 2, top + 7)
+        m.box(STROBE, -51, -23, 6, 54, top + 7, top + 16, both=True)
+        m.box(CHROME, -51, -23, -6, 6, top + 7, top + 15)
     return m
 
 
-COLOURS = {PAINT: (0.62, 0.12, 0.10), GLASS: (0.10, 0.13, 0.16), DARK: (0.07, 0.07, 0.08), CHROME: (0.75, 0.75, 0.78), LIGHT: (0.95, 0.95, 0.85), TAIL: (0.8, 0.05, 0.05), PLATE: (0.9, 0.88, 0.7), ACCENT: (0.85, 0.6, 0.05)}
+COLOURS = {PAINT: (0.62, 0.12, 0.10), GLASS: (0.10, 0.13, 0.16), DARK: (0.07, 0.07, 0.08), CHROME: (0.75, 0.75, 0.78), LIGHT: (0.95, 0.95, 0.85), TAIL: (0.8, 0.05, 0.05), PLATE: (0.9, 0.88, 0.7), ACCENT: (0.85, 0.6, 0.05), STROBE: (0.1, 0.25, 0.95), BLUE: (0.05, 0.12, 0.5)}
 
 
 def draw(names, path):
@@ -373,6 +389,7 @@ def draw(names, path):
                     z[y0:y1_ + 1, x0:x1_ + 1][on] = dep[on]
                     img[y0:y1_ + 1, x0:x1_ + 1][on] = np.clip(np.outer((l0 * light[a] + l1 * light[b] + l2 * light[c])[on], COLOURS[mat]), 0, 1)
             tiles.append(img)
+    tiles += [np.full_like(tiles[0], 0.8)] * (-len(tiles) % 4)
     rows = [np.concatenate(tiles[i:i + 4], 1) for i in range(0, len(tiles), 4)]
     Image.fromarray((np.concatenate(rows, 0) ** 0.8 * 255).astype("uint8")).save(path)
 

@@ -19,7 +19,9 @@ const FRANDCarInfo& RANDCars::Info(int32 Model)
 		{ TEXT("off-roader"), TEXT("Off-roader"), TEXT("Offroader"), TEXT("A brick with diff locks."), 890000.0f, 2100.0f, 520.0f, 0.88f, 54.0f },
 		{ TEXT("minibus"), TEXT("Minibus"), TEXT("Minibus"), TEXT("Sixteen seats and right of way."), 460000.0f, 1950.0f, 380.0f, 0.86f, 55.0f },
 		{ TEXT("panel van"), TEXT("Panel van"), TEXT("Van"), TEXT("Room for everything you should not be carrying."), 350000.0f, 1850.0f, 360.0f, 0.86f, 55.0f },
-		{ TEXT("supercar"), TEXT("Supercar"), TEXT("Supercar"), TEXT("Low, loud and never subtle."), 3900000.0f, 1380.0f, 690.0f, 1.14f, 36.0f } };
+		{ TEXT("supercar"), TEXT("Supercar"), TEXT("Supercar"), TEXT("Low, loud and never subtle."), 3900000.0f, 1380.0f, 690.0f, 1.14f, 36.0f },
+		// Not for sale: a price of nothing keeps it out of the showrooms.
+		{ TEXT("police car"), TEXT("Police car"), TEXT("Police"), TEXT("A sedan with opinions."), 0.0f, 1480.0f, 430.0f, 1.04f, 42.0f } };
 	return Table[FMath::Clamp(Model, 0, Num - 1)];
 }
 
@@ -49,8 +51,18 @@ int32 RANDCars::Pick(ERANDArea Area)
 	return Sedan;
 }
 
+const TCHAR* RANDCars::PaintName(const FLinearColor& Paint)
+{
+	static const struct { const TCHAR* Name; FLinearColor Colour; } Names[] = { { TEXT("White"), { 0.62f, 0.62f, 0.60f } }, { TEXT("Silver"), { 0.34f, 0.35f, 0.36f } }, { TEXT("Grey"), { 0.12f, 0.13f, 0.14f } }, { TEXT("Black"), { 0.02f, 0.02f, 0.025f } },
+		{ TEXT("Red"), { 0.34f, 0.02f, 0.02f } }, { TEXT("Blue"), { 0.02f, 0.07f, 0.24f } }, { TEXT("Beige"), { 0.40f, 0.34f, 0.22f } }, { TEXT("Green"), { 0.03f, 0.12f, 0.05f } }, { TEXT("Orange"), { 0.60f, 0.16f, 0.0f } }, { TEXT("Yellow"), { 0.52f, 0.42f, 0.02f } } };
+	int32 Best = 0;
+	for (int32 i = 1; i < UE_ARRAY_COUNT(Names); ++i) if (FLinearColor::Dist(Paint, Names[i].Colour) < FLinearColor::Dist(Paint, Names[Best].Colour)) Best = i;
+	return Names[Best].Name;
+}
+
 FLinearColor RANDCars::PickPaint(int32 Model)
 {
+	if (Model == Police) return FLinearColor(0.68f, 0.68f, 0.66f);
 	// Half of what drives here is white or silver.
 	static const FLinearColor Everyday[] = { { 0.62f, 0.62f, 0.60f }, { 0.62f, 0.62f, 0.60f }, { 0.34f, 0.35f, 0.36f }, { 0.12f, 0.13f, 0.14f }, { 0.025f, 0.025f, 0.03f },
 		{ 0.30f, 0.02f, 0.02f }, { 0.02f, 0.06f, 0.20f }, { 0.36f, 0.31f, 0.21f }, { 0.03f, 0.11f, 0.06f } };

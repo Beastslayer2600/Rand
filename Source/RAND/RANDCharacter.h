@@ -99,6 +99,8 @@ public:
 
 	/** Cuffed: fined, disarmed, and let go down the road with the street heat gone. */
 	void Arrest();
+	/** Since the game was started. */
+	int32 GetTimesArrested() const { return TimesArrested; }
 	/** Mid-conversation or mid-chase, it is over. */
 	void LoseEverything();
 
@@ -206,6 +208,8 @@ protected:
 	void HandleDeath();
 
 private:
+	int32 TimesArrested = 0;
+
 	/** The gun in his right hand, shown while it is out. */
 	UPROPERTY() TObjectPtr<UStaticMeshComponent> GunMesh;
 	/** Every model, so changing guns never waits for the disk. */

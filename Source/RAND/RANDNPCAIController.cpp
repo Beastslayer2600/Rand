@@ -6,6 +6,7 @@
 #include "RANDGunman.h"
 #include "RANDHUD.h"
 #include "RANDHome.h"
+#include "RANDVehicle.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "HealthComponent.h"
 #include "WantedComponent.h"
@@ -176,7 +177,9 @@ bool ARANDNPCAIController::CanSeePlayer(const APawn& Self, const AActor& Player)
 {
 	const FVector Eyes = Self.GetPawnViewLocation();
 	const FVector Him = Player.GetActorLocation() + FVector(0.0f, 0.0f, 50.0f);
-	if (FVector::DistSquared(Eyes, Him) > FMath::Square(3500.0f)) return false;
+	const UWantedComponent* Heat = Player.FindComponentByClass<UWantedComponent>();
+	const float Range = Heat ? Heat->SightRange() * (Heat->IsChased() && !Heat->FitsDescription() ? 0.25f : 1.0f) : 3500.0f;
+	if (FVector::DistSquared(Eyes, Him) > FMath::Square(Range)) return false;
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(PoliceSight), false, &Self);
 	Params.AddIgnoredActor(&Player); // the sphere he reaches for things with counts as solid to this kind of trace
 	return !GetWorld()->LineTraceTestByObjectType(Eyes, Him, FCollisionObjectQueryParams(ECC_WorldStatic), Params);
@@ -189,6 +192,23 @@ void ARANDNPCAIController::UpdateWantedPursuit()
 	if (!NPC || !Player || !Player->GetWantedComponent()) return;
 	const bool bPolice = NPC->NPCType == ENPCType::Police;
 	URANDGunmanComponent* Gunman = NPC->GetGunman();
+	if (AActor* Ride = NPC->Ride.Get())
+	{
+		// Back to the car, at the double. Nothing else matters until he is in it.
+		if (Gunman && Gunman->IsOut()) Gunman->StandDown();
+		if (!bBoarding) StopMovement();
+		bBoarding = true;
+		State = EAIState::Pursue;
+		GetWorld()->GetTimerManager().ClearTimer(IdleTimer);
+		SetRunning(true);
+		if (GetMoveStatus() != EPathFollowingStatus::Moving) MoveToActor(Ride, 60.0f);
+		return;
+	}
+	if (bBoarding)
+	{
+		bBoarding = false;
+		StopMovement();
+	}
 	if (!bPolice && !NPC->IsHostile() && State != EAIState::Pursue) return;
 
 	const bool bDead = Player->GetHealthComponent()->IsDead();
@@ -200,7 +220,20 @@ void ARANDNPCAIController::UpdateWantedPursuit()
 		if (bDead) NPC->CalmDown();
 	}
 	// Uniformed police answer to street heat; Hawks files are not a foot chase.
-	const EHeatLevel Street = Player->GetWantedComponent()->GetHeatLevel(EAgency::SAPS);
+	UWantedComponent* Heat = Player->GetWantedComponent();
+	if (bPolice && !NPC->IsLeaving() && Heat->IsRemembered() && Heat->FitsDescription() && !bDead && FVector::DistSquared(NPC->GetActorLocation(), Player->GetActorLocation()) < FMath::Square(2000.0f) && CanSeePlayer(*NPC, *Player))
+	{
+		// He got away, but not in another suit or another car.
+		Stare += GetActorTickInterval();
+		if (Stare > 1.5f)
+		{
+			Stare = 0.0f;
+			ARANDHUD::Say(this, NPC, TEXT("That's him! That's the one!"));
+			Heat->AddHeat(EAgency::SAPS, 30.0f);
+		}
+	}
+	else Stare = 0.0f;
+	const EHeatLevel Street = Heat->GetHeatLevel(EAgency::SAPS);
 	const bool bTooFar = NPC->Leash > 0.0f && FVector::Dist2D(HomeLocation, Player->GetActorLocation()) > NPC->Leash;
 	const bool bAfterHim = !bDead && (!NPC->IsLeaving() || (bPolice && NPC->bRecalled)) && (bPolice ? Street >= EHeatLevel::Wanted : NPC->IsHostile())
 		&& !URANDHomeComponent::IsHisGround(this, Player->GetActorLocation()); // nobody follows him in there
@@ -230,7 +263,31 @@ void ARANDNPCAIController::UpdateWantedPursuit()
 		LookAt(nullptr);
 		StopMovement();
 	}
-	if (bPolice && CanSeePlayer(*NPC, *Player)) Player->GetWantedComponent()->Spotted();
+	if (bPolice)
+	{
+		if (CanSeePlayer(*NPC, *Player)) Heat->Spotted(Player->GetVehicle() ? Player->GetVehicle()->GetActorLocation() : Player->GetActorLocation());
+		else if (!Heat->IsSeen())
+		{
+			// Nobody has him: to where he was, and then round about there.
+			if (!bSearching) StopMovement();
+			bSearching = true;
+			if (Gunman && Gunman->IsOut()) Gunman->StandDown();
+			SetRunning(true);
+			if (GetMoveStatus() != EPathFollowingStatus::Moving)
+			{
+				FNavLocation Spot;
+				UNavigationSystemV1* Nav = UNavigationSystemV1::GetCurrent(GetWorld());
+				const bool bThereNow = FVector::Dist2D(NPC->GetActorLocation(), Heat->GetLastKnown()) < 700.0;
+				if (Nav && Nav->GetRandomReachablePointInRadius(bThereNow ? NPC->GetActorLocation() : Heat->GetLastKnown(), bThereNow ? 2600.0f : 400.0f, Spot)) MoveToLocation(Spot.Location, 120.0f);
+			}
+			return;
+		}
+	}
+	if (bSearching)
+	{
+		bSearching = false;
+		StopMovement();
+	}
 	if (bShoot)
 	{
 		if (!Gunman) Gunman = URANDGunmanComponent::Arm(NPC, NPC->Carries);

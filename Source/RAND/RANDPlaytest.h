@@ -36,6 +36,7 @@
  *   -RANDPlaytest=shops    buys something in every shop
  *   -RANDPlaytest=home     the gate, the safe garden, the garage, the additions, a house of his own, and all of it saved
  *   -RANDPlaytest=cars     drives every kind of car
+ *   -RANDPlaytest=chase    the police in cars: how soon, how well they drive, how he loses them, a closed street, an arrest
  *   -RANDPlaytest=newlook  photographs the lot (with -RANDShots; -RANDOnly=shop for a part of it)
  *   -RANDPlaytest=house    photographs the estate, room by room (with -RANDShots, and -RANDHour=20 for after dark)
  *   -RANDPlaytest=look     screenshots of the street and buildings (with -RANDShots), for -RANDHour=19 and the like
@@ -95,6 +96,8 @@ private:
 	void ShopLab();
 	void HomeLab();
 	void CarsLab();
+	// RANDPlaytestChase.cpp
+	void ChaseLab();
 	void NewLook();
 	void PeopleLab();
 	void SoakLab();

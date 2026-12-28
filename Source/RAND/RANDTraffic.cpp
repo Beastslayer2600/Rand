@@ -494,6 +494,15 @@ void ARANDTraffic::Drive(int32 Index, float Dt)
 	}
 
 	const bool bTaxi = Body->IsA<ARANDTaxi>();
+	// Blue lights near on this street: over to the left, and slowly.
+	const FVector2D Way = TrafficHeading[D.Dir];
+	const bool bGiveWay = Sirens.ContainsByPredicate([&At, &Way](const FVector2D& S) { return FVector2D::Distance(S, At) < 3600.0 && FMath::Abs(FVector2D::CrossProduct(Way, S - At)) < 1100.0; });
+	D.Aside = FMath::FInterpConstantTo(D.Aside, bGiveWay ? 1.0f : 0.0f, Dt, bGiveWay ? 0.9f : 0.5f);
+	if (D.Aside > 0.0f)
+	{
+		Target *= 1.0f - 0.72f * D.Aside;
+		if (!D.bTurning) At += TrafficLeft(D.Dir) * 165.0 * FMath::SmoothStep(0.0f, 1.0f, D.Aside) * FMath::Clamp((D.Along - 100.0f) / 700.0f, 0.0f, 1.0f);
+	}
 	if (D.Pause > 0.0f)
 	{
 		D.Pause -= Dt;
@@ -656,6 +665,13 @@ void ARANDTraffic::Tick(float DeltaSeconds)
 	const ARANDGameMode* GM = GetWorld()->GetAuthGameMode<ARANDGameMode>();
 	bRobotsWork = !GM || !GM->GetWeatherComponent()->IsLoadShedding();
 	const float Dt = FMath::Min(DeltaSeconds, 0.1f);
+	SirensIn -= DeltaSeconds;
+	if (SirensIn <= 0.0f)
+	{
+		SirensIn = 0.25f;
+		Sirens.Reset();
+		for (TActorIterator<ARANDVehicle> It(GetWorld()); It; ++It) if (It->IsSirenOn()) Sirens.Add(FVector2D(It->GetActorLocation()));
+	}
 	for (int32 i = 0; i < Drivers.Num(); ++i) Drive(i, Dt);
 	if (const ARANDCharacter* Andre = ARANDCharacter::Get(this))
 	{

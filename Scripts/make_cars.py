@@ -39,9 +39,22 @@ def plain(name, colour, rough, metal=0.0, day=0.0, night=0.0, spec=0.5):
     return m.done()
 
 
+def strobe():
+    """Blue plastic. While Lit is 1: two quick flashes on the left, two on the right."""
+    m = Mat("M_CarStrobe")
+    m.out(m.vec("Color", (0.010, 0.040, 0.220)), P.MP_BASE_COLOR, "RGB")
+    m.out(m.num("Roughness", 0.12), P.MP_ROUGHNESS)
+    m.out(m.code("""
+float p = frac(Now * 1.9 + (UV.y > 1.555 ? 0.5 : 0.0));
+float on = step(p, 0.09) + step(abs(p - 0.20), 0.045);
+return float3(0.03, 0.16, 1.0) * (Lit * on * lerp(45.0, 80.0, Night) + 0.02);
+""", F3, Now=m.node(unreal.MaterialExpressionTime), UV=m.node(unreal.MaterialExpressionTextureCoordinate), Lit=m.num("Lit", 0.0), Night=m.city("Night")), P.MP_EMISSIVE_COLOR)
+    return m.done()
+
+
 LOOK = [paint(), plain("Glass", (0.012, 0.016, 0.020), 0.05, 0.0, spec=0.9), plain("Dark", (0.018, 0.018, 0.019), 0.62), plain("Chrome", (0.62, 0.62, 0.64), 0.18, 1.0),
         plain("Light", (0.80, 0.78, 0.70), 0.12, 0.0, 0.05, 3.0), plain("Tail", (0.42, 0.012, 0.010), 0.16, 0.0, 0.05, 2.0), plain("Plate", (0.72, 0.68, 0.42), 0.45),
-        plain("Accent", (0.78, 0.50, 0.03), 0.4)]
+        plain("Accent", (0.78, 0.50, 0.03), 0.4), strobe(), plain("Blue", (0.012, 0.050, 0.260), 0.35)]
 sub = unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem)
 for name in kit.MODELS:
     shapes = [kit.build(name, l) for l in range(3)]

@@ -93,7 +93,20 @@ public:
 	static ARANDVehicle* Create(UWorld* World, int32 Model, const FLinearColor& Paint, const FTransform& At);
 
 	UFUNCTION(BlueprintPure, Category = "Vehicle")
-	bool IsOccupied() const { return DriverCharacter != nullptr; }
+	bool IsOccupied() const { return DriverCharacter != nullptr || bDriven; }
+
+	// --- Somebody else at the wheel (URANDPursuitDriver) ---------------------
+
+	/** The driver gets in, or out. */
+	void SetDriven(bool bNow);
+	bool IsDriven() const { return bDriven; }
+	/** Pedals 0 to 1, stick -1 left to 1 right: what the keys would do. The brake held at a standstill backs up. */
+	void DriveBy(float InThrottle, float InBrake, float InStick, bool bInHandbrake);
+	/** Degrees the front wheels turn at full stick, at this speed. */
+	float GetSteerLimit() const;
+	/** Blue lights. The noise is made by URANDAudio, from the nearest of them. */
+	void SetSiren(bool bOn);
+	bool IsSirenOn() const { return bSiren; }
 
 	UFUNCTION(BlueprintPure, Category = "Vehicle")
 	ARANDCharacter* GetDriver() const { return DriverCharacter; }
@@ -197,6 +210,9 @@ private:
 	/** Degrees the front wheels have turned themselves toward the slide. */
 	float Castor = 0.0f;
 	bool bHandbrake = false;
+	bool bDriven = false, bSiren = false;
+	UPROPERTY() TObjectPtr<class UPointLightComponent> Beacon;
+	UPROPERTY() TArray<TObjectPtr<class UTextRenderComponent>> Lettering;
 	FVector WheelShift[4] = { FVector::ZeroVector, FVector::ZeroVector, FVector::ZeroVector, FVector::ZeroVector };
 	bool bWheelBent[4] = {};
 	/** Wheel mesh against its bone, whose own axes point wherever Epic's rig left them. */
