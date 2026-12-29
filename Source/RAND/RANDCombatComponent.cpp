@@ -18,6 +18,7 @@
 URANDCombatComponent::URANDCombatComponent()
 {
 	PrimaryComponentTick.bCanEverTick = true;
+	PrimaryComponentTick.TickGroup = TG_PrePhysics; // it may remove cars and people: never while the physics is using them
 	for (int32 i = 0; i < RANDGuns::Num; ++i)
 	{
 		Mag[i] = RANDGuns::Info(static_cast<ERANDGun>(i)).Mag;

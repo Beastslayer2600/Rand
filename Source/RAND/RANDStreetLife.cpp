@@ -51,6 +51,7 @@ void ARANDSpots::Add(ERANDSpot Kind, FVector At, float Yaw)
 URANDStreetLife::URANDStreetLife()
 {
 	PrimaryComponentTick.bCanEverTick = true;
+	PrimaryComponentTick.TickGroup = TG_PrePhysics; // it may remove cars and people: never while the physics is using them
 	PrimaryComponentTick.TickInterval = 0.5f;
 }
 

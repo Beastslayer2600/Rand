@@ -42,6 +42,7 @@ FRANDStep FRANDStep::Hide(const FString& Who, const FString& CaughtText)
 URANDMissionSteps::URANDMissionSteps()
 {
 	PrimaryComponentTick.bCanEverTick = true;
+	PrimaryComponentTick.TickGroup = TG_PrePhysics; // it may remove cars and people: never while the physics is using them
 	PrimaryComponentTick.TickInterval = 0.1f;
 }
 

@@ -292,6 +292,10 @@ void URANDPlaytest::ChaseLab()
 			BackUp = Slow = 0.0f;
 			Crashes = 0;
 			LabSpeed = static_cast<float>(Desk->GetRoadblocks());
+			// This is about the street they close: he must not wreck the car on ordinary traffic on the way there.
+			for (TActorIterator<ARANDTraffic> It(World); It; ++It) It->Destroy();
+			for (TActorIterator<ARANDTrafficCar> It(World); It; ++It) It->Destroy();
+			for (TActorIterator<ARANDTaxi> It(World); It; ++It) if (!It->ActorHasTag(TEXT("Parked"))) It->Destroy();
 			Heat->SetHeat(EAgency::SAPS, 100.0f);
 			return;
 		}
