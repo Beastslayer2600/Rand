@@ -1,6 +1,7 @@
 // Copyright Fortitudo Studio. All Rights Reserved.
 
 #include "RANDErrands.h"
+#include "RANDRoads.h"
 #include "DialogueComponent.h"
 #include "HealthComponent.h"
 #include "RANDCharacter_NPC.h"
@@ -158,6 +159,28 @@ FRANDErrand RANDErrands::Next(const ARANDCharacter_NPC& Who, const FVector& Home
 {
 	FRANDErrand Out;
 	const FVector Me = Who.GetActorLocation();
+	if (FRANDRoads::TownAt(FVector2D(Me)) != ERANDTown::Joburg)
+	{
+		const FRANDRoads& Net = FRANDRoads::Get();
+		FVector2D On, Way;
+		double Along = 0.0;
+		int32 Road = Net.Nearest(FVector2D(Me), &On, &Along, 9000.0);
+		if (Road == INDEX_NONE) return Out;
+		Net.PointAt(Road, Along, &Way);
+		// On his own side of the road, forty to a hundred metres on, round the corner if it ends first.
+		const double Side = (FVector2D(Me) - On) | FVector2D(-Way.Y, Way.X), Off = FMath::Sign(Side) * (Net.Roads[Road].Half + FMath::FRandRange(190.0, 330.0));
+		const double Far = FMath::FRandRange(4000.0, 10000.0) * (FMath::RandBool() ? 1.0 : -1.0);
+		const double To = FMath::Clamp(Along + Far, Net.Roads[Road].Half + 300.0, FMath::Max(Net.Roads[Road].Half + 301.0, Net.Roads[Road].Length - Net.Roads[Road].Half - 300.0));
+		const FVector2D At = Net.PointAt(Road, To, &Way);
+		const FVector Spot(At + FVector2D(-Way.Y, Way.X) * Off, 30.0);
+		Out.Kind = FMath::RandHelper(3) ? ERANDErrand::Stroll : ERANDErrand::Loiter;
+		Out.Legs.Add(Spot);
+		Out.Crosses.Add(false);
+		Out.Face = FVector(At, 0.0);
+		Out.StayMin = 3.0f;
+		Out.StayMax = 14.0f;
+		return Out;
+	}
 	const bool bCore = IsCore(Home);
 	const double Inset = FMath::FRandRange(190.0, 320.0);
 	const TArray<FVector4>& All = ErrandBlocks();

@@ -95,8 +95,11 @@ private:
 	UFUNCTION()
 	void HandleHourPassed(int32 Day, int32 Hour);
 
+	/** The clock can also jump, as when a game is loaded. */
 	UFUNCTION()
-	void HandleDayPassed(int32 Day);
+	void HandleMinutePassed(int32 Day, int32 Hour, int32 Minute);
+
+	int32 PowerHour = 0;
 
 	void UpdatePower(int32 Day, int32 Hour);
 

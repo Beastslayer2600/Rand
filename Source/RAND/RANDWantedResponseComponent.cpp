@@ -11,6 +11,7 @@
 #include "RANDNavigator.h"
 #include "RANDPhoneWidget.h"
 #include "RANDPursuitDriver.h"
+#include "RANDRoads.h"
 #include "RANDUIStyle.h"
 #include "RANDVehicle.h"
 #include "TimeComponent.h"
@@ -46,13 +47,6 @@ namespace
 		return V.Y > 0.0 ? TEXT(", going south") : TEXT(", going north");
 	}
 
-	/** Which piece of a street line a coordinate is on. */
-	int32 PieceAt(const double* Along, double On)
-	{
-		int32 k = 0;
-		while (k < RANDStreets::N - 2 && On > Along[k + 1]) ++k;
-		return k;
-	}
 }
 
 URANDWantedResponseComponent::URANDWantedResponseComponent()
@@ -68,6 +62,7 @@ float URANDWantedResponseComponent::ResponseSeconds(ERANDArea Area)
 	case ERANDArea::Marshalltown:
 	case ERANDArea::Braamfontein:
 	case ERANDArea::Parktown:
+	case ERANDArea::Sandton:
 	case ERANDArea::Highveld: return FMath::FRandRange(9.0f, 16.0f);
 	default: return FMath::FRandRange(18.0f, 28.0f);
 	}
@@ -235,24 +230,25 @@ bool URANDWantedResponseComponent::FindRoad(const ARANDCharacter& Him, float Nea
 	const APlayerCameraManager* Eye = UGameplayStatics::GetPlayerCameraManager(this, 0);
 	FCollisionQueryParams NotHim(SCENE_QUERY_STAT(PoliceCarSeen), false, &Him);
 	if (Him.GetVehicle()) NotHim.AddIgnoredActor(Him.GetVehicle());
+	const FRANDRoads& Net = FRANDRoads::Get();
+	TArray<int32> Roads;
+	Net.Near(At, Furthest, Roads);
+	Roads.RemoveAll([&Net](int32 R) { return Net.Roads[R].Kind == ERANDRoad::Drive || Net.Roads[R].Length < 2600.0; });
 	double Best = -1.0e9;
-	for (int32 Try = 0; Try < 48; ++Try)
+	for (int32 Try = 0; Try < 60 && Roads.Num() > 0; ++Try)
 	{
-		const FVector2D Near = At + FVector2D(1.0, 0.0).GetRotated(FMath::FRandRange(0.0f, 360.0f)) * FMath::FRandRange(Nearest, Furthest);
-		const bool bAcross = FMath::RandBool();
-		const double* Along = bAcross ? RANDStreets::X : RANDStreets::Y;
-		const double* Over = bAcross ? RANDStreets::Y : RANDStreets::X;
-		const int32 Line = URANDCity::Nearest(Over, bAcross ? Near.Y : Near.X);
-		const double On = bAcross ? Near.X : Near.Y;
-		const int32 k = PieceAt(Along, On);
-		if (On < Along[k] + 1300.0 || On > Along[k + 1] - 1300.0 || !URANDCity::HasPiece(bAcross, bAcross ? k : Line, bAcross ? Line : k)) continue;
-		const FVector2D Middle = bAcross ? FVector2D(On, Over[Line]) : FVector2D(Over[Line], On);
+		const int32 Id = Roads[FMath::RandHelper(Roads.Num())];
+		FVector2D Way;
+		const FVector2D Middle = Net.PointAt(Id, FMath::FRandRange(1300.0, Net.Roads[Id].Length - 1300.0), &Way);
 		const double Away = FVector2D::Distance(Middle, At);
 		if (Away < Nearest || Away > Furthest) continue;
 		// Nose towards him, on the left of the street.
-		const double Toward = (bAcross ? At.X - Middle.X : At.Y - Middle.Y) >= 0.0 ? 1.0 : -1.0;
-		const FVector2D Way = bAcross ? FVector2D(Toward, 0.0) : FVector2D(0.0, Toward);
-		const FVector Spot(Middle + FVector2D(Way.Y, -Way.X) * 330.0, 40.0);
+		if (((At - Middle) | Way) < 0.0)
+		{
+			if (Net.Roads[Id].bOneWay) continue;
+			Way = -Way;
+		}
+		const FVector Spot(Middle + FVector2D(Way.Y, -Way.X) * Net.Roads[Id].Lane, 40.0);
 		if (Eye)
 		{
 			const FVector Roof = Spot + FVector(0.0, 0.0, 120.0), To = Roof - Eye->GetCameraLocation();
@@ -275,30 +271,55 @@ bool URANDWantedResponseComponent::FindRoad(const ARANDCharacter& Him, float Nea
 
 bool URANDWantedResponseComponent::CloseTheRoad(const ARANDCharacter& Him)
 {
-	const FVector2D At(BodyAt(Him)), V(BodySpeed(Him));
-	const bool bAcross = FMath::Abs(V.X) > FMath::Abs(V.Y);
-	const double* Along = bAcross ? RANDStreets::X : RANDStreets::Y;
-	const double* Over = bAcross ? RANDStreets::Y : RANDStreets::X;
-	const int32 Line = URANDCity::Nearest(Over, bAcross ? At.Y : At.X);
-	if (FMath::Abs((bAcross ? At.Y : At.X) - Over[Line]) > 900.0) return false;
-	const double Sign = (bAcross ? V.X : V.Y) > 0.0 ? 1.0 : -1.0, From = bAcross ? At.X : At.Y;
+	// Down the road he is on, the way he is going, as far as it runs without a corner.
+	const FRANDRoads& Net = FRANDRoads::Get();
+	const FVector2D At(BodyAt(Him)), Going = FVector2D(BodySpeed(Him)).GetSafeNormal();
+	const int32 Road = Net.Running(URANDNavigatorComponent::OnStreet(At), Going);
+	FVector2D On;
+	double Along = 0.0;
+	if (Road == INDEX_NONE || Net.Nearest(At, &On, &Along) == INDEX_NONE || FVector2D::Distance(On, At) > 900.0) return false;
 	for (const double Ahead : { 13500.0, 15500.0, 12000.0, 17500.0 })
 	{
-		const double On = From + Sign * Ahead;
-		if (On < Along[0] || On > Along[RANDStreets::N - 1]) continue;
-		const int32 k = PieceAt(Along, On);
-		if (On < Along[k] + 1700.0 || On > Along[k + 1] - 1700.0) continue;
-		// The same street all the way, or he never gets there.
+		// Junction by junction: straight on, or not at all.
+		int32 Now = Road;
+		FVector2D Way;
+		Net.PointAt(Now, Along, &Way);
+		bool bUp = (Way | Going) >= 0.0;
+		double From = Net.Nearest(At) == Road ? Along : 0.0, Left = Ahead;
 		bool bThrough = true;
-		for (int32 p = FMath::Min(PieceAt(Along, From), k); p <= FMath::Max(PieceAt(Along, From), k); ++p) bThrough &= URANDCity::HasPiece(bAcross, bAcross ? p : Line, bAcross ? Line : p);
-		if (!bThrough) continue;
+		while (bThrough && Left > (bUp ? Net.Roads[Now].Length - From : From))
+		{
+			Left -= bUp ? Net.Roads[Now].Length - From : From;
+			const int32 J = bUp ? Net.Roads[Now].B : Net.Roads[Now].A;
+			const FVector2D In = -Net.WayOut(Now, J);
+			int32 Next = INDEX_NONE;
+			for (const int32 R : Net.Junctions[J].Roads) if (R != Now && (Net.WayOut(R, J) | In) > 0.88) Next = R;
+			bThrough = Next != INDEX_NONE;
+			if (!bThrough) break;
+			bUp = Net.Roads[Next].A == J;
+			From = bUp ? 0.0 : Net.Roads[Next].Length;
+			Now = Next;
+		}
+		const double Spot = bUp ? From + Left : From - Left;
+		if (!bThrough || Spot < 1700.0 || Spot > Net.Roads[Now].Length - 1700.0) continue;
 		int32 Placed = 0;
+		const double Half = Net.Roads[Now].Half;
 		for (int32 i = 0; i < 2; ++i)
 		{
-			const double Step = On + Sign * i * 340.0, Aside = Over[Line] + (i ? 320.0 : -320.0);
-			const FVector Spot(bAcross ? FVector2D(Step, Aside) : FVector2D(Aside, Step), 40.0);
-			const FTransform T(FRotator(0.0f, (bAcross ? 90.0f : 0.0f) + (i ? 14.0f : -14.0f), 0.0f), Spot);
-			if (GetWorld()->OverlapAnyTestByObjectType(Spot + FVector(0.0, 0.0, 55.0), T.GetRotation(), FCollisionObjectQueryParams(FCollisionObjectQueryParams::AllDynamicObjects), FCollisionShape::MakeBox(FVector(260.0f, 115.0f, 50.0f)))) continue;
+			FVector2D Along2;
+			const FVector2D Mid = Net.PointAt(Now, Spot + i * 340.0, &Along2);
+			// Across the whole road; on the highway across his side of the barrier: the left one, unless he is on it already, and on the wrong one.
+			double Mine = bUp ? -1.0 : 1.0;
+			if (Now == Road)
+			{
+				FVector2D Here;
+				Net.PointAt(Road, Along, &Here);
+				Mine = ((At - On) | FVector2D(-Here.Y, Here.X)) >= 0.0 ? 1.0 : -1.0;
+			}
+			const double Over = Net.Roads[Now].Kind == ERANDRoad::Highway ? Mine * (i ? 1000.0 : 480.0) : (i ? 0.40 : -0.40) * Half;
+			const FVector Where(Mid + FVector2D(-Along2.Y, Along2.X) * Over, 40.0);
+			const FTransform T(FRotator(0.0f, static_cast<float>(FMath::RadiansToDegrees(FMath::Atan2(Along2.Y, Along2.X))) + 90.0f + (i ? 14.0f : -14.0f), 0.0f), Where);
+			if (GetWorld()->OverlapAnyTestByObjectType(Where + FVector(0.0, 0.0, 55.0), T.GetRotation(), FCollisionObjectQueryParams(FCollisionObjectQueryParams::AllDynamicObjects), FCollisionShape::MakeBox(FVector(260.0f, 115.0f, 50.0f)))) continue;
 			if (URANDPursuitDriver* Car = URANDPursuitDriver::Stand(GetWorld(), T))
 			{
 				Cars.Add(Car);

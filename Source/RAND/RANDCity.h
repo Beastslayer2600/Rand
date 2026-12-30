@@ -21,7 +21,7 @@ enum class ERANDSignal : uint8 { Green, Amber, Red };
 
 /** The parts of town. Each has its own buildings and its own people. */
 UENUM(BlueprintType)
-enum class ERANDArea : uint8 { Marshalltown, Braamfontein, Hillbrow, Maboneng, Fordsburg, Parktown, CityDeep, Highveld };
+enum class ERANDArea : uint8 { Marshalltown, Braamfontein, Hillbrow, Maboneng, Fordsburg, Parktown, CityDeep, Highveld, Sandton, Centurion, Highway };
 
 /**
  * URANDCity — where the streets are. The one place that knows: the map script
@@ -62,6 +62,8 @@ public:
 	UFUNCTION(BlueprintPure, Category = "City") static float SignalGreen() { return 0.41f; }
 	/** How far this crossing is ahead of the clock, as a part of one round: a car at town speed finds the next one green. */
 	UFUNCTION(BlueprintPure, Category = "City") static float SignalOffset(int32 I, int32 J);
+	/** The same clock for any junction: its own offset, and which of its two streets. */
+	static ERANDSignal SignalFor(float Offset, bool bAcross, double Now);
 	/** bAcross: for traffic going east or west. */
 	static ERANDSignal Signal(int32 I, int32 J, bool bAcross, double Now);
 	/** Which street runs nearest to that coordinate. */

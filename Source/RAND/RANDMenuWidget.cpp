@@ -145,6 +145,8 @@ void URANDMenuWidget::Open(ERANDMenu InMenu, ERANDEnding Ending)
 		Status = RANDUI::Text(WidgetTree, TEXT(" "), 11.0f, RANDUI::Gold);
 		Column->AddChildToVerticalBox(Status)->SetPadding(FMargin(0.0f, 0.0f, 0.0f, 8.0f));
 		ShowStatus();
+		// Their licence asks for this where people can see it (Licenses/OpenStreetMap.txt, Licenses/Microsoft-Rocketbox.txt).
+		AddLine(TEXT("Streets of Sandton and Centurion: \u00A9 OpenStreetMap contributors, ODbL. People: Microsoft Rocketbox, MIT."), 9.0f, RANDUI::Dim, false, 0.0f);
 	}
 	else if (Menu == ERANDMenu::Pause)
 	{

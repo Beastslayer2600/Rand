@@ -43,10 +43,12 @@ MIX = {
     "Fordsburg": (1.4, 0.7, 0.15, 0.30, 0.25, 0.50, 0.30, 0.10, 0.10, 2.2, 1.4),
     "Parktown": (0.05, 0.10, 0.05, 0.30, 0.12, 0.80, 0.10, 0.10, 0.08, 0.3, 0.2),
     "CityDeep": (0.35, 0.25, 0.0, 0.35, 0.12, 0.25, 0.55, 0.45, 0.15, 2.4, 0.4),
+    "Sandton": (0.22, 1.3, 0.60, 0.30, 0.30, 0.05, 0.12, 0.03, 0.14, 0.4, 0.6),
+    "Centurion": (0.35, 0.9, 0.35, 0.30, 0.30, 0.15, 0.15, 0.05, 0.12, 0.8, 0.8),
 }
 STALLS = {
     "Marshalltown": ("Fruit", "Fruit", "Sweets", "Sweets", "Phones", "Mielies", "Hair"), "Braamfontein": ("Sweets", "Fruit", "Phones", "Phones"), "Hillbrow": ("Fruit", "Sweets", "Phones", "Hair", "Mielies", "Mielies"),
-    "Maboneng": ("Fruit", "Phones", "Sweets"), "Fordsburg": ("Fruit", "Fruit", "Phones", "Sweets"), "Parktown": ("Fruit",), "CityDeep": ("Sweets", "Mielies", "Fruit"),
+    "Maboneng": ("Fruit", "Phones", "Sweets"), "Fordsburg": ("Fruit", "Fruit", "Phones", "Sweets"), "Parktown": ("Fruit",), "Sandton": ("Phones", "Fruit"), "Centurion": ("Fruit", "Sweets", "Phones"), "CityDeep": ("Sweets", "Mielies", "Fruit"),
 }
 LONG = {"StallFruit": 300, "StallSweets": 220, "StallPhones": 200, "StallHair": 320, "StallMielies": 200, "Bench": 190, "Substation": 170, "Shelter1": 440, "Shelter2": 440, "Shelter3": 440, "Bin": 70, "Wheelie": 80, "WheelieBlack": 80,
         "Trolley": 170, "Skip": 380, "Digging": 330, "Postbox": 60, "RankSign": 40, "Sixty": 40, "NoStopping": 40}
@@ -55,10 +57,14 @@ LONG = {"StallFruit": 300, "StallSweets": 220, "StallPhones": 200, "StallHair": 
 def block(p, box, area, posts=(), trees=(), busy=1.0, keep=()):
     """The pavement round one block. posts and trees: x, y of what is there already. keep: x, y, radius of what must stay open (a shop door)."""
     x0, y0, x1, y1 = box
+    pavement(p, [((x0, y0), (1, 0), (0, -1), 0.0, x1 - x0), ((x1, y0), (0, 1), (1, 0), 90.0, y1 - y0), ((x1, y1), (-1, 0), (0, 1), 180.0, x1 - x0), ((x0, y1), (0, -1), (-1, 0), 270.0, y1 - y0)],
+             area, posts, trees, busy, keep)
+
+
+def pavement(p, sides, area, posts=(), trees=(), busy=1.0, keep=()):
+    """Stretches of pavement: where each starts at the kerb, the way along it, the way out to the road, the turn that makes a front look at the road, how long it is."""
     r = p.rng
     mix = MIX.get(area, MIX["Braamfontein"])
-    # side: its start, the way along it, the way out to the road, the turn that makes a front look at the road
-    sides = [((x0, y0), (1, 0), (0, -1), 0.0, x1 - x0), ((x1, y0), (0, 1), (1, 0), 90.0, y1 - y0), ((x1, y1), (-1, 0), (0, 1), 180.0, x1 - x0), ((x0, y1), (0, -1), (-1, 0), 270.0, y1 - y0)]
     for (sx, sy), (ax, ay), (ox, oy), yaw, long_ in sides:
         def at(u, inset):
             return sx + ax * u - ox * inset, sy + ay * u - oy * inset

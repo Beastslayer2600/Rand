@@ -50,7 +50,7 @@ function Get-Paint([bool]$Again) {
     Invoke-Step "Paint posters and signs" { py (Join-Path $PSScriptRoot "make_street_art.py") }
 }
 
-if ($FreshCity -or @(Get-ChildItem $Meshes -ErrorAction SilentlyContinue).Count -lt 37) {
+if ($FreshCity -or @(Get-ChildItem $Meshes -ErrorAction SilentlyContinue).Count -lt 50) {
     Get-Paint $FreshCity
     $CityScript = (Join-Path $PSScriptRoot "make_city_assets.py").Replace("\", "/")
     $Since = Get-Date
@@ -58,7 +58,13 @@ if ($FreshCity -or @(Get-ChildItem $Meshes -ErrorAction SilentlyContinue).Count 
         & $Editor $Project -RenderOffscreen -unattended -nosplash -nosound "-ExecCmds=py $Guard $CityScript, QUIT_EDITOR"
     }
     $New = @(Get-ChildItem $Meshes -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -ge $Since })
-    if ($New.Count -lt 37) { throw "Make buildings made $($New.Count) of 37 meshes: see Saved\Logs\RAND.log" }
+    if ($New.Count -lt 50) { throw "Make buildings made $($New.Count) of 50 meshes: see Saved\Logs\RAND.log" }
+}
+
+# Sandton, Centurion and the highway: where everything goes there is worked out here, outside the editor (needs shapely).
+$Plans = "Sandton", "Centurion", "Highway" | ForEach-Object { Join-Path $Root "Saved\Towns\$_.json" }
+if ($FreshCity -or @($Plans | Where-Object { Test-Path $_ }).Count -lt 3) {
+    Invoke-Step "Plan the towns" { py (Join-Path $PSScriptRoot "town_plan.py") }
 }
 
 # A script each, and the folder and number of assets it must leave behind.
@@ -67,8 +73,9 @@ $Kits = @(
     @("Make the cars", "make_cars.py", "Content\RAND\City\Cars\SM_*.uasset", 11),
     @("Make the guns", "make_weapons.py", "Content\RAND\Weapons\*.uasset", 10),
     @("Grow the trees", "make_trees.py", "Content\RAND\City\Trees\SM_*.uasset", 16),
-    @("Make the street furniture", "make_street.py", "Content\RAND\City\Street\SM_*.uasset", 40),
-    @("Make the sky", "make_sky.py", "Content\RAND\City\Materials\M_[CR][la][oi][un]*.uasset", 2)
+    @("Make the street furniture", "make_street.py", "Content\RAND\City\Street\SM_*.uasset", 47),
+    @("Make the sky", "make_sky.py", "Content\RAND\City\Materials\M_[CR][la][oi][un]*.uasset", 2),
+    @("Lay the towns", "make_towns.py", "Content\RAND\City\Towns\SM_*.uasset", 400)
 )
 foreach ($Kit in $Kits) {
     $Made = Join-Path $Root $Kit[2]

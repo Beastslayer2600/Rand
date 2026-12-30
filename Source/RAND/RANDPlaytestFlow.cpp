@@ -28,6 +28,8 @@
 #include "RANDVehicle.h"
 #include "RANDWaypoint.h"
 #include "WantedComponent.h"
+#include "Components/CapsuleComponent.h"
+#include "Engine/OverlapResult.h"
 #include "EngineUtils.h"
 #include "GameFramework/PlayerController.h"
 #include "Kismet/GameplayStatics.h"
@@ -241,12 +243,29 @@ bool URANDPlaytest::WalkTowards(const FVector& To, float Near, float Dt)
 		{
 			// First a hop to one side and the other; then along whatever it is, a parked car or a stall, until it ends.
 			++Flow.Stuck;
-			++StuckHere;
+			if (++StuckHere == 1) WedgedAt = At;
+			if (StuckHere == 3 || StuckHere == 20)
+			{
+				TArray<FHitResult> Hits;
+				const FVector Ahead = (Next - At).GetSafeNormal2D();
+				GetWorld()->SweepMultiByChannel(Hits, At, At + Ahead * 90.0f, FQuat::Identity, ECC_Pawn, FCollisionShape::MakeCapsule(38.0f, 84.0f), FCollisionQueryParams(SCENE_QUERY_STAT(RANDPlaytestStuck), false, Andre));
+				Say(FString::Printf(TEXT("WEDGED at %s, %d points to go, next %s, stands on %s"), *At.ToCompactString(), Way.Num() - WayAt, *Next.ToCompactString(), Andre->GetMovementBase() ? *Andre->GetMovementBase()->GetReadableName() : TEXT("nothing")));
+				for (const FHitResult& Hit : Hits) Say(FString::Printf(TEXT("WEDGED by %s %s at %s, %s%.0f cm off"), Hit.GetActor() ? *Hit.GetActor()->GetName() : TEXT("-"), Hit.GetComponent() ? *Hit.GetComponent()->GetName() : TEXT("-"), *Hit.ImpactPoint.ToCompactString(), Hit.bStartPenetrating ? TEXT("inside, ") : TEXT(""), Hit.Distance));
+			}
+			if (StuckHere == 3 || StuckHere == 20)
+			{
+				TArray<FOverlapResult> Touch;
+				FCollisionResponseParams Meets;
+				Meets.CollisionResponse = Andre->GetCapsuleComponent()->GetCollisionResponseToChannels();
+				GetWorld()->OverlapMultiByChannel(Touch, At, FQuat::Identity, ECC_Pawn, FCollisionShape::MakeCapsule(46.0f, 92.0f), FCollisionQueryParams(SCENE_QUERY_STAT(RANDPlaytestTouch), false, Andre), Meets);
+				for (const FOverlapResult& One : Touch) if (One.bBlockingHit) Say(FString::Printf(TEXT("WEDGED touching %s %s (%s), middle %s"), *GetNameSafe(One.GetActor()), *GetNameSafe(One.GetComponent()), One.GetActor() ? *One.GetActor()->GetClass()->GetName() : TEXT("-"), One.GetComponent() ? *One.GetComponent()->Bounds.Origin.ToCompactString() : TEXT("-")));
+				Say(TEXT("WEDGED, he ") + Andre->DescribeWay());
+			}
 			if (StuckHere < 3) Tap(EKeys::SpaceBar);
 			SideStep = Total + (StuckHere < 3 ? 0.6f : 2.6f);
 			if (StuckHere < 4 || StuckHere % 3 == 0) bStepLeft = !bStepLeft;
 		}
-		else StuckHere = 0;
+		else if (FVector::Dist2D(At, WedgedAt) > 400.0f) StuckHere = 0; // a step forward and back again is not getting anywhere
 		StuckFrom = At;
 	}
 	Hold(EKeys::A, Total < SideStep && bStepLeft);
@@ -317,6 +336,18 @@ void URANDPlaytest::PlayFlow()
 	if (FlowSnapAt > 0.0f && Total > FlowSnapAt) { FlowSnapAt = 0.0f; Snap(TEXT("flow_") + FString(Name).Replace(TEXT(" "), TEXT("_"))); }
 	AActor* Target = Missions->GetObjectiveTarget();
 	if (Target && Flow.Far <= 0.0f) Flow.Far = FVector::Dist2D(Target->GetActorLocation(), Andre->GetActorLocation());
+
+	// Nobody flies.
+	static FVector WasDoing = FVector::ZeroVector;
+	static FString WasOn;
+	const FVector Doing = Andre->GetVelocity();
+	if (!Andre->GetVehicle() && Doing.Size() > 2500.0 && WasDoing.Size() <= 2500.0)
+	{
+		Say(FString::Printf(TEXT("THROWN at %s: from %s to %s, stood on %s"), *Andre->GetActorLocation().ToCompactString(), *WasDoing.ToCompactString(), *Doing.ToCompactString(), *WasOn));
+		for (TActorIterator<APawn> It(GetWorld()); It; ++It) if (*It != Andre && FVector::Dist(It->GetActorLocation(), Andre->GetActorLocation()) < 900.0) Say(FString::Printf(TEXT("THROWN near %s at %s doing %s"), *It->GetName(), *It->GetActorLocation().ToCompactString(), *It->GetVelocity().ToCompactString()));
+	}
+	WasDoing = Doing;
+	WasOn = Andre->GetMovementBase() ? Andre->GetMovementBase()->GetReadableName() : FString(TEXT("nothing"));
 
 	// What happened to him.
 	const float Health = Andre->GetHealthComponent()->GetHealth();

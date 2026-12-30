@@ -3,6 +3,7 @@
 #include "RANDDriver.h"
 #include "RANDCrashSim.h"
 #include "RANDNavigator.h"
+#include "RANDRoads.h"
 #include "RANDVehicle.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/World.h"
@@ -60,7 +61,10 @@ void URANDDriver::FollowPath(FVector2D& OutAt, float& OutSpeed) const
 		if (!bFound && Long - From >= Left)
 		{
 			// The first and last bit are off the street: no lane there.
-			const float Side = i == 0 || i + 2 >= Path.Num() ? 0.0f : Lane;
+			float Side = i == 0 || i + 2 >= Path.Num() ? 0.0f : Lane;
+			const FRANDRoads& Net = FRANDRoads::Get();
+			const int32 Road = Net.Nearest(Path[i] + Way * (From + Left), nullptr, nullptr, 500.0);
+			if (Road != INDEX_NONE && Net.Roads[Road].Kind == ERANDRoad::Highway) Side = FMath::Max(Side, 655.0f);
 			OutAt = Path[i] + Way * (From + Left) + FVector2D(Way.Y, -Way.X) * Side;
 			bFound = true;
 		}

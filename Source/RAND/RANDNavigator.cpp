@@ -1,6 +1,7 @@
 // Copyright Fortitudo Studio. All Rights Reserved.
 
 #include "RANDNavigator.h"
+#include "RANDRoads.h"
 #include "RANDHome.h"
 #include "RANDHomePlot.h"
 #include "RANDShop.h"
@@ -33,45 +34,14 @@ namespace
 	/** Closer than this he can see it: no point sending him round the streets. */
 	constexpr float InSight = 3500.0f;
 
-	struct FStreetPiece { FVector2D A, B; };
-	const TArray<FStreetPiece>& Edges()
-	{
-		static const TArray<FStreetPiece> All = []()
-		{
-			TArray<FStreetPiece> Out;
-			using City = URANDCity;
-			for (int32 i = 0; i < RANDStreets::N; ++i) for (int32 j = 0; j < RANDStreets::N; ++j)
-			{
-				if (City::HasPiece(true, i, j)) Out.Add({ FVector2D(RANDStreets::X[i], RANDStreets::Y[j]), FVector2D(RANDStreets::X[i + 1], RANDStreets::Y[j]) });
-				if (City::HasPiece(false, i, j)) Out.Add({ FVector2D(RANDStreets::X[i], RANDStreets::Y[j]), FVector2D(RANDStreets::X[i], RANDStreets::Y[j + 1]) });
-			}
-			Out.Add({ FVector2D(RANDStreets::DriveX, RANDStreets::DriveStart), FVector2D(RANDStreets::DriveX, RANDStreets::DriveEnd) }); // always the last
-			return Out;
-		}();
-		return All;
-	}
-
-	int32 NearestEdge(const FVector2D& From, FVector2D& OutOn)
-	{
-		int32 Best = 0;
-		double Least = DBL_MAX;
-		// Behind the garden walls there is no way but the drive, however near the street outside is.
-		for (int32 i = URANDCity::InGarden(From) ? Edges().Num() - 1 : 0; i < Edges().Num(); ++i)
-		{
-			const FVector2D On = FMath::ClosestPointOnSegment2D(From, Edges()[i].A, Edges()[i].B);
-			const double D = FVector2D::DistSquared(On, From);
-			if (D < Least) { Least = D; Best = i; OutOn = On; }
-		}
-		return Best;
-	}
-
 	/** Between the kerbs of two streets, or on the corners. */
 	bool OnCrossing(const FVector2D& From, FVector2D& Out)
 	{
-		const int32 I = URANDCity::Nearest(RANDStreets::X, From.X), J = URANDCity::Nearest(RANDStreets::Y, From.Y);
-		if (!URANDCity::HasCrossing(I, J)) return false;
-		Out = FVector2D(RANDStreets::X[I], RANDStreets::Y[J]);
-		return FMath::Max(FMath::Abs(Out.X - From.X), FMath::Abs(Out.Y - From.Y)) <= 1100.0;
+		const FRANDRoads& Net = FRANDRoads::Get();
+		const int32 J = Net.NearestJunction(From, 1700.0);
+		if (J == INDEX_NONE || Net.Junctions[J].Roads.Num() < 2) return false;
+		Out = Net.Junctions[J].At;
+		return FVector2D::Distance(Out, From) <= Net.Junctions[J].Half + 340.0;
 	}
 
 	/** To the right is positive: X is ahead and Y is right, as Unreal has it. */
@@ -139,15 +109,17 @@ float URANDNavigatorComponent::GetRouteMetres() const
 
 FVector2D URANDNavigatorComponent::OnStreet(const FVector2D& From, FVector2D* OutAlong)
 {
-	FVector2D On;
-	const FStreetPiece& E = Edges()[NearestEdge(From, On)];
-	if (OutAlong) *OutAlong = (E.B - E.A).GetSafeNormal();
+	const FRANDRoads& Net = FRANDRoads::Get();
+	FVector2D On = From;
+	double Along = 0.0;
+	const int32 Road = Net.Nearest(From, &On, &Along);
+	if (OutAlong && Road != INDEX_NONE) Net.PointAt(Road, Along, OutAlong);
 	return On;
 }
 
 FVector URANDNavigatorComponent::Reachable(const FVector2D& Point) const
 {
-	const bool bCity = URANDCity::Bounds().ExpandBy(1200.0).IsInside(Point);
+	const bool bCity = FRANDRoads::TownAt(Point) != ERANDTown::Highway;
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(Reachable), false, ARANDCharacter::Get(this));
 	const bool bFree = bCity
 		&& !GetWorld()->OverlapAnyTestByObjectType(FVector(Point, 130.0), FQuat::Identity, FCollisionObjectQueryParams(ECC_WorldStatic), FCollisionShape::MakeSphere(40.0f), Params);
@@ -156,81 +128,15 @@ FVector URANDNavigatorComponent::Reachable(const FVector2D& Point) const
 
 FString URANDNavigatorComponent::StreetName(const FVector2D& On, const FVector2D& Along)
 {
-	const bool bAcross = FMath::Abs(Along.X) > FMath::Abs(Along.Y);
-	if (!bAcross && URANDCity::OnDrive(On)) return TEXT("the drive of Highveld House");
-	return URANDCity::StreetName(bAcross, bAcross ? URANDCity::Nearest(RANDStreets::Y, On.Y) : URANDCity::Nearest(RANDStreets::X, On.X));
+	const FRANDRoads& Net = FRANDRoads::Get();
+	const int32 Road = Net.Running(On, Along);
+	return Road == INDEX_NONE ? FString(TEXT("the road")) : Net.Roads[Road].Name;
 }
 
 TArray<FVector2D> URANDNavigatorComponent::Plan(const FVector2D& From, const FVector2D& To, const FVector2D& Facing)
 {
 	if (FVector2D::Distance(From, To) < InSight) return { From, To };
-	FVector2D Start, End;
-	const int32 StartEdge = NearestEdge(From, Start), EndEdge = NearestEdge(To, End);
-	// On a crossing every street that meets there is open to him, whichever kerb he is nearer.
-	FVector2D Crossing;
-	const bool bCrossing = OnCrossing(From, Crossing);
-	if (bCrossing) Start = Crossing;
-	if (Start.Equals(End, 1.0)) return { From, To }; // no street between them, as in the garden of the estate
-
-	TArray<FVector2D> Nodes;
-	struct FLink { int32 A, B; double Cost; };
-	TArray<FLink> Links;
-	auto Node = [&Nodes](const FVector2D& P)
-	{
-		const int32 Has = Nodes.IndexOfByPredicate([&P](const FVector2D& N) { return N.Equals(P, 1.0); });
-		return Has != INDEX_NONE ? Has : Nodes.Add(P);
-	};
-	for (const FStreetPiece& E : Edges()) Links.Add({ Node(E.A), Node(E.B), FVector2D::Distance(E.A, E.B) });
-	// Added, not looked up: either may lie exactly on a crossing.
-	const int32 S = Nodes.Add(Start), G = Nodes.Add(End);
-	auto Leave = [&](const FVector2D& Towards)
-	{
-		const FVector2D Way = (Towards - Start).GetSafeNormal();
-		return FVector2D::Distance(Start, Towards) + ((Way | Facing) < -0.5 ? 4000.0 : 0.0); // rather round the block than round in the road
-	};
-	for (int32 i = 0; i < Edges().Num(); ++i)
-	{
-		const FStreetPiece& E = Edges()[i];
-		if (bCrossing ? !E.A.Equals(Start, 1.0) && !E.B.Equals(Start, 1.0) : i != StartEdge) continue;
-		if (!E.A.Equals(Start, 1.0)) Links.Add({ S, Node(E.A), Leave(E.A) });
-		if (!E.B.Equals(Start, 1.0)) Links.Add({ S, Node(E.B), Leave(E.B) });
-		if (i == EndEdge) Links.Add({ S, G, Leave(End) });
-	}
-	Links.Add({ G, Node(Edges()[EndEdge].A), FVector2D::Distance(End, Edges()[EndEdge].A) });
-	Links.Add({ G, Node(Edges()[EndEdge].B), FVector2D::Distance(End, Edges()[EndEdge].B) });
-
-	TArray<double> Cost;
-	TArray<int32> Before;
-	TArray<bool> Done;
-	Cost.Init(DBL_MAX, Nodes.Num());
-	Before.Init(INDEX_NONE, Nodes.Num());
-	Done.Init(false, Nodes.Num());
-	Cost[S] = 0.0;
-	for (;;)
-	{
-		int32 At = INDEX_NONE;
-		for (int32 i = 0; i < Nodes.Num(); ++i) if (!Done[i] && Cost[i] < DBL_MAX && (At == INDEX_NONE || Cost[i] < Cost[At])) At = i;
-		if (At == INDEX_NONE || At == G) break;
-		Done[At] = true;
-		for (const FLink& L : Links)
-		{
-			const int32 Next = L.A == At ? L.B : L.B == At ? L.A : INDEX_NONE;
-			if (Next == INDEX_NONE || Done[Next] || Cost[At] + L.Cost >= Cost[Next]) continue;
-			Cost[Next] = Cost[At] + L.Cost;
-			Before[Next] = At;
-		}
-	}
-	TArray<FVector2D> Roads;
-	for (int32 At = G; At != INDEX_NONE; At = Before[At]) Roads.Insert(Nodes[At], 0);
-	// Crossings he goes straight over are not corners.
-	for (int32 i = Roads.Num() - 2; i > 0; --i)
-	{
-		const FVector2D In = (Roads[i] - Roads[i - 1]).GetSafeNormal(), Out = (Roads[i + 1] - Roads[i]).GetSafeNormal();
-		if (In.IsNearlyZero() || Out.IsNearlyZero() || (In | Out) > 0.99) Roads.RemoveAt(i);
-	}
-	Roads.Insert(From, 0);
-	Roads.Add(To);
-	return Roads;
+	return FRANDRoads::Get().Plan(From, To, Facing);
 }
 
 FRANDTurn URANDNavigatorComponent::NextTurn(const FVector2D& Facing, const FString& Name) const
@@ -289,7 +195,11 @@ FRANDTurn URANDNavigatorComponent::NextTurn(const FVector2D& Facing, const FStri
 		}
 		const FVector2D Way = (Route[i + 1] - Route[i]).GetSafeNormal();
 		const float Bend = Angle(In, Way);
-		if (In.IsNearlyZero() || Way.IsNearlyZero() || FMath::Abs(Bend) < 40.0f) continue;
+		if (In.IsNearlyZero() || Way.IsNearlyZero()) continue;
+		// The road may bend as it likes: only at a junction is there anything to decide.
+		const FRANDRoads& Net = FRANDRoads::Get();
+		const int32 J = Net.NearestJunction(Route[i], 150.0);
+		if (J == INDEX_NONE || Net.Junctions[J].Roads.Num() < 3 || FMath::Abs(Bend) < 40.0f) continue;
 		Out.Metres = static_cast<float>(Along / 100.0);
 		Out.Angle = FMath::Abs(Bend) > 135.0f ? 180.0f : Bend;
 		Out.Text = FMath::Abs(Bend) > 135.0f ? TEXT("Turn round") : FString::Printf(TEXT("Turn %s into %s"), Side(Bend), *StreetName(Route[i] + Way * 100.0, Way));
@@ -428,7 +338,9 @@ bool URANDNavigatorComponent::TravelTo(ARANDProperty* Home)
 		// On the drive with the nose to the house, or at the kerb on the left with the door beside him.
 		const bool bDrive = URANDCity::OnDrive(Road);
 		const FVector2D Nose = bDrive ? FVector2D(0.0, 1.0) : FVector2D(Out.Y, -Out.X);
-		const FVector2D Spot = bDrive ? Road : Road - Out * 560.0;
+		const FRANDRoads& Net = FRANDRoads::Get();
+		const int32 Street = Net.Nearest(FVector2D(Door));
+		const FVector2D Spot = bDrive ? Road : Road - Out * ((Street == INDEX_NONE ? 800.0 : Net.Roads[Street].Half) - 240.0);
 		Car->PlaceAt(FVector(Spot, 45.0), static_cast<float>(FMath::RadiansToDegrees(FMath::Atan2(Nose.Y, Nose.X))));
 	}
 	else

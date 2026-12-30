@@ -1,6 +1,7 @@
 // Copyright Fortitudo Studio. All Rights Reserved.
 
 #include "RANDCity.h"
+#include "RANDRoads.h"
 
 
 namespace
@@ -63,6 +64,13 @@ TArray<FVector4> URANDCity::Blocks()
 
 ERANDArea URANDCity::AreaAt(FVector2D P)
 {
+	switch (FRANDRoads::TownAt(P))
+	{
+	case ERANDTown::Sandton: return ERANDArea::Sandton;
+	case ERANDTown::Centurion: return ERANDArea::Centurion;
+	case ERANDTown::Highway: if (P.Y < RANDStreets::Y[0] - 3000.0) return ERANDArea::Highway; break;
+	default: break;
+	}
 	if (P.X > RANDStreets::X[5] && P.X < RANDStreets::X[7] && P.Y > RANDStreets::Y[7] && P.Y < RANDStreets::Y[9]) return ERANDArea::Highveld;
 	if (P.X >= RANDStreets::X[4] && P.X <= RANDStreets::X[7] && P.Y >= RANDStreets::Y[4] && P.Y <= RANDStreets::Y[7]) return ERANDArea::Marshalltown;
 	if (P.X > RANDStreets::X[7])
@@ -87,6 +95,9 @@ FString URANDCity::AreaName(ERANDArea Area)
 	case ERANDArea::Fordsburg: return TEXT("Fordsburg");
 	case ERANDArea::Parktown: return TEXT("Parktown");
 	case ERANDArea::CityDeep: return TEXT("City Deep");
+	case ERANDArea::Sandton: return TEXT("Sandton");
+	case ERANDArea::Centurion: return TEXT("Centurion");
+	case ERANDArea::Highway: return TEXT("The highway");
 	default: return TEXT("Highveld Estate");
 	}
 }
@@ -111,12 +122,14 @@ bool URANDCity::HasRobots(int32 I, int32 J)
 
 float URANDCity::SignalOffset(int32 I, int32 J) { return FMath::Frac(1.0f - 0.27f * I - 0.31f * J + 16.0f); }
 
-ERANDSignal URANDCity::Signal(int32 I, int32 J, bool bAcross, double Now)
+ERANDSignal URANDCity::SignalFor(float Offset, bool bAcross, double Now)
 {
 	// M_Robot: lamps that look along X are for the traffic that drives along X, half a round later.
-	const double Phase = FMath::Frac(Now / SignalSeconds() + SignalOffset(I, J) + (bAcross ? 0.5 : 0.0));
+	const double Phase = FMath::Frac(Now / SignalSeconds() + Offset + (bAcross ? 0.5 : 0.0));
 	return Phase < SignalGreen() ? ERANDSignal::Green : Phase < SignalGreen() + 0.07 ? ERANDSignal::Amber : ERANDSignal::Red;
 }
+
+ERANDSignal URANDCity::Signal(int32 I, int32 J, bool bAcross, double Now) { return SignalFor(SignalOffset(I, J), bAcross, Now); }
 
 int32 URANDCity::Nearest(const double* Lines, double At)
 {

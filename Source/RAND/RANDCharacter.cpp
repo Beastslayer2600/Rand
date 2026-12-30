@@ -66,6 +66,12 @@ ARANDCharacter::ARANDCharacter()
 	Movement->BrakingDecelerationWalking = 1500.0f;
 	Movement->JumpZVelocity = 420.0f;
 	Movement->AirControl = 0.2f;
+	// Off a car he keeps its speed along the road, never its bounce or its spin.
+	Movement->bImpartBaseVelocityZ = false;
+	Movement->bImpartBaseAngularVelocity = false;
+	// Caught inside a car he is pushed out a little at a time. The engine's five metres in one frame also became his speed, and sent him over a kilometre up.
+	Movement->MaxDepenetrationWithGeometry = 60.0f;
+	Movement->MaxDepenetrationWithPawn = 30.0f;
 
 	GetMesh()->SetRelativeLocation(FVector(0.0f, 0.0f, -90.0f));
 	GetMesh()->SetRelativeRotation(FRotator(0.0f, -90.0f, 0.0f));
@@ -272,9 +278,61 @@ void ARANDCharacter::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 	UpdateStance(DeltaSeconds);
+	StayDown();
+	SqueezePast(DeltaSeconds);
 
 	// Fell out of the world: put him back rather than ending the session.
 	if (!DrivenVehicle && GetActorLocation().Z < -1000.0f) Respawn();
+}
+
+void ARANDCharacter::StayDown()
+{
+	if (DrivenVehicle || HealthComponent->IsDead()) return;
+	constexpr double MostUp = 900.0, Highest = 20000.0; // the tallest roof is at 160 m
+	UCharacterMovementComponent* Movement = GetCharacterMovement();
+	if (Movement->Velocity.Z > MostUp)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("RAND: thrown up at %.0f cm/s from %s"), Movement->Velocity.Z, *GetActorLocation().ToCompactString());
+		Movement->Velocity.Z = MostUp;
+		++TimesThrown;
+	}
+	if (GetActorLocation().Z < Highest) return;
+	++TimesThrown;
+	UE_LOG(LogTemp, Warning, TEXT("RAND: found in the sky at %s"), *GetActorLocation().ToCompactString());
+	FHitResult Ground;
+	const FVector At = GetActorLocation();
+	const bool bGround = GetWorld()->LineTraceSingleByObjectType(Ground, FVector(At.X, At.Y, Highest), FVector(At.X, At.Y, -500.0), FCollisionObjectQueryParams(ECC_WorldStatic), FCollisionQueryParams(SCENE_QUERY_STAT(RANDStayDown), false, this));
+	if (!bGround || Ground.ImpactPoint.Z > 400.0 || !TeleportTo(Ground.ImpactPoint + FVector(0.0, 0.0, 110.0), GetActorRotation())) Respawn();
+	Movement->StopMovementImmediately();
+}
+
+void ARANDCharacter::MoveBlockedBy(const FHitResult& Impact)
+{
+	Super::MoveBlockedBy(Impact);
+	APawn* Who = Cast<ACharacter>(Impact.GetActor());
+	if (!Who) return;
+	const double Now = GetWorld()->GetTimeSeconds();
+	if (Now - PushedAt > 0.4) Pushed = 0.0f; // the pushing counts, not at whom: between two people he meets both
+	InHisWay = Who;
+	PushedAt = Now;
+}
+
+void ARANDCharacter::SqueezePast(float DeltaSeconds)
+{
+	for (int32 i = Passing.Num() - 1; i >= 0; --i)
+	{
+		APawn* Who = Passing[i].Get();
+		if (Who && FVector::Dist2D(Who->GetActorLocation(), GetActorLocation()) <= 140.0) continue;
+		if (Who) GetCapsuleComponent()->IgnoreActorWhenMoving(Who, false);
+		Passing.RemoveAtSwap(i);
+	}
+	if (!InHisWay.IsValid() || GetWorld()->GetTimeSeconds() - PushedAt > 0.2) return;
+	Pushed += DeltaSeconds;
+	if (Pushed < 0.6f) return;
+	Pushed = 0.4f; // whoever stands behind the first is not as long in coming
+	GetCapsuleComponent()->IgnoreActorWhenMoving(InHisWay.Get(), true);
+	Passing.AddUnique(InHisWay);
+	InHisWay.Reset();
 }
 
 bool ARANDCharacter::IsAimHeld() const { return bAimHeld && CombatComponent->IsArmed() && !DrivenVehicle && !HealthComponent->IsDead(); }

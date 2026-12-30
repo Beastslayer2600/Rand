@@ -1,6 +1,7 @@
 // Copyright Fortitudo Studio. All Rights Reserved.
 
 #include "RANDCrowd.h"
+#include "RANDRoads.h"
 #include "HealthComponent.h"
 #include "RANDCharacter.h"
 #include "RANDCharacter_NPC.h"
@@ -30,6 +31,8 @@ namespace
 		case ERANDArea::Fordsburg: return { 8, 6 };
 		case ERANDArea::Parktown:
 		case ERANDArea::Highveld: return { 0, 8 };
+		case ERANDArea::Sandton: return { 3, 10 };
+		case ERANDArea::Centurion: return { 3, 6 };
 		default: return { 6, 8 };
 		}
 	}
@@ -57,6 +60,8 @@ EDistrict URANDCrowd::DistrictOf(ERANDArea Area)
 	case ERANDArea::Maboneng: return EDistrict::Maboneng;
 	case ERANDArea::CityDeep: return EDistrict::ParkStation;
 	case ERANDArea::Parktown:
+	case ERANDArea::Sandton:
+	case ERANDArea::Centurion:
 	case ERANDArea::Highveld: return EDistrict::Arcadia;
 	default: return EDistrict::MarshallTown;
 	}
@@ -77,24 +82,28 @@ bool URANDCrowd::AddOne(const FVector& Him, const FVector& Way, bool bArrived)
 	const FVector2D About(Him + Way);
 	const FVector2D Off = FVector2D(1.0, 0.0).GetRotated(FMath::FRandRange(0.0f, 360.0f)) * FMath::FRandRange(bArrived ? 900.0 : CrowdNear, CrowdFar);
 	const FVector2D Near = About + Off;
-	const bool bAcross = FMath::RandBool();
-	const int32 Line = bAcross ? URANDCity::Nearest(RANDStreets::Y, Near.Y) : URANDCity::Nearest(RANDStreets::X, Near.X);
-	const double Kerb = (FMath::RandBool() ? 1.0 : -1.0) * (RANDStreets::RoadWidth * 0.5 + FMath::FRandRange(180.0f, 420.0f));
-	const FVector2D Spot = bAcross ? FVector2D(Near.X, RANDStreets::Y[Line] + Kerb) : FVector2D(RANDStreets::X[Line] + Kerb, Near.Y);
+	const FRANDRoads& Net = FRANDRoads::Get();
+	FVector2D On, Along;
+	double Gone = 0.0;
+	const int32 Road = Net.Nearest(Near, &On, &Gone, 9000.0);
+	if (Road == INDEX_NONE || Net.Roads[Road].Kind == ERANDRoad::Highway) return false;
+	Net.PointAt(Road, Gone, &Along);
+	const double Kerb = (FMath::RandBool() ? 1.0 : -1.0) * (Net.Roads[Road].Half + FMath::FRandRange(180.0f, 420.0f));
+	const FVector2D Spot = On + FVector2D(-Along.Y, Along.X) * Kerb;
 	const double Away = FVector2D::Distance(Spot, FVector2D(Him));
-	if (Away < (bArrived ? 900.0 : CrowdNear) || Away > CrowdGone - 1000.0 || URANDCity::InGarden(Spot) || !URANDCity::Bounds().ExpandBy(1100.0).IsInside(Spot)) return false;
+	if (Away < (bArrived ? 900.0 : CrowdNear) || Away > CrowdGone - 1000.0 || URANDCity::InGarden(Spot) || FRANDRoads::TownAt(Spot) == ERANDTown::Highway) return false;
 	const APlayerController* PC = GetWorld()->GetFirstPlayerController();
 	if (PC && PC->PlayerCameraManager && Away < CrowdSeen && !bArrived)
 	{
 		const FVector2D Look(PC->PlayerCameraManager->GetCameraRotation().Vector());
 		if ((Look.GetSafeNormal() | (Spot - FVector2D(Him)).GetSafeNormal()) > 0.45) return false;
 	}
-	FNavLocation On;
-	if (!Nav->ProjectPointToNavigation(FVector(Spot, 40.0), On, FVector(150.0f, 150.0f, 120.0f))) return false;
+	FNavLocation Ground;
+	if (!Nav->ProjectPointToNavigation(FVector(Spot, 40.0), Ground, FVector(150.0f, 150.0f, 120.0f))) return false;
 	const ERANDArea Here = URANDCity::AreaAt(Spot);
 	const FMix Mix = MixOf(Here);
 	const int32 Roll = FMath::RandHelper(100);
-	ARANDCharacter_NPC* One = ARANDNPCSpawner::Spawn(GetWorld(), On.Location + FVector(0.0f, 0.0f, 100.0f), DistrictOf(Here), Roll < Mix.Crooks ? 2 : Roll < Mix.Crooks + Mix.Police ? 1 : 0);
+	ARANDCharacter_NPC* One = ARANDNPCSpawner::Spawn(GetWorld(), Ground.Location + FVector(0.0f, 0.0f, 100.0f), DistrictOf(Here), Roll < Mix.Crooks ? 2 : Roll < Mix.Crooks + Mix.Police ? 1 : 0);
 	if (!One) return false;
 	People.Add(One);
 	return true;

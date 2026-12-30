@@ -1,6 +1,7 @@
 // Copyright Fortitudo Studio. All Rights Reserved.
 
 #include "RANDShop.h"
+#include "RANDRoads.h"
 #include "EconomyComponent.h"
 #include "HealthComponent.h"
 #include "RANDCars.h"
@@ -221,9 +222,12 @@ bool ARANDShop::Deliver(int32 Model, const FLinearColor& Paint, FString& Said)
 	const FVector2D Way(-Out.Y, Out.X);
 	const float Yaw = static_cast<float>(FMath::RadiansToDegrees(FMath::Atan2(-Out.X, Out.Y)));
 	const FVector Half(RANDCars::Size(Model).GetExtent().X + 30.0, 125.0, 60.0);
+	const FRANDRoads& Net = FRANDRoads::Get();
+	const int32 Street = Net.Nearest(FVector2D(GetDoor()));
+	const double Kerb = (Street == INDEX_NONE ? 800.0 : Net.Roads[Street].Half) - 240.0;
 	for (const double Off : { 0.0, 620.0, -620.0, 1240.0, -1240.0, 1860.0, -1860.0 })
 	{
-		const FVector At(Road - Out * 560.0 + Way * Off, 45.0);
+		const FVector At(Road - Out * Kerb + Way * Off, 45.0);
 		TArray<FOverlapResult> Hits;
 		FCollisionObjectQueryParams Things;
 		Things.AddObjectTypesToQuery(ECC_WorldDynamic);

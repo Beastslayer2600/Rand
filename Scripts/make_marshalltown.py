@@ -13,7 +13,8 @@ import random
 import sys
 import unreal
 
-sys.path.insert(0, os.path.abspath(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir())).replace(os.sep, "/") + "/Scripts")
+ROOT_DIR = os.path.abspath(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir())).replace(os.sep, "/")
+sys.path.insert(0, ROOT_DIR + "/Scripts")
 sys.modules.pop("city_blocks", None)
 sys.modules.pop("street_plan", None)
 sys.modules.pop("street_kit", None)
@@ -486,6 +487,16 @@ def many(label, mesh, skin, where, cull=0.0, solid=False, shadow=True):
         s_.fill(mesh, skin, some, cull, solid, shadow)
 
 
+def numbered(label, mesh, where, cull, solid, shadow, loose):
+    """Like many(), and each with its own numbers for the material."""
+    parts = {}
+    for at, numbers in where:
+        parts.setdefault((math.floor(at.translation.x / 24000.0), math.floor(at.translation.y / 24000.0)), []).append((at, numbers))
+    for key, some in parts.items():
+        s_ = spawn(unreal.RANDScatter, (0, 0, 0), 0, "%s_%d_%d" % (label, key[0], key[1]))
+        s_.fill_numbered(mesh, [q[0] for q in some], [float(n) for q in some for n in q[1]], cull, solid, shadow, loose)
+
+
 def cube(x, y, z0, sx, sy, sz, yaw=0.0):
     return T_(location=V(x, y, z0 + sz / 2.0), rotation=unreal.Rotator(roll=0, pitch=0, yaw=yaw), scale=V(sx / 100.0, sy / 100.0, sz / 100.0))
 
@@ -548,14 +559,25 @@ shape("Cylinder", (HTX, HTY, 11500), (1100, 1100, 23000), M["concrete"], label="
 shape("Cylinder", (HTX, HTY, 19800), (2600, 2600, 2200), M["concrete"], collide=False)
 shape("Cylinder", (HTX, HTY, 25000), (160, 160, 5000), M["red"], collide=False, shadow=False)
 
-# Outside the last streets: a pavement, veld, a fence, the mine dumps, and a skyline nobody gets to.
-for x, y, sx, sy in ((0, TOP - 600, EAST_ - WEST + 2400, 1200), (0, BOTTOM + 600, EAST_ - WEST + 2400, 1200), (WEST - 600, (TOP + BOTTOM) / 2, 1200, BOTTOM - TOP), (EAST_ + 600, (TOP + BOTTOM) / 2, 1200, BOTTOM - TOP)):
+# Outside the last streets: a pavement, veld, a fence, the mine dumps, and a skyline nobody gets to. At one crossing in the
+# north the M1 leaves for Sandton and Centurion (place_towns.py).
+import json
+ROUTE = json.load(open(ROOT_DIR + "/Saved/Towns/Highway.json", encoding="utf-8"))["line"]
+OUTX, OUTW = SX[7], 700.0
+
+
+def on_route(x, y, room):
+    """Too near the highway to stand there."""
+    return any(abs(x - a) < room and abs(y - b) < room for a, b in ROUTE)
+
+
+for x, y, sx, sy in (((WEST - 1200 + OUTX - OUTW) / 2, TOP - 600, OUTX - OUTW - WEST + 1200, 1200), ((EAST_ + 1200 + OUTX + OUTW) / 2, TOP - 600, EAST_ + 1200 - OUTX - OUTW, 1200), (0, BOTTOM + 600, EAST_ - WEST + 2400, 1200), (WEST - 600, (TOP + BOTTOM) / 2, 1200, BOTTOM - TOP), (EAST_ + 600, (TOP + BOTTOM) / 2, 1200, BOTTOM - TOP)):
     box(x, y, 0, sx, sy, KERB, M["pave"], label="Pavement", shadow=False)
 fence_ = []
 for k in range(-96, 97, 2):
     at = k * 500.0
     for x, y, yaw in ((at, TOP - 1200, 0), (at, BOTTOM + 1200, 0), (WEST - 1200, at, 90), (EAST_ + 1200, at, 90)):
-        if WEST - 1200 <= x <= EAST_ + 1200 and TOP - 1200 <= y <= BOTTOM + 1200:
+        if WEST - 1200 <= x <= EAST_ + 1200 and TOP - 1200 <= y <= BOTTOM + 1200 and not (y < TOP and yaw == 0 and OUTX - OUTW - 1000 < x < OUTX + OUTW):
             fence_.append(cube(x, y, 0, 12, 12, 190))
             for z in (55, 110, 165):
                 c_, s_ = (1, 0) if yaw == 0 else (0, 1)
@@ -565,26 +587,29 @@ random.seed(77)
 wild = []
 for _ in range(520):
     x, y = random.uniform(WEST - 26000, EAST_ + 26000), random.uniform(TOP - 26000, BOTTOM + 26000)
-    if WEST - 1900 < x < EAST_ + 1900 and TOP - 1900 < y < BOTTOM + 1900:
+    if WEST - 1900 < x < EAST_ + 1900 and TOP - 1900 < y < BOTTOM + 1900 or on_route(x, y, 3200):
         continue
     plant(random.choice(("Gum", "Gum", "Fig1", "Plane")), x, y, 0, random.uniform(0.7, 1.3))
 # Grass where nobody mows: thick along the edge of town, thinner further out.
 for _ in range(2600):
     side, along, out = random.randrange(4), random.random(), 1250 + abs(random.gauss(0, 1900))
     x, y = [(WEST + (EAST_ - WEST) * along, TOP - out), (EAST_ + out, TOP + (BOTTOM - TOP) * along), (WEST + (EAST_ - WEST) * along, BOTTOM + out), (WEST - out, TOP + (BOTTOM - TOP) * along)][side]
-    plant(random.choice(("Veld1", "Veld1", "Veld2")), x, y, 0, random.uniform(0.7, 1.5))
+    if not on_route(x, y, 1600):
+        plant(random.choice(("Veld1", "Veld1", "Veld2")), x, y, 0, random.uniform(0.7, 1.5))
 for x, y, s in [(-88000, -40000, 21000), (-80000, 30000, 17000), (-30000, 88000, 24000), (42000, 92000, 19000), (-20000, -90000, 17000)]:
     shape("Cone", (x, y, 900), (s, s * 0.7, 4600), M["mine"], label="MineDump", collide=False, shadow=False)
 for i in range(70):
     ang = random.uniform(0, 2 * math.pi)
     d = random.uniform(80000, 118000)
     k = random.uniform(1.0, 1.7)
+    if on_route(d * math.cos(ang), d * math.sin(ang), 9000):
+        continue
     far = building(random.choice(["Row9", "Row12", "Row15", "Row15", "Row19", "Row24"]), d * math.cos(ang), d * math.sin(ang), 0,
                    random.choice([0, 90, 180, 270]), "FarSkyline", (k, k, random.uniform(1.0, 1.9)), collide=False, shadow=False)
     far.static_mesh_component.set_editor_property("forced_lod_model", 3)   # nobody gets close
 
 GAP = 550.0
-for x, y, sx, sy in [((WEST + EAST_) / 2, TOP - 1230, EAST_ - WEST + 2600, 60), ((WEST + EAST_) / 2, BOTTOM + 1230, EAST_ - WEST + 2600, 60),
+for x, y, sx, sy in [((WEST - 1300 + OUTX - OUTW) / 2, TOP - 1230, OUTX - OUTW - WEST + 1300, 60), ((EAST_ + 1300 + OUTX + OUTW) / 2, TOP - 1230, EAST_ + 1300 - OUTX - OUTW, 60), ((WEST + EAST_) / 2, BOTTOM + 1230, EAST_ - WEST + 2600, 60),
                      (WEST - 1230, (TOP + BOTTOM) / 2, 60, BOTTOM - TOP + 2600), (EAST_ + 1230, (TOP + BOTTOM) / 2, 60, BOTTOM - TOP + 2600)]:
     wall_ = box(x, y, 0, sx, sy, 3000, M["dark"], label="Boundary", shadow=False)
     wall_.set_actor_hidden_in_game(True)
@@ -709,6 +734,8 @@ for kind, n_ in (("Shrub1", 26), ("Shrub2", 18), ("Aloe1", 12)):      # against 
             continue
         plant(kind, x, y, 4, random.uniform(0.6, 1.0))
 random.setstate(state_)
+# The other towns and the road there.
+exec(compile(open(ROOT_DIR + "/Scripts/place_towns.py", encoding="utf-8").read(), "place_towns.py", "exec"), globals())
 # Everything that grows, in one go, so that a kind is one mesh and one draw.
 for name, where in sorted(planted.items()):
     tall_ = name in ("Jacaranda1", "Jacaranda2", "JacarandaGreen", "Plane1", "Plane2", "Fig1", "Gum1", "Palm1")
@@ -839,16 +866,6 @@ for j, i0, i1 in ((10, 0, 11), (1, 0, 4)):
     street_plan.poles(street, True, SY[j] + 800 + 60, SX[i0:i1 + 1])
 
 
-def numbered(label, mesh, where, cull, solid, shadow, loose):
-    """Like many(), and each with its own numbers for the material."""
-    parts = {}
-    for at, numbers in where:
-        parts.setdefault((math.floor(at.translation.x / 24000.0), math.floor(at.translation.y / 24000.0)), []).append((at, numbers))
-    for key, some in parts.items():
-        s_ = spawn(unreal.RANDScatter, (0, 0, 0), 0, "%s_%d_%d" % (label, key[0], key[1]))
-        s_.fill_numbered(mesh, [q[0] for q in some], [float(n) for q in some for n in q[1]], cull, solid, shadow, loose)
-
-
 for kind, where in sorted(street.things.items()):
     _, how_, cull = street_kit.PARTS[kind]
     mesh = unreal.load_asset(CITY + "/Street/SM_" + kind)
@@ -885,6 +902,14 @@ print("CITY nav brush extent", ext)
 if ext.x > 1:
     nav.set_actor_scale3d(V(((EAST_ - WEST) / 2 + 1200) / ext.x, ((BOTTOM - TOP) / 2 + 1200) / ext.y, 160 / ext.z))
 print("CITY nav bounds now", nav.get_actor_bounds(False))
+for town_, plan_ in TOWN.items():
+    if "box" not in plan_:
+        continue
+    x0, y0, x1, y1 = plan_["box"]
+    nav = spawn(unreal.NavMeshBoundsVolume, ((x0 + x1) / 2, (y0 + y1) / 2, 60), 0, "NavBounds_" + town_)
+    _, ext = nav.get_actor_bounds(False)
+    if ext.x > 1:
+        nav.set_actor_scale3d(V((x1 - x0) / 2 / ext.x, (y1 - y0) / 2 / ext.y, 160 / ext.z))
 for name, district, cx, cy in [("Marshalltown", D.MARSHALL_TOWN, 0, 0), ("ParkStation", D.PARK_STATION, rx, ry)]:
     vol = spawn(unreal.RANDDistrictVolume, (cx, cy, 1500), 0, "District_" + name)
     vol.set_editor_property("district", district)
@@ -937,13 +962,19 @@ print("CITY saved", unreal.EditorLoadingAndSavingUtils.save_map(editor.get_edito
 levels.load_level(MAP)  # navigation only registers its bounds on load
 world = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_editor_world()
 unreal.SystemLibrary.execute_console_command(world, "RebuildNavigation")
-state = {"t": 0.0}
+state = {"t": 0.0, "next": 5.0, "asked": 0}
 
 
 def finish(dt):
     """Navigation builds over several editor frames: save once it has settled."""
+    # While the level is still coming in the build is locked and does nothing: ask until there is something at the office.
     state["t"] += dt
-    if state["t"] < 5.0 or (unreal.NavigationSystemV1.is_navigation_being_built(world) and state["t"] < 900.0):
+    if state["t"] < state["next"] or (unreal.NavigationSystemV1.is_navigation_being_built(world) and state["t"] < 2400.0):
+        return
+    if unreal.NavigationSystemV1.project_point_to_navigation(world, V(0, -1900, 50), None, None, V(300, 300, 300)) is None and state["asked"] < 40:
+        state["asked"] += 1
+        state["next"] = state["t"] + 15.0
+        unreal.SystemLibrary.execute_console_command(world, "RebuildNavigation")
         return
     unreal.unregister_slate_post_tick_callback(state["handle"])
     hit = unreal.NavigationSystemV1.project_point_to_navigation(world, V(0, -1900, 50), None, None, V(300, 300, 300))
@@ -953,6 +984,11 @@ def finish(dt):
                      *(("the till at " + name, V(x, y, 60)) for kind, name, x, y, yaw in plan.shops)):
         path = unreal.NavigationSystemV1.find_path_to_location_synchronously(world, V(0, -1900, 50), p)
         print("CITY walk to", where, bool(path and path.is_valid() and not path.is_partial()), "%.0f m" % (path.get_path_length() / 100 if path else -1))
+    for town_, plan_ in TOWN.items():
+        doors = [(name, V(x, y, 60)) for kind, name, x, y, yaw in plan_.get("shops", ())]
+        for name, p in doors[1:]:
+            path = unreal.NavigationSystemV1.find_path_to_location_synchronously(world, doors[0][1], p)
+            print("CITY walk in", town_, "from", doors[0][0], "to", name, bool(path and path.is_valid() and not path.is_partial()), "%.0f m" % (path.get_path_length() / 100 if path else -1))
     print("CITY saved", levels.save_current_level(), "with navigation")
     unreal.SystemLibrary.quit_editor()
 

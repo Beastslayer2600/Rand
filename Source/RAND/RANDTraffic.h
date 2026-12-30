@@ -97,6 +97,8 @@ public:
 	int32 CountMoving() const;
 	int32 CountParked() const { return Parked.Num(); }
 	AActor* FindDriving(TSubclassOf<AActor> Kind) const;
+	/** Somebody is at the wheel, and it is not parked. */
+	bool IsDriving(const AActor* Car) const { return Drivers.ContainsByPredicate([Car](const FDriver& D) { return D.Body == Car; }); }
 	ARANDTrafficCar* FindParked(const FVector& To) const;
 	double TotalDistance = 0.0;
 	/** One line per driver: where, how fast, what for. */
@@ -114,7 +116,9 @@ private:
 	{
 		TWeakObjectPtr<AActor> Body;
 		mutable TWeakObjectPtr<AActor> InFront;      // who or what it last stopped for
-		int32 X = 0, Y = 0, Dir = 0, NextDir = 0;   // heading for junction X,Y; leaving it towards NextDir
+		int32 Road = 0, To = 0, Next = 0;            // on this road, heading for that junction, leaving it by the next road
+		int32 Pick = 0;                              // which lane he likes, from the kerb, where there is a choice
+		float Haste = 1.0f;                          // his own idea of the speed limit
 		float Along = 0.0f;                          // distance on the current piece
 		bool bTurning = false;
 		bool bHolds = false;                         // the junction ahead is his to cross
@@ -129,6 +133,8 @@ private:
 	void Recover(float Dt);
 	/** Somebody is crossing the junction ahead whose way would cut this one's. */
 	bool IsTaken(const FDriver& D) const;
+	/** Nobody is ahead of him in his lane. */
+	bool IsFirst(const FDriver& D) const;
 	bool bRobotsWork = true;                         // not during load shedding: then everybody takes turns
 	struct FParkedCar { TWeakObjectPtr<ARANDTrafficCar> Body; int32 Slot = 0; };
 	TArray<FParkedCar> Parked;
@@ -141,9 +147,11 @@ private:
 	TArray<TWeakObjectPtr<ARANDVehicle>> Abandoned;
 	float RefillIn = 5.0f;
 
-	FVector2D Entry(int32 X, int32 Y, int32 Dir) const;
-	FVector2D Exit(int32 X, int32 Y, int32 Dir) const;
-	int32 PickTurn(int32 X, int32 Y, int32 Dir) const;
+	FVector2D OnLane(int32 Road, int32 To, double Gone, int32 Pick, FVector2D* OutWay = nullptr) const;
+	static bool LeadsNowhere(int32 Road);
+	/** From the line of the junction behind to the line of the one ahead. */
+	double DriveLength(int32 Road, int32 To) const;
+	int32 PickTurn(int32 Road, int32 To) const;
 	bool AddDriver(bool bAnywhere);
 	void Drive(int32 Index, float Dt);
 	float LookAhead(FDriver& D) const;

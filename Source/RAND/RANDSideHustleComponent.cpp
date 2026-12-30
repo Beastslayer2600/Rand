@@ -50,6 +50,12 @@ namespace
 		{ TEXT("Unknown number"), TEXT("Somebody on the committee talks too much. Fetch his file on the west side and leave it under Ponte. R25k."), TEXT("Handle it"),
 			TEXT("Place_Drop1"), TEXT("Take the file"), TEXT("Side job: take the file on the west side"),
 			TEXT("Place_Ponte"), TEXT("Side job: leave the file under Ponte"), 25000.0f, 30.0f, EAgency::SAPS, TEXT("Committee silence") },
+		{ TEXT("Unknown number"), TEXT("A laptop bag at a kitchen in Sandton, off the M1 at Katherine Street. Bring it to the lake in Centurion. R40k. It is a long drive, so nobody will look for it there."), TEXT("Fetch the laptop"),
+			TEXT("Place_Sandton"), TEXT("Take the laptop bag"), TEXT("Side job: collect the laptop bag in Sandton"),
+			TEXT("Place_Centurion"), TEXT("Side job: take the laptop bag to the lake in Centurion"), 40000.0f, 10.0f, EAgency::Hawks, TEXT("Laptop run") },
+		{ TEXT("Bra Mike"), TEXT("A gearbox at the tyre place in South Street, Centurion. Half my rank stands still until it is here. R32k, and the petrol is yours."), TEXT("Fetch the gearbox"),
+			TEXT("Place_SouthStreet"), TEXT("Load the gearbox"), TEXT("Side job: collect the gearbox in South Street, Centurion"),
+			TEXT("Place_ParkStation"), TEXT("Side job: bring the gearbox to the rank"), 32000.0f, 0.0f, EAgency::Rivals, TEXT("Gearbox run") },
 	};
 }
 

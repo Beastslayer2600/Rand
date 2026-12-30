@@ -1,6 +1,7 @@
 // Copyright Fortitudo Studio. All Rights Reserved.
 
 #include "RANDTraffic.h"
+#include "RANDRoads.h"
 #include "RANDAudio.h"
 #include "RANDCharacter.h"
 #include "RANDCharacter_NPC.h"
@@ -191,9 +192,11 @@ void ARANDTrafficCar::OnInteract_Implementation(AActor* Interactor)
 
 namespace
 {
-	const FVector2D TrafficHeading[] = { FVector2D(1, 0), FVector2D(0, 1), FVector2D(-1, 0), FVector2D(0, -1) };
 	/** Keep left. */
-	FVector2D TrafficLeft(int32 Dir) { return FVector2D(TrafficHeading[Dir].Y, -TrafficHeading[Dir].X); }
+	FVector2D TrafficLeft(const FVector2D& Way) { return FVector2D(Way.Y, -Way.X); }
+	float TrafficYaw(const FVector2D& Way) { return static_cast<float>(FMath::RadiansToDegrees(FMath::Atan2(Way.Y, Way.X))); }
+	/** How far somebody turns who comes in this way and goes out that way, degrees: right is positive. */
+	float TrafficBend(const FVector2D& In, const FVector2D& Out) { return static_cast<float>(FMath::RadiansToDegrees(FMath::Atan2(In.X * Out.Y - In.Y * Out.X, In | Out))); }
 	constexpr float TrafficRoadHeight = 4.0f;
 	constexpr float TrafficBraking = 650.0f;
 	constexpr float BehindTheLine = 660.0f;          // how far short of the junction a car waits: the zebra is in between
@@ -233,8 +236,8 @@ TArray<FString> ARANDTraffic::Describe() const
 	{
 		const FDriver& D = Drivers[i];
 		if (!D.Body.IsValid()) continue;
-		Out.Add(FString::Printf(TEXT("%d %s at %.0f,%.0f dir %d to junction %d,%d%s speed %.0f clear %.0f waited %.0f stuck %.0f for %s%s"), i, *D.Body->GetName(), D.Body->GetActorLocation().X, D.Body->GetActorLocation().Y,
-			D.Dir, D.X, D.Y, D.bTurning ? TEXT(" (turning)") : TEXT(""), D.Speed, FMath::Min(D.Clear, 9999.0f), D.Waited, D.Stuck, D.InFront.IsValid() ? *D.InFront->GetName() : TEXT("nobody"), D.bHolds ? TEXT(", holds the junction") : TEXT("")));
+		Out.Add(FString::Printf(TEXT("%d %s at %.0f,%.0f on road %d to junction %d and then %d%s speed %.0f clear %.0f waited %.0f stuck %.0f for %s%s"), i, *D.Body->GetName(), D.Body->GetActorLocation().X, D.Body->GetActorLocation().Y,
+			D.Road, D.To, D.Next, D.bTurning ? TEXT(" (turning)") : TEXT(""), D.Speed, FMath::Min(D.Clear, 9999.0f), D.Waited, D.Stuck, D.InFront.IsValid() ? *D.InFront->GetName() : TEXT("nobody"), D.bHolds ? TEXT(", holds the junction") : TEXT("")));
 	}
 	return Out;
 }
@@ -245,14 +248,43 @@ AActor* ARANDTraffic::FindDriving(TSubclassOf<AActor> Kind) const
 	return nullptr;
 }
 
-bool ARANDTraffic::IsTaken(const FDriver& D) const
+bool ARANDTraffic::IsFirst(const FDriver& D) const
 {
+	const FRANDRoads& Net = FRANDRoads::Get();
+	const int32 Lanes = Net.Roads[D.Road].Lanes;
+	const bool bRight = TrafficBend(-Net.WayOut(D.Road, D.To), Net.WayOut(D.Next, D.To)) > 28.0f;
 	for (const FDriver& O : Drivers)
 	{
-		if (&O == &D || !O.bHolds || O.X != D.X || O.Y != D.Y || O.Dir == D.Dir) continue;
+		if (O.Road != D.Road || O.To != D.To || O.bTurning || O.Along <= D.Along) continue;
+		const bool bInside = FMath::Min(D.Pick, Lanes - 1) < FMath::Min(O.Pick, Lanes - 1);
+		if (!bInside || bRight || TrafficBend(-Net.WayOut(O.Road, O.To), Net.WayOut(O.Next, O.To)) < 28.0f) return false;
+	}
+	return true;
+}
+
+bool ARANDTraffic::IsTaken(const FDriver& D) const
+{
+	const FRANDRoads& Net = FRANDRoads::Get();
+	const FVector2D MyIn = -Net.WayOut(D.Road, D.To), MyOut = Net.WayOut(D.Next, D.To);
+	const auto Cuts = [&](const FDriver& O)
+	{
 		// Straight on past somebody coming the other way is fine; a right turn is across his bows.
-		const bool bOpposite = O.Dir == (D.Dir + 2) % 4, bAcross = O.NextDir == (O.Dir + 1) % 4 || D.NextDir == (D.Dir + 1) % 4;
-		if (!bOpposite || bAcross) return true;
+		const FVector2D HisIn = -Net.WayOut(O.Road, O.To), HisOut = Net.WayOut(O.Next, O.To);
+		return (MyIn | HisIn) > -0.75 || TrafficBend(HisIn, HisOut) > 28.0f || TrafficBend(MyIn, MyOut) > 28.0f;
+	};
+	for (const FDriver& O : Drivers)
+	{
+		if (&O == &D || !O.bHolds || O.To != D.To || O.Road == D.Road) continue;
+		if (Cuts(O)) return true;
+	}
+	// With a steady stream from the other side a right turn never gets its chance: whoever has stood at the line longest goes first.
+	const float Now = GetWorld()->GetTimeSeconds();
+	for (const FDriver& O : Drivers)
+	{
+		if (&O == &D || O.To != D.To || O.Road == D.Road || O.bTurning || O.bHolds || O.Stuck < 20.0f || O.Stuck <= D.Stuck) continue;
+		const float Left = static_cast<float>(DriveLength(O.Road, O.To)) - O.Along;
+		if (Left > BehindTheLine + 250.0f || O.Clear <= Left || !Cuts(O) || !IsFirst(O)) continue;
+		if (!bRobotsWork || !Net.Junctions[O.To].bRobots || Net.Signal(O.To, O.Road, Now) == ERANDSignal::Green) return true;
 	}
 	return false;
 }
@@ -284,38 +316,42 @@ void ARANDTraffic::WatchKerbs(bool bFirst)
 	// Wherever he left it, there is room to drive off when he comes back.
 	const ARANDVehicle* Left = Player && !Player->GetVehicle() ? Player->GetLastVehicle() : nullptr;
 	const FVector2D HisCar = Left ? FVector2D(Left->GetActorLocation() + Left->GetActorForwardVector() * 350.0) : FVector2D(1.0e9, 1.0e9);
+	const FRANDRoads& Net = FRANDRoads::Get();
+	TArray<int32> Kerbs;
+	Net.Near(Him, KerbNear, Kerbs);
 	for (int32 Round = 0; Round < (bFirst ? MostParked : 2) && Parked.Num() < MostParked; ++Round)
 	{
 		int32 Slot = 0;
 		double Nearest = KerbNear;
 		FVector2D Place;
 		float Yaw = 0.0f;
-		for (int32 I = 0; I < RANDStreets::N; ++I) for (int32 J = 0; J < RANDStreets::N; ++J) for (const bool bAcross : { true, false })
+		for (const int32 Road : Kerbs)
 		{
-			if (!URANDCity::HasPiece(bAcross, I, J)) continue;
-			const FVector2D A(RANDStreets::X[I], RANDStreets::Y[J]), B(RANDStreets::X[bAcross ? I + 1 : I], RANDStreets::Y[bAcross ? J : J + 1]);
-			if (FVector2D::Distance(FMath::ClosestPointOnSegment2D(Him, A, B), Him) > KerbNear) continue;
-			const FVector2D Way = (B - A).GetSafeNormal(), Side(-Way.Y, Way.X);
-			const double Long = FVector2D::Distance(A, B);
-			const ERANDArea Area = URANDCity::AreaAt((A + B) * 0.5 + Side * 1200.0);
+			const FRANDRoad& R = Net.Roads[Road];
+			if (R.Half < 600.0 || R.Kind >= ERANDRoad::Avenue) continue; // no room, or nobody would dare
+			const double Mid = R.Length * 0.5;
+			FVector2D MidWay;
+			const FVector2D MidAt = Net.PointAt(Road, Mid, &MidWay);
+			const ERANDArea Area = URANDCity::AreaAt(MidAt - TrafficLeft(MidWay) * 1200.0);
 			const uint32 Odds = Area == ERANDArea::Parktown ? 18 : Area == ERANDArea::CityDeep ? 26 : 44;
-			for (int32 k = 0; 1750.0 + k * 640.0 < Long - 1750.0; ++k) for (int32 s = 0; s < 2; ++s)
+			const double First = FMath::Max(1750.0, R.StopA + 890.0), Final = R.Length - FMath::Max(1750.0, R.StopB + 890.0);
+			for (int32 k = 0; First + k * 640.0 < Final; ++k) for (int32 s = 0; s < 2; ++s)
 			{
-				const int32 Id = ((I * RANDStreets::N + J) * 2 + (bAcross ? 1 : 0)) * 64 + k * 2 + s;
+				const int32 Id = Road * 256 + k * 2 + s;
 				if (GetTypeHash(Id * 7919 + 17) % 100 >= Odds) continue;
-				const FVector2D At = A + Way * (1750.0 + k * 640.0) + Side * (s ? 690.0 : -690.0);
+				FVector2D Way;
+				const FVector2D On = Net.PointAt(Road, First + k * 640.0, &Way), At = On - TrafficLeft(Way) * (s ? 1.0 : -1.0) * (R.Half - 110.0);
 				const double Away = FVector2D::Distance(At, Him);
 				if (Away >= Nearest || Away < 700.0 || FVector2D::Distance(At, HisCar) < 1150.0 || Parked.ContainsByPredicate([Id](const FParkedCar& P) { return P.Slot == Id; })) continue;
 				if (!bFirst && Away < KerbSeen && (Look | (At - Him).GetSafeNormal()) > 0.35) continue;
 				if (KeepClear.ContainsByPredicate([&At](const FVector2D& K) { return FVector2D::Distance(K, At) < 1500.0; })) continue;
-				if (GetWorld()->OverlapAnyTestByObjectType(FVector(At, 95.0), FQuat(FRotator(0.0f, bAcross ? 0.0f : 90.0f, 0.0f)), FCollisionObjectQueryParams(FCollisionObjectQueryParams::AllDynamicObjects), FCollisionShape::MakeBox(FVector(330.0f, 112.0f, 60.0f)))) continue;
+				// Nose the way the traffic goes on that side: everybody keeps left.
+				const float Facing = TrafficYaw(s ? -Way : Way);
+				if (GetWorld()->OverlapAnyTestByObjectType(FVector(At, 95.0), FQuat(FRotator(0.0f, Facing, 0.0f)), FCollisionObjectQueryParams(FCollisionObjectQueryParams::AllDynamicObjects), FCollisionShape::MakeBox(FVector(330.0f, 112.0f, 60.0f)))) continue;
 				Slot = Id;
 				Nearest = Away;
 				Place = At;
-				// Nose the way the traffic goes on that side: everybody keeps left.
-				const FVector2D Nose = s ? -Way : Way;
-				const FVector2D Facing = bAcross ? Nose : -Nose;
-				Yaw = static_cast<float>(FMath::RadiansToDegrees(FMath::Atan2(Facing.Y, Facing.X)));
+				Yaw = Facing;
 			}
 		}
 		if (Nearest >= KerbNear) return;
@@ -331,64 +367,88 @@ void ARANDTraffic::WatchKerbs(bool bFirst)
 	}
 }
 
-FVector2D ARANDTraffic::Entry(int32 X, int32 Y, int32 Dir) const
+/** Where somebody is who has driven this far down this road towards that junction, in that lane from the kerb, and which way he looks there. */
+FVector2D ARANDTraffic::OnLane(int32 Road, int32 To, double Gone, int32 Pick, FVector2D* OutWay) const
 {
-	return FVector2D(RANDStreets::X[X], RANDStreets::Y[Y]) + TrafficLeft(Dir) * LaneOffset - TrafficHeading[Dir] * JunctionHalf;
+	const FRANDRoads& Net = FRANDRoads::Get();
+	const FRANDRoad& R = Net.Roads[Road];
+	const bool bUp = R.B == To;
+	const double At = bUp ? Gone : R.Length - Gone;
+	// The way the road runs over a car's length, so that nobody jerks round a bend.
+	FVector2D Way = (Net.PointAt(Road, At + 190.0) - Net.PointAt(Road, At - 190.0)).GetSafeNormal() * (bUp ? 1.0 : -1.0);
+	if (OutWay) *OutWay = Way;
+	return Net.PointAt(Road, At) + TrafficLeft(Way) * (R.Lane - FMath::Min(Pick, R.Lanes - 1) * R.LaneWide);
 }
 
-FVector2D ARANDTraffic::Exit(int32 X, int32 Y, int32 Dir) const
+double ARANDTraffic::DriveLength(int32 Road, int32 To) const
 {
-	return FVector2D(RANDStreets::X[X], RANDStreets::Y[Y]) + TrafficLeft(Dir) * LaneOffset + TrafficHeading[Dir] * JunctionHalf;
+	const FRANDRoads& Net = FRANDRoads::Get();
+	return FMath::Max(120.0, Net.Roads[Road].Length - Net.Back(Road, To) - Net.Back(Road, Net.Other(Road, To)));
 }
 
-int32 ARANDTraffic::PickTurn(int32 X, int32 Y, int32 Dir) const
+/** One way, and off the map: nobody could come back. */
+bool ARANDTraffic::LeadsNowhere(int32 Road)
 {
-	TArray<int32, TInlineAllocator<4>> Ways;
-	for (int32 d = 0; d < 4; ++d)
+	const FRANDRoads& Net = FRANDRoads::Get();
+	return Net.Roads[Road].bOneWay && Net.Junctions[Net.Roads[Road].B].Roads.Num() < 2;
+}
+
+int32 ARANDTraffic::PickTurn(int32 Road, int32 To) const
+{
+	const FRANDRoads& Net = FRANDRoads::Get();
+	const FVector2D In = -Net.WayOut(Road, To);
+	int32 Best = Road; // the end of the road: round and back
+	float Most = -1.0f;
+	for (const int32 Way : Net.Junctions[To].Roads)
 	{
-		if (d != (Dir + 2) % 4 && URANDCity::CanGo(X, Y, d)) Ways.Add(d);
+		if (Way == Road || !Net.CanEnter(Way, To) || Net.Roads[Way].Kind == ERANDRoad::Drive || LeadsNowhere(Way)) continue;
+		// Big roads draw more people, and most of them go straight on.
+		const float Pull = FMath::FRand() * (1.0f + 0.5f * static_cast<int32>(Net.Roads[Way].Kind)) * (FMath::Abs(TrafficBend(In, Net.WayOut(Way, To))) < 30.0f ? 1.6f : 1.0f);
+		if (Pull > Most) { Most = Pull; Best = Way; }
 	}
-	return Ways[FMath::RandRange(0, Ways.Num() - 1)];
+	return Best;
 }
 
 bool ARANDTraffic::AddDriver(bool bAnywhere)
 {
 	const AActor* Player = ARANDCharacter::Get(this);
 	const FVector2D Him = Player ? FVector2D(Player->GetActorLocation()) : FVector2D::ZeroVector;
-	// The streets round him, both ways.
-	TArray<FIntVector> Pieces;
-	for (int32 X = 0; X < RANDStreets::N; ++X) for (int32 Y = 0; Y < RANDStreets::N; ++Y) for (int32 d = 0; d < 4; ++d)
-	{
-		if (!URANDCity::CanGo(X, Y, d)) continue;
-		const FVector2D A(RANDStreets::X[X], RANDStreets::Y[Y]), B(RANDStreets::X[X + FMath::RoundToInt(TrafficHeading[d].X)], RANDStreets::Y[Y + FMath::RoundToInt(TrafficHeading[d].Y)]);
-		if (FVector2D::Distance(FMath::ClosestPointOnSegment2D(Him, A, B), Him) < Near) Pieces.Add(FIntVector(X, Y, d));
-	}
-	for (int32 Try = 0; Try < 16 && Pieces.Num() > 0; ++Try)
+	// The roads round him, the longer ones more often.
+	const FRANDRoads& Net = FRANDRoads::Get();
+	TArray<int32> Roads;
+	Net.Near(Him, Near, Roads);
+	Roads.RemoveAll([&Net](int32 R) { return Net.Roads[R].Kind == ERANDRoad::Drive || Net.Roads[R].Length < 2600.0 || LeadsNowhere(R); });
+	double Whole = 0.0;
+	for (const int32 R : Roads) Whole += FMath::Min(Net.Roads[R].Length, 20000.0);
+	for (int32 Try = 0; Try < 24 && Roads.Num() > 0; ++Try)
 	{
 		FDriver D;
-		const FIntVector From = Pieces[FMath::RandRange(0, Pieces.Num() - 1)];
-		const int32 FromX = From.X, FromY = From.Y;
-		D.Dir = From.Z;
-		D.X = FromX + FMath::RoundToInt(TrafficHeading[D.Dir].X);
-		D.Y = FromY + FMath::RoundToInt(TrafficHeading[D.Dir].Y);
-		const FVector2D Start = Exit(FromX, FromY, D.Dir);
-		D.Along = FMath::FRandRange(200.0f, FVector2D::Distance(Start, Entry(D.X, D.Y, D.Dir)) - 600.0f);
-		const FVector At(Start + TrafficHeading[D.Dir] * D.Along, TrafficRoadHeight);
+		double Pick = FMath::FRandRange(0.0, Whole);
+		D.Road = Roads.Last();
+		for (const int32 R : Roads) if ((Pick -= FMath::Min(Net.Roads[R].Length, 20000.0)) <= 0.0) { D.Road = R; break; }
+		D.To = Net.Roads[D.Road].bOneWay || FMath::RandBool() ? Net.Roads[D.Road].B : Net.Roads[D.Road].A;
+		const double Long = DriveLength(D.Road, D.To);
+		if (Long < 900.0) continue;
+		D.Along = static_cast<float>(FMath::FRandRange(200.0, Long - 600.0));
+		D.Pick = FMath::RandHelper(3) ? 0 : FMath::RandRange(1, 2); // most keep to the slow lane
+		FVector2D Way;
+		const FVector At(OnLane(D.Road, D.To, Net.Back(D.Road, Net.Other(D.Road, D.To)) + D.Along, D.Pick, &Way), TrafficRoadHeight);
 		const double Away = FVector2D::Distance(FVector2D(At), Him);
 		if (Away > Near || (Player && Away < (bAnywhere ? 1500.0 : 6000.0))) continue;
-		if (GetWorld()->OverlapAnyTestByObjectType(At + FVector(0, 0, 90), FQuat(FRotator(0.0f, TrafficHeading[D.Dir].X == 0.0f ? 90.0f : 0.0f, 0.0f)),
-			FCollisionObjectQueryParams(FCollisionObjectQueryParams::AllDynamicObjects), FCollisionShape::MakeBox(FVector(700.0f, 120.0f, 60.0f)))) continue;
-		D.NextDir = PickTurn(D.X, D.Y, D.Dir);
-		D.Cruise = FMath::FRandRange(900.0f, 1250.0f);
+		const FRotator Facing(0.0f, TrafficYaw(Way), 0.0f);
+		if (GetWorld()->OverlapAnyTestByObjectType(At + FVector(0, 0, 90), FQuat(Facing), FCollisionObjectQueryParams(FCollisionObjectQueryParams::AllDynamicObjects), FCollisionShape::MakeBox(FVector(700.0f, 120.0f, 60.0f)))) continue;
+		D.Next = PickTurn(D.Road, D.To);
+		D.Haste = FMath::FRandRange(0.82f, 1.14f);
+		D.Cruise = Net.Roads[D.Road].Speed * D.Haste;
 		D.Speed = D.Cruise * 0.7f;
 
 		FActorSpawnParameters Params;
 		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-		const FRotator Facing(0.0f, FMath::RadiansToDegrees(FMath::Atan2(TrafficHeading[D.Dir].Y, TrafficHeading[D.Dir].X)), 0.0f);
 		if (FMath::FRand() < 0.3f)
 		{
 			ARANDTaxi* Taxi = GetWorld()->SpawnActor<ARANDTaxi>(ARANDTaxi::StaticClass(), At + FVector(0.0f, 0.0f, 82.0f), Facing, Params);
-			D.Cruise *= 1.15f; // of course
+			D.Haste *= 1.15f; // of course
+			D.Cruise *= 1.15f;
 			D.Body = Taxi;
 		}
 		else if (ARANDTrafficCar* Car = GetWorld()->SpawnActor<ARANDTrafficCar>(ARANDTrafficCar::StaticClass(), At, Facing, Params))
@@ -432,6 +492,7 @@ float ARANDTraffic::LookAhead(FDriver& D) const
 
 void ARANDTraffic::Drive(int32 Index, float Dt)
 {
+	const FRANDRoads& Net = FRANDRoads::Get();
 	FDriver& D = Drivers[Index];
 	AActor* Body = D.Body.Get();
 	const float Now = GetWorld()->GetTimeSeconds();
@@ -446,19 +507,25 @@ void ARANDTraffic::Drive(int32 Index, float Dt)
 	FVector2D At, Facing;
 	if (!D.bTurning)
 	{
-		const FVector2D From = Exit(D.X - FMath::RoundToInt(TrafficHeading[D.Dir].X), D.Y - FMath::RoundToInt(TrafficHeading[D.Dir].Y), D.Dir);
-		const float Left = FVector2D::Distance(From, Entry(D.X, D.Y, D.Dir)) - D.Along;
-		const float TurnSpeed = D.NextDir == D.Dir ? 800.0f : 430.0f;
+		const double Behind = Net.Back(D.Road, Net.Other(D.Road, D.To));
+		const float Left = static_cast<float>(DriveLength(D.Road, D.To)) - D.Along;
+		const float Bend = TrafficBend(-Net.WayOut(D.Road, D.To), Net.WayOut(D.Next, D.To));
+		const float TurnSpeed = FMath::Abs(Bend) < 28.0f ? 800.0f : 430.0f;
 		Target = FMath::Min(Target, FMath::Sqrt(TurnSpeed * TurnSpeed + 2.0f * TrafficBraking * 0.6f * FMath::Max(Left, 0.0f)));
+		// Slower where the road itself bends.
+		FVector2D Soon;
+		OnLane(D.Road, D.To, FMath::Min(Behind + D.Along + 1500.0, Net.Roads[D.Road].Length), D.Pick, &Soon);
+		At = OnLane(D.Road, D.To, Behind + D.Along, D.Pick, &Facing);
+		Target *= FMath::Clamp(1.0f - 1.3f * (1.0f - static_cast<float>(Soon | Facing)), 0.42f, 1.0f);
 		if (Left < 2000.0f)
 		{
 			// Only whoever is first in the lane, with nothing in the way, may take the junction. Anyone
 			// else holding it would block the very car that has to move first.
-			const bool bMayGo = D.Clear > Left && !Drivers.ContainsByPredicate([&D](const FDriver& O)
-				{ return O.X == D.X && O.Y == D.Y && O.Dir == D.Dir && !O.bTurning && O.Along > D.Along; });
+			// On a road with two lanes whoever waits to turn right does not hold up the lane beside him.
+			const bool bMayGo = D.Clear > Left && IsFirst(D);
 			// On amber the one still waiting to turn right gets his chance.
-			const ERANDSignal Lamp = bRobotsWork && URANDCity::HasRobots(D.X, D.Y) ? URANDCity::Signal(D.X, D.Y, D.Dir % 2 == 0, Now) : ERANDSignal::Green;
-			const bool bShown = Lamp == ERANDSignal::Green || (Lamp == ERANDSignal::Amber && D.NextDir == (D.Dir + 1) % 4);
+			const ERANDSignal Lamp = bRobotsWork && Net.Junctions[D.To].bRobots ? Net.Signal(D.To, D.Road, Now) : ERANDSignal::Green;
+			const bool bShown = Lamp == ERANDSignal::Green || (Lamp == ERANDSignal::Amber && Bend > 28.0f);
 			if (D.bHolds && !bMayGo && Left > BehindTheLine) D.bHolds = false;
 			else if (!D.bHolds && bMayGo && bShown && !IsTaken(D)) D.bHolds = true;
 			if (!D.bHolds) Room = FMath::Min(Room, Left - BehindTheLine);
@@ -468,47 +535,55 @@ void ARANDTraffic::Drive(int32 Index, float Dt)
 			D.bTurning = true;
 			D.Along = 0.0f;
 		}
-		At = From + TrafficHeading[D.Dir] * D.Along;
-		Facing = TrafficHeading[D.Dir];
 	}
 	if (D.bTurning)
 	{
-		const FVector2D A = Entry(D.X, D.Y, D.Dir), C = Exit(D.X, D.Y, D.NextDir);
-		// Where the two lanes cross; halfway when going straight on.
-		const FVector2D Lane = FVector2D(RANDStreets::X[D.X], RANDStreets::Y[D.Y]);
-		const FVector2D B = D.NextDir == D.Dir ? (A + C) * 0.5f : Lane + TrafficLeft(D.Dir) * LaneOffset + TrafficLeft(D.NextDir) * LaneOffset;
+		FVector2D In, Out;
+		const int32 After = Net.Other(D.Next, D.To);
+		const FVector2D A = OnLane(D.Road, D.To, Net.Roads[D.Road].Length - Net.Back(D.Road, D.To), D.Pick, &In), C = OnLane(D.Next, After, Net.Back(D.Next, D.To), D.Pick, &Out);
+		// Where the two lanes cross; halfway when going straight on, or round the far side at the end of a road.
+		const float Bend = TrafficBend(In, Out);
+		const double Cross = In.X * Out.Y - In.Y * Out.X;
+		FVector2D B = (A + C) * 0.5;
+		if (D.Next == D.Road) B = (A + C) * 0.5 + In * 700.0;
+		else if (FMath::Abs(Bend) > 14.0f && FMath::Abs(Cross) > 0.05)
+		{
+			const FVector2D To = C - A;
+			const double HowFar = (To.X * Out.Y - To.Y * Out.X) / Cross;
+			if (HowFar > 0.0 && HowFar < FVector2D::Distance(A, C) * 1.6) B = A + In * HowFar;
+		}
 		const float Length = (FVector2D::Distance(A, B) + FVector2D::Distance(B, C) + FVector2D::Distance(A, C)) * 0.5f;
 		const float T = FMath::Clamp(D.Along / Length, 0.0f, 1.0f);
 		At = FMath::Lerp(FMath::Lerp(A, B, T), FMath::Lerp(B, C, T), T);
 		Facing = ((B - A) * (1.0f - T) + (C - B) * T).GetSafeNormal();
-		Target = FMath::Min(Target, D.NextDir == D.Dir ? 900.0f : 450.0f);
+		Target = FMath::Min(Target, FMath::Abs(Bend) < 28.0f ? 900.0f : 450.0f);
 		if (T >= 1.0f)
 		{
 			D.bHolds = D.bTurning = false;
 			D.Along = 0.0f;
-			D.Dir = D.NextDir;
-			D.X += FMath::RoundToInt(TrafficHeading[D.Dir].X);
-			D.Y += FMath::RoundToInt(TrafficHeading[D.Dir].Y);
-			D.NextDir = PickTurn(D.X, D.Y, D.Dir);
+			D.Road = D.Next;
+			D.To = After;
+			D.Next = PickTurn(D.Road, D.To);
+			D.Cruise = Net.Roads[D.Road].Speed * D.Haste;
 		}
 	}
 
 	const bool bTaxi = Body->IsA<ARANDTaxi>();
 	// Blue lights near on this street: over to the left, and slowly.
-	const FVector2D Way = TrafficHeading[D.Dir];
+	const FVector2D Way = Facing;
 	const bool bGiveWay = Sirens.ContainsByPredicate([&At, &Way](const FVector2D& S) { return FVector2D::Distance(S, At) < 3600.0 && FMath::Abs(FVector2D::CrossProduct(Way, S - At)) < 1100.0; });
 	D.Aside = FMath::FInterpConstantTo(D.Aside, bGiveWay ? 1.0f : 0.0f, Dt, bGiveWay ? 0.9f : 0.5f);
 	if (D.Aside > 0.0f)
 	{
 		Target *= 1.0f - 0.72f * D.Aside;
-		if (!D.bTurning) At += TrafficLeft(D.Dir) * 165.0 * FMath::SmoothStep(0.0f, 1.0f, D.Aside) * FMath::Clamp((D.Along - 100.0f) / 700.0f, 0.0f, 1.0f);
+		if (!D.bTurning) At += TrafficLeft(Facing) * 165.0 * FMath::SmoothStep(0.0f, 1.0f, D.Aside) * FMath::Clamp((D.Along - 100.0f) / 700.0f, 0.0f, 1.0f);
 	}
 	if (D.Pause > 0.0f)
 	{
 		D.Pause -= Dt;
 		Room = 0.0f;
 	}
-	else if (bTaxi && !D.bTurning && !D.bHolds && D.Along > 1500.0f && FMath::FRand() < Dt * 0.035f)
+	else if (bTaxi && !D.bTurning && !D.bHolds && D.Along > 1500.0f && Net.Roads[D.Road].Kind < ERANDRoad::Highway && FMath::FRand() < Dt * 0.035f)
 	{
 		// Somebody said "after robots". He stops where he is.
 		D.Pause = FMath::FRandRange(2.5f, 5.5f);
@@ -631,12 +706,18 @@ void ARANDTraffic::Recover(float Dt)
 
 		// Still on its wheels, in its own lane and more or less facing the way it was going: the driver
 		// swears, starts up and goes on. Otherwise it stays a wreck until nobody is looking.
-		const FVector2D Heading = TrafficHeading[D.Dir], From = Exit(D.X - FMath::RoundToInt(Heading.X), D.Y - FMath::RoundToInt(Heading.Y), D.Dir);
+		const FRANDRoads& Net = FRANDRoads::Get();
 		const FVector Place = Taxi->GetActorLocation();
-		D.Along = (FVector2D(Place) - From) | Heading;
-		const FVector2D Aside = FVector2D(Place) - From - Heading * D.Along;
-		D.OffYaw = FMath::FindDeltaAngleDegrees(FMath::RadiansToDegrees(FMath::Atan2(Heading.Y, Heading.X)), Taxi->GetActorRotation().Yaw);
-		if (!D.bTurning && D.Along > 0.0f && D.Along < FVector2D::Distance(From, Entry(D.X, D.Y, D.Dir)) - 100.0f && Aside.Size() < 220.0f
+		const double Behind = Net.Back(D.Road, Net.Other(D.Road, D.To));
+		FVector2D On;
+		double Gone = 0.0;
+		const bool bSame = Net.Nearest(FVector2D(Place), &On, &Gone) == D.Road;
+		if (Net.Roads[D.Road].A == D.To) Gone = Net.Roads[D.Road].Length - Gone;
+		D.Along = static_cast<float>(Gone - Behind);
+		FVector2D Heading;
+		const FVector2D Aside = FVector2D(Place) - OnLane(D.Road, D.To, Gone, D.Pick, &Heading);
+		D.OffYaw = FMath::FindDeltaAngleDegrees(TrafficYaw(Heading), Taxi->GetActorRotation().Yaw);
+		if (!D.bTurning && D.Along > 0.0f && D.Along < DriveLength(D.Road, D.To) - 100.0 && bSame && Aside.Size() < 220.0f
 			&& FMath::Abs(D.OffYaw) < 35.0f && Taxi->GetActorUpVector().Z > 0.96f)
 		{
 			Taxi->Settle();

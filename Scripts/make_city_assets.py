@@ -108,6 +108,7 @@ class Mat:
         MEL.connect_material_property(src, pin, prop)
 
     def done(self):
+        self.m.set_editor_property("used_with_instanced_static_meshes", True)      # the towns draw one building many times
         MEL.recompile_material(self.m)
         EAL.save_loaded_asset(self.m)
         return self.m
@@ -238,7 +239,7 @@ def window(name, shop):
     uv = m.node(unreal.MaterialExpressionTextureCoordinate)
     wp = m.node(unreal.MaterialExpressionWorldPosition)
     # Where the building stands goes into the seed: two copies of one building never have the same lights on.
-    seed = m.code("return frac(S + 0.137 * floor(O.x / 900.0) + 0.291 * floor(O.y / 900.0));", F1, S=(m.node(unreal.MaterialExpressionVertexColor), "R"),
+    seed = m.code("return frac(S + 0.137 * floor(O.x / 900.0) + 0.291 * floor(O.y / 900.0) + I);", F1, I=m.node(unreal.MaterialExpressionPerInstanceRandom), S=(m.node(unreal.MaterialExpressionVertexColor), "R"),
                   O=m.node(unreal.MaterialExpressionObjectPositionWS))
     ins = dict(UV=uv, Seed=seed, Pane=(m.vec("Pane", (4.6, 2.6, 4.5) if shop else (1.8, 2.0, 3.6)), "RGB"),
                Shop=m.num("Shop", 1.0 if shop else 0.0), Night=m.city("Night"), Power=m.city("Power"))
@@ -251,6 +252,21 @@ def window(name, shop):
     # Old panes are never quite flat: each one catches a slightly different piece of sky.
     m.out(m.code("float a = frac(Seed * 77.0) - 0.5, b = frac(Seed * 191.0) - 0.5; return normalize(float3(a * 0.05 + 0.010 * sin(UV.y * 9.0 + Seed * 50.0), b * 0.05 + 0.008 * sin(UV.x * 7.0), 1.0));",
                  F3, UV=uv, Seed=ins["Seed"]), P.MP_NORMAL)
+    return m.done()
+
+
+def lake():
+    """Open water: dark, a little wind on it, and nothing of its own to shine with at night. The pool has lamps in it, this has not."""
+    m = Mat("M_Lake")
+    wp, t = m.node(unreal.MaterialExpressionWorldPosition), m.node(unreal.MaterialExpressionTime)
+    m.out(m.code("""
+float2 p = WP.xy * 0.006; float2 s = 0; float a = 1.0;
+for (int i = 0; i < 6; ++i) { float2 d = float2(cos(i * 2.4 + 0.3), sin(i * 2.4 + 0.3)); float k = 1.0 + i * 1.37; s += d * a * cos(dot(p, d) * k + T * (0.5 + 0.3 * i)); a *= 0.74; }
+float gust = 0.5 + 0.5 * sin(WP.x * 0.00041 + T * 0.05) * sin(WP.y * 0.00053 - T * 0.04);
+return normalize(float3(-s * lerp(0.008, 0.030, gust), 1.0));""", F3, WP=wp, T=t), P.MP_NORMAL)
+    m.out(m.code("return lerp(float3(0.018, 0.040, 0.038), float3(0.040, 0.058, 0.040), 0.5 + 0.5 * sin(WP.x * 0.0006) * sin(WP.y * 0.0008));", F3, WP=wp), P.MP_BASE_COLOR)
+    m.out(m.num("Roughness", 0.11), P.MP_ROUGHNESS)
+    m.out(m.num("Specular", 0.5), P.MP_SPECULAR)
     return m.done()
 
 
@@ -367,6 +383,7 @@ def make_materials():
     window("M_Window", False)
     window("M_ShopWindow", True)
     signs()
+    lake()
     r = road()
     instance("MI_Road", r)
     for metres in (72, 78, 92, 116):   # one for every distance between crossings, so the dashes keep their length
@@ -394,6 +411,13 @@ BUILDINGS = {
     "SM_Brick1": ("brick", 2100, 2100, 1, 53, CORNER, False, "Frame"), "SM_Brick3": ("brick", 2100, 2100, 3, 54, CORNER, False, "FrameWhite"),
     "SM_Row1": ("deco", 2700, 1900, 1, 55, FRONT, False, "Frame"), "SM_Row2": ("brick", 2700, 1900, 2, 56, FRONT, False, "FrameWhite"),
     "SM_Row3": ("deco", 2700, 1900, 3, 57, FRONT, False, "Frame"), "SM_Row4": ("grid", 2700, 1900, 3, 58, FRONT, False, "Frame"),
+    # Sandton and Centurion: glass, white fins and deep floors, with a lobby and not a shop at the street.
+    "SM_Curtain14": ("curtain", 3000, 2800, 14, 81, FRONT, True, "Frame"), "SM_Curtain22": ("curtain", 3200, 2800, 22, 82, FRONT, True, "Frame"),
+    "SM_Curtain32": ("curtain", 3000, 3000, 32, 83, FRONT, True, "Frame"), "SM_Curtain46": ("curtain", 3400, 3000, 46, 84, FRONT, True, "Frame"),
+    "SM_Fin6": ("fin", 3800, 2200, 6, 85, FRONT, True, "Frame"), "SM_Fin12": ("fin", 3200, 2400, 12, 86, FRONT, True, "Frame"),
+    "SM_Slab3": ("slab", 4800, 2200, 3, 87, FRONT, True, "Frame"), "SM_Slab5": ("slab", 4200, 2200, 5, 88, FRONT, True, "Frame"), "SM_Slab9": ("slab", 3400, 2400, 9, 89, FRONT, True, "FrameWhite"),
+    "SM_Mall2": ("mall", 7600, 5200, 2, 90, (True, True, True, True), False, "Frame"), "SM_Mall1": ("mall", 5200, 3600, 1, 91, (True, True, False, True), False, "Frame"),
+    "SM_Flats3": ("brick", 3000, 1300, 3, 92, None, False, "FrameWhite"), "SM_Flats4": ("brick", 2600, 1500, 4, 93, None, False, "Frame"),
     # And what has no shops at all.
     "SM_Home1": ("house", 1500, 1250, 1, 61, None, False, "FrameWhite"), "SM_Home2": ("house", 1850, 1350, 1, 62, None, False, "Frame"),
     "SM_Home3": ("house", 1450, 1300, 2, 63, None, False, "FrameWhite"), "SM_Home4": ("house", 2050, 1200, 1, 64, None, False, "FrameWhite"),
@@ -403,12 +427,12 @@ BUILDINGS = {
     "SM_Container3": ("container", 606, 244, 1, 3, None, False, "Frame"), "SM_Container4": ("container", 606, 244, 1, 1, None, False, "Frame"),
 }
 LOW = ("house", "shed", "container")
-WALL_OF = {"house": "Cream", "shed": "Brown", "container": "Raw", "deco": "Cream", "brick": "Red", "grid": "Pale", "ribbon": "Raw", "glass": "Slate"}
+WALL_OF = {"house": "Cream", "shed": "Brown", "container": "Raw", "deco": "Cream", "brick": "Red", "grid": "Pale", "ribbon": "Raw", "glass": "Slate", "curtain": "Slate", "fin": "White", "slab": "White", "mall": "Pale"}
 
 
 def slot_materials(style, frame):
     M = lambda n: unreal.load_asset(CITY + "/Materials/" + n)
-    return [M("MI_Wall_" + WALL_OF[style]), M("MI_TrimDark" if style == "glass" else "MI_Trim"), M("M_Window"), M("MI_" + frame), M("M_ShopWindow"),
+    return [M("MI_Wall_" + WALL_OF[style]), M("MI_TrimDark" if style in ("glass", "curtain", "fin") else "MI_Trim"), M("M_Window"), M("MI_" + frame), M("M_ShopWindow"),
             M("MI_Roof"), M("MI_Shutter"), M("M_Sign")]
 
 
@@ -433,7 +457,7 @@ def make_meshes():
             task.enter_progress_frame(1)
             style, w, d, floors, seed, street, lobby, frame = BUILDINGS[name]
             path = CITY + "/Meshes/" + name
-            shapes = [kit.low(style, w, d, seed, l, floors) if style in LOW else kit.building(style, w, d, floors, seed, l, street, lobby) for l in range(3)]
+            shapes = [kit.low(style, w, d, seed, l, floors) if style in LOW else kit.building(style, w, d, floors, seed, l, street or (False,) * 4, lobby) for l in range(3)]
             used = sorted(shapes[0].parts)
             for shape in shapes:   # a shed has no shop windows: only the slots it uses
                 shape.parts = {i: shape.parts[k] for i, k in enumerate(used) if k in shape.parts}

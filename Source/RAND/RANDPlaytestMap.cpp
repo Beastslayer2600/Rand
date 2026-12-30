@@ -14,6 +14,7 @@
 #include "RANDMissionManager.h"
 #include "RANDMissionSteps.h"
 #include "RANDNavigator.h"
+#include "RANDRoads.h"
 #include "RANDNPCSpawner.h"
 #include "RANDProperty.h"
 #include "RANDGameMode.h"
@@ -113,6 +114,8 @@ void URANDPlaytest::MapLab()
 		{
 			const FVector2D From(A.At), To(B.At);
 			if (FVector2D::Distance(From, To) < 3500.0) continue;
+			// The square streets of the old town; how the others run is the business of "towns".
+			if (FRANDRoads::TownAt(From) != ERANDTown::Joburg || FRANDRoads::TownAt(To) != ERANDTown::Joburg) continue;
 			const TArray<FVector2D> Path = URANDNavigatorComponent::Plan(From, To, FVector2D::ZeroVector);
 			++Routes;
 			double Length = 0.0;

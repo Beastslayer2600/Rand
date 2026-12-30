@@ -9,8 +9,8 @@ import random
 from make_street_art import CELLS, SHEET
 from tree_kit import Mesh, add, cross, sub, unit
 
-PAINT, ART, ROBOT = range(3)
-SLOTS = ["Paint", "Art", "Robot"]
+PAINT, ART, ROBOT, NAMES, GLOW = range(5)
+SLOTS = ["Paint", "Art", "Robot", "Names", "Glow"]
 
 DARK, STEEL, GALV, WHITE = (0.030, 0.030, 0.032), (0.17, 0.17, 0.17), (0.36, 0.37, 0.37), (0.62, 0.61, 0.57)
 CONCRETE, WOOD, PALE, RUST = (0.33, 0.31, 0.28), (0.19, 0.105, 0.052), (0.42, 0.30, 0.17), (0.20, 0.075, 0.032)
@@ -143,6 +143,108 @@ def names(p):
             pts = [start, add(start, right, a), add(add(start, right, a), (0, 0, 14.6)), add(start, (0, 0, 14.6))]
             # blue says "move down by the row that came with the instance", green which of the two it is
             p.poly(ART, pts, [nn] * 4, [(u0, v1), (u1, v1), (u1, v0), (u0, v0)], [(1, k, 0, 0.0)] * 4)
+
+
+# --- for streets that run any way they like (town_plan.py) ------------------------
+def robot_one(p):
+    """One head on a post, for whoever drives towards +X. Its clock and whose turn it is come with the instance."""
+    p.drum(0, 0, 9, 0, 60, YELLOW, 0.3, 8)
+    p.rod((0, 0, 60), (0, 0, 372), 5.5, GALV, 0.4, 8)
+    p.bump(-9, 9, -9, 9, 0, 360)
+    z0 = 262
+    for w, o, col in ((25, 9.0, WHITE), (22, 9.6, DARK)):
+        pts = [(-o, -w, z0 - w + 22), (-o, w, z0 - w + 22), (-o, w, z0 + 88 + w), (-o, -w, z0 + 88 + w)]
+        p.face(pts, col, 0.3, (-1, 0, 0))
+        p.face(pts[::-1], DARK, 0.3, (1, 0, 0))
+    for k in range(3):
+        z, n = z0 + 92 - k * 33, 10
+        p.poly(ROBOT, [(-11, 12 * math.cos(2 * math.pi * i / n), z + 12 * math.sin(2 * math.pi * i / n)) for i in range(n)], [(-1, 0, 0)] * n, [(0, 0)] * n, [((k + 0.5) / 3, 0, 0, 1)] * n)
+        hood = [((-10, 14 * math.cos(a), z + 14 * math.sin(a)), (-25, 14 * math.cos(a), z + 14 * math.sin(a))) for a in [math.pi * i / 5 for i in range(6)]]
+        for i in range(5):
+            q = [hood[i][0], hood[i + 1][0], hood[i + 1][1], hood[i][1]]
+            p.face(q, DARK, 0.3, (0, 0, 1) if i == 2 else None)
+            p.face(q[::-1], DARK, 0.3, (0, 0, -1))
+
+
+def town_name(p):
+    """A street's name on a post, readable from both sides, along the street it names (X). Which name comes with the instance."""
+    post(p, 262, 3.4, DARK)
+    for s in (1, -1):
+        n = (0, -s, 0)
+        right = cross(n, (0, 0, 1))
+        a = add((0, -4.0 * s, 0), right, -66.0)
+        for z, in ((238.0,),):
+            pts = [(a[0], a[1], z), (a[0] + right[0] * 132, a[1] + right[1] * 132, z), (a[0] + right[0] * 132, a[1] + right[1] * 132, z + 17), (a[0], a[1], z + 17)]
+            p.poly(NAMES, pts, [n] * 4, [(0, 1), (1, 1), (1, 0), (0, 0)], [(1, 1, 1, 1)] * 4)
+
+
+def lamp_tall(p, arms=1):
+    """Nine metres of steel with the light over the road: the road is at -Y."""
+    p.drum(0, 0, 13, 0, 30, CONCRETE, 0.1, 8)
+    p.rod((0, 0, 30), (0, 0, 880), 7.5, GALV, 0.35, 8, 4.5)
+    p.bump(-9, 9, -9, 9, 0, 600)
+    for s in ((-1,) if arms == 1 else (-1, 1)):
+        p.rod((0, 0, 872), (0, 210 * s, 902), 3.6, GALV, 0.35, 6)
+        y0, y1 = sorted((200 * s, 292 * s))
+        p.box(-17, 17, y0, y1, 898, 911, STEEL, 0.4)
+        q = [(-13, y0 + 8, 897.4), (13, y0 + 8, 897.4), (13, y1 - 8, 897.4), (-13, y1 - 8, 897.4)]
+        p.poly(GLOW, q, [(0, 0, -1)] * 4, [(0, 0)] * 4, [(1, 1, 1, 1)] * 4)
+
+
+def rail(p):
+    """Four metres of steel guard rail along X, its face to -Y."""
+    for x in (-100, 100):
+        p.box(x - 5, x + 5, 0, 14, 0, 74, GALV, 0.2)
+    for z0, z1, y in ((44, 58, -7), (58, 62, 0), (62, 76, -7)):
+        p.box(-200, 200, y, 0 if y else 2, z0, z1, GALV, 0.3, bottom=True)
+    p.bump(-200, 200, -8, 14, 0, 78)
+
+
+def median(p):
+    """Four metres of concrete barrier along X, the same on both sides."""
+    shape = ((-30, 0), (-30, 8), (-14, 33), (-8, 81), (8, 81), (14, 33), (30, 8), (30, 0))
+    for (a, za), (b, zb) in zip(shape, shape[1:]):
+        p.face([(-200, a, za), (200, a, za), (200, b, zb), (-200, b, zb)], CONCRETE, 0.1, unit((0, za - zb, b - a)) if a != b else (0, -1 if a < 0 else 1, 0))
+    p.bump(-200, 200, -24, 24, 0, 81)
+
+
+def gantry(p):
+    """Two legs and a blue board over the verge: what is on it is written by make_towns.py. It is read from +Y, looking to -Y... its face is -Y."""
+    for x in (-210, 210):
+        p.box(x - 9, x + 9, 10, 28, 0, 560, GALV, 0.3)
+    p.box(-300, 300, 0, 10, 300, 580, (0.02, 0.07, 0.30), 0.35, bottom=True)
+    p.box(-300, 300, -1, 0, 300, 308, WHITE, 0.3, bottom=True)
+    p.box(-300, 300, -1, 0, 572, 580, WHITE, 0.3, bottom=True)
+    p.bump(-219, -201, 10, 28, 0, 560)
+    p.bump(201, 219, 10, 28, 0, 560)
+
+
+def viaduct(p):
+    """Thirty metres of raised railway along X: a hollow concrete beam, two tracks, walls, and the masts for the wire."""
+    pale = (0.46, 0.44, 0.40)
+    for y0, y1, z0, z1 in ((-300, 300, 760, 880), (-430, 430, 880, 915)):
+        p.box(-1500, 1500, y0, y1, z0, z1, pale, 0.1, bottom=True)
+    for y in (-430, 414):
+        p.box(-1500, 1500, y, y + 16, 915, 1010, pale, 0.1)
+    for y in (-200, 200):
+        for r in (-72, 72):
+            p.box(-1500, 1500, y + r - 4, y + r + 4, 915, 930, STEEL, 0.5)
+        for k in range(25):
+            p.box(-1470 + k * 122.5, -1444 + k * 122.5, y - 120, y + 120, 915, 920, CONCRETE, 0.1)
+    p.rod((0, 0, 915), (0, 0, 1560), 11, GALV, 0.3, 8, 8)
+    p.rod((0, -260, 1500), (0, 260, 1500), 5, GALV, 0.3, 6)
+    for y in (-200, 200):
+        p.rod((-1500, y, 1440), (1500, y, 1440), 1.6, DARK, 0.2, 3)
+    p.bump(-1500, 1500, -430, 430, 760, 1010)
+
+
+def pier(p):
+    """What it stands on."""
+    pale = (0.46, 0.44, 0.40)
+    p.box(-95, 95, -120, 120, 0, 640, pale, 0.1)
+    for k in range(4):              # it opens out towards the beam
+        p.box(-95 - 8 * k, 95 + 8 * k, -120 - 46 * k, 120 + 46 * k, 600 + 40 * k, 640 + 40 * k, pale, 0.1, bottom=True)
+    p.bump(-95, 95, -120, 120, 0, 600)
 
 
 # --- by the kerb ------------------------------------------------------------------
@@ -554,6 +656,9 @@ PARTS = {
     "Pole": (pole, "stay", 22000), "PoleBox": (lambda p: pole(p, True), "stay", 22000), "Wires": (wires, "air", 16000), "Razor": (razor, "air", 5200), "Palisade": (palisade, "stay", 12000), "Hut": (hut, "stay", 12000), "Boom": (boom, "loose", 9000),
     "Billboard1": (billboard("big1"), "air", 60000), "Billboard2": (billboard("big2"), "air", 60000), "Billboard3": (billboard("big3"), "air", 60000), "Billboard4": (billboard("big4"), "air", 60000),
     "Newsboard": (newsboard, "air", 5000),
+    "RobotOne": (robot_one, "loose", 26000), "TownName": (town_name, "loose", 9000), "LampTall": (lamp_tall, "stay", 24000), "LampTwo": (lambda p: lamp_tall(p, 2), "stay", 34000),
+    "Rail": (rail, "stay", 16000), "Median": (median, "stay", 24000), "Gantry": (gantry, "stay", 60000),
+    "Viaduct": (viaduct, "stay", 110000), "Pier": (pier, "stay", 110000),
     "Card": (card, "flat", 6000),
 }
 # The pictures and how big they are, in centimetres: width, and height if it is not the picture's own shape.

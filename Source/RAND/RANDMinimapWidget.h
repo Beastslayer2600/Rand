@@ -6,6 +6,8 @@
 #include "Blueprint/UserWidget.h"
 #include "RANDMinimapWidget.generated.h"
 
+enum class ERANDTown : uint8;
+
 /**
  * URANDMinimapWidget — the city from above, drawn, not photographed: blocks, streets, the
  * real footprints of the buildings, who and what is about, and the way to where he is going.
@@ -53,6 +55,7 @@ private:
 	FVector2D PressedAt = FVector2D::ZeroVector, LastAt = FVector2D::ZeroVector;
 
 	float FitScale() const;
+	ERANDTown HisTown() const;
 	void KeepInside();
 
 	/** What stands in the city, once it has been looked at. */

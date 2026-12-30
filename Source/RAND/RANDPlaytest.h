@@ -98,6 +98,8 @@ private:
 	void CarsLab();
 	// RANDPlaytestChase.cpp
 	void ChaseLab();
+	void TownsLab();
+	void ThrownLab();
 	void NewLook();
 	void PeopleLab();
 	void SoakLab();
@@ -132,7 +134,7 @@ private:
 	TSet<FKey> KeysDown;
 	TArray<FVector2D> Route;
 	TArray<FVector> Way;
-	FVector DriveGoal = FVector::ZeroVector, PathGoal = FVector::ZeroVector, StuckFrom = FVector::ZeroVector, FleeTo = FVector::ZeroVector;
+	FVector DriveGoal = FVector::ZeroVector, PathGoal = FVector::ZeroVector, StuckFrom = FVector::ZeroVector, WedgedAt = FVector::ZeroVector, FleeTo = FVector::ZeroVector;
 	float RouteAt = 0.0f, Blocked = 0.0f, Wedged = 0.0f, BackFor = 0.0f, PathAt = 0.0f, StuckAt = 0.0f, SideStep = 0.0f, ReadUntil = 0.0f, BuzzAt = 0.0f, FleeUntil = 0.0f, FlowSnapAt = 0.0f;
 	float LastHealth = 100.0f, LastHeat = 0.0f;
 	int32 WayAt = 0, MessagesSeen = 0, MessagesRead = 0, StuckHere = 0;

@@ -73,17 +73,18 @@ def pictures(name, cards):
 
 
 def robots():
-    """Red, amber, green, on the same clock as URANDCity::Signal. No power, no lights."""
+    """Red, amber, green, on the same clock as URANDCity::Signal. No power, no lights. In the old town the lamps know by the way they look whose turn it
+    is; where the streets run crooked it comes with the instance: 1 for the first pair of streets, 0 for the other (FRANDRoads::Signal)."""
     m = Mat("M_Robot")
     m.m.set_editor_property("used_with_instanced_static_meshes", True)
     paint = m.node(unreal.MaterialExpressionVertexColor)
     lit = m.code("""
-float p = frac(Now / %f + Off + (abs(N.x) > abs(N.y) ? 0.5 : 0.0));
+float p = frac(Now / %f + Off + (Turn > -0.5 ? 0.5 * Turn : abs(N.x) > abs(N.y) ? 0.5 : 0.0));
 int on = p < %f ? 2 : p < %f ? 1 : 0;
 int me = (int)(pow(max(Lamp, 0.0), 2.2) * 3.0);
 float3 c = me == 0 ? float3(1.0, 0.035, 0.02) : me == 1 ? float3(1.0, 0.38, 0.02) : float3(0.05, 1.0, 0.22);
 return c * (me == on ? Power : 0.0);
-""" % (unreal.RANDCity.signal_seconds(), unreal.RANDCity.signal_green(), unreal.RANDCity.signal_green() + 0.07), F3, Now=m.node(unreal.MaterialExpressionTime), Off=number(m, 0), N=m.node(unreal.MaterialExpressionVertexNormalWS),
+""" % (unreal.RANDCity.signal_seconds(), unreal.RANDCity.signal_green(), unreal.RANDCity.signal_green() + 0.07), F3, Now=m.node(unreal.MaterialExpressionTime), Off=number(m, 0), Turn=number(m, 1, -1.0), N=m.node(unreal.MaterialExpressionVertexNormalWS),
                  Lamp=(paint, "R"), Power=m.city("Power"))
     m.out(m.code("return C * lerp(9.0, 16.0, Night);", F3, C=lit, Night=m.city("Night")), P.MP_EMISSIVE_COLOR)
     m.out(m.code("return 0.02 + 0.10 * C;", F3, C=lit), P.MP_BASE_COLOR)
@@ -91,7 +92,29 @@ return c * (me == on ? Power : 0.0);
     return m.done()
 
 
-SKIN = [painted(), pictures("M_StreetArt", False), robots()]
+def town_names():
+    """The name boards of Sandton and Centurion: two columns of 32 on a sheet of their own (town_plan.py paints it). Which one comes with the instance."""
+    m = Mat("M_TownNames")
+    m.m.set_editor_property("used_with_instanced_static_meshes", True)
+    uv = m.node(unreal.MaterialExpressionTextureCoordinate)
+    at = m.code("float k = floor(Which + 0.5); return float2((UV.x + floor(k / 32.0)) / 2.0, (UV.y + fmod(k, 32.0)) / 32.0);", F2, UV=uv, Which=number(m, 0))
+    t = m.tex("Colour", "T_TownNames_D", at)
+    m.out(m.code("return S * 0.9;", F3, S=(t, "RGB")), P.MP_BASE_COLOR)
+    m.out(m.num("Roughness", 0.55), P.MP_ROUGHNESS)
+    m.out(m.code("return S * Night * Power * 0.05;", F3, S=(t, "RGB"), Night=m.city("Night"), Power=m.city("Power")), P.MP_EMISSIVE_COLOR)
+    return m.done()
+
+
+def lamp_glass():
+    """What burns in a street lamp."""
+    m = Mat("M_TownLamp")
+    m.m.set_editor_property("used_with_instanced_static_meshes", True)
+    m.out(m.code("return float3(1.0, 0.68, 0.36) * Night * Power * 22.0;", F3, Night=m.city("Night"), Power=m.city("Power")), P.MP_EMISSIVE_COLOR)
+    m.out(m.vec("Color", (0.6, 0.58, 0.52)), P.MP_BASE_COLOR)
+    return m.done()
+
+
+SKIN = [painted(), pictures("M_StreetArt", False), robots(), town_names(), lamp_glass()]
 CARDS = pictures("M_Cards", True)
 
 

@@ -20,8 +20,9 @@ void URANDWeatherComponent::BeginPlay()
 
 	if (URANDTimeComponent* Clock = URANDTimeComponent::Get(this))
 	{
+		PowerHour = Clock->GetCurrentDay() * 24 + Clock->GetCurrentHour();
+		Clock->OnMinutePassed.AddDynamic(this, &URANDWeatherComponent::HandleMinutePassed);
 		Clock->OnHourPassed.AddDynamic(this, &URANDWeatherComponent::HandleHourPassed);
-		Clock->OnDayPassed.AddDynamic(this, &URANDWeatherComponent::HandleDayPassed);
 	}
 
 	SetEskomStage(FMath::RandRange(0, 8));
@@ -31,16 +32,24 @@ void URANDWeatherComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	if (URANDTimeComponent* Clock = URANDTimeComponent::Get(this))
 	{
+		Clock->OnMinutePassed.RemoveDynamic(this, &URANDWeatherComponent::HandleMinutePassed);
 		Clock->OnHourPassed.RemoveDynamic(this, &URANDWeatherComponent::HandleHourPassed);
-		Clock->OnDayPassed.RemoveDynamic(this, &URANDWeatherComponent::HandleDayPassed);
 	}
 
 	Super::EndPlay(EndPlayReason);
 }
 
+void URANDWeatherComponent::HandleMinutePassed(int32 Day, int32 Hour, int32 /*Minute*/)
+{
+	if (Day * 24 + Hour == PowerHour) return;
+	if (Hour == 0 && Day == PowerHour / 24 + 1) SetEskomStage(FMath::RandRange(0, 8)); // a new day, a new stage, before its first block is worked out
+	PowerHour = Day * 24 + Hour;
+	UpdatePower(Day, Hour);
+}
+
 void URANDWeatherComponent::HandleHourPassed(int32 Day, int32 Hour)
 {
-	UpdatePower(Day, Hour);
+	HandleMinutePassed(Day, Hour, 0);
 	const bool bStormWindow = (Hour >= StormWindowStartHour && Hour < StormWindowEndHour);
 
 	if (bStormWindow && FMath::FRand() < AfternoonStormChance)
@@ -52,11 +61,6 @@ void URANDWeatherComponent::HandleHourPassed(int32 Day, int32 Hour)
 		// Outside the window, or the roll missed: the storm eases off.
 		SetWeather(DecayedState(CurrentWeather));
 	}
-}
-
-void URANDWeatherComponent::HandleDayPassed(int32 /*Day*/)
-{
-	SetEskomStage(FMath::RandRange(0, 8));
 }
 
 void URANDWeatherComponent::SetWeather(EWeatherState NewState)

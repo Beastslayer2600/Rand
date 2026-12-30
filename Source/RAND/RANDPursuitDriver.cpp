@@ -10,6 +10,7 @@
 #include "RANDHome.h"
 #include "RANDHUD.h"
 #include "RANDNavigator.h"
+#include "RANDRoads.h"
 #include "RANDTraffic.h"
 #include "RANDVehicle.h"
 #include "RANDWantedResponseComponent.h"
@@ -120,11 +121,12 @@ void URANDPursuitDriver::Leave()
 	const ARANDCharacter* Him = ARANDCharacter::Get(this);
 	const FVector2D From = Him ? FVector2D(Him->GetActorLocation()) : FVector2D(Car->GetActorLocation());
 	double Best = -1.0;
-	for (int32 Try = 0; Try < 12; ++Try)
+	const FRANDRoads& Net = FRANDRoads::Get();
+	TArray<int32> Roads;
+	Net.Near(From, 26000.0, Roads);
+	for (int32 Try = 0; Try < 14 && Roads.Num() > 0; ++Try)
 	{
-		const int32 I = FMath::RandHelper(RANDStreets::N), J = FMath::RandHelper(RANDStreets::N);
-		if (!URANDCity::HasCrossing(I, J)) continue;
-		const FVector2D At(RANDStreets::X[I], RANDStreets::Y[J]);
+		const FVector2D At = Net.Junctions[Net.Roads[Roads[FMath::RandHelper(Roads.Num())]].B].At;
 		const double Score = FMath::Min(FVector2D::Distance(At, From), 26000.0) - 0.3 * FVector2D::Distance(At, FVector2D(Car->GetActorLocation()));
 		if (Score > Best) { Best = Score; SearchAt = At; }
 	}
@@ -247,7 +249,7 @@ void URANDPursuitDriver::Think(ARANDCharacter& Him)
 			const FVector2D Spot = Known + (bHurry && Going.Size() > 400.0 ? Going.GetSafeNormal() * FMath::FRandRange(7000.0f, 11000.0f)
 				: FVector2D(1.0, 0.0).GetRotated(FMath::FRandRange(0.0f, 360.0f)) * Heat->GetSearchRadius() * FMath::FRandRange(0.35f, 0.95f));
 			bHurry = false;
-			SearchAt = FVector2D(RANDStreets::X[URANDCity::Nearest(RANDStreets::X, Spot.X)], RANDStreets::Y[URANDCity::Nearest(RANDStreets::Y, Spot.Y)]);
+			SearchAt = URANDNavigatorComponent::OnStreet(Spot);
 		}
 		return;
 	}

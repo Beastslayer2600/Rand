@@ -45,7 +45,7 @@ int32 RANDCars::Pick(ERANDArea Area)
 	static const int32 Town[Num] =    { 5, 25, 25, 12, 14, 6, 5, 2, 0, 6, 0 };
 	static const int32 Money[Num] =   { 12, 6, 14, 3, 4, 16, 27, 12, 0, 2, 4 };
 	static const int32 Working[Num] = { 0, 12, 14, 12, 28, 14, 2, 4, 0, 14, 0 };
-	const int32* Odds = Area == ERANDArea::Parktown || Area == ERANDArea::Highveld ? Money : Area == ERANDArea::CityDeep ? Working : Town;
+	const int32* Odds = Area == ERANDArea::Parktown || Area == ERANDArea::Highveld || Area == ERANDArea::Sandton ? Money : Area == ERANDArea::CityDeep ? Working : Town;
 	int32 Roll = FMath::RandHelper(100);
 	for (int32 i = 0; i < Num; ++i) if ((Roll -= Odds[i]) < 0) return i;
 	return Sedan;

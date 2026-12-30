@@ -20,6 +20,7 @@
 #include "RANDNavigator.h"
 #include "RANDNPCAIController.h"
 #include "RANDProperty.h"
+#include "RANDRoads.h"
 #include "RANDSaveGame.h"
 #include "RANDSaveGameManager.h"
 #include "RANDShop.h"
@@ -143,6 +144,7 @@ void URANDPlaytest::CityLab()
 		int32 Shops = 0, Cut = 0;
 		for (TActorIterator<ARANDShop> It(World); It; ++It)
 		{
+			if (FRANDRoads::TownAt(FVector2D(It->GetActorLocation())) != ERANDTown::Joburg) continue; // "towns" sees to those
 			++Shops;
 			for (const FVector& To : { It->GetTill(), It->GetShelf(0), It->GetShelf(1), It->GetShelf(2), It->GetShelf(3) })
 			{
@@ -255,7 +257,7 @@ void URANDPlaytest::ShopLab()
 		Shops.Reset();
 		for (TActorIterator<ARANDShop> It(World); It; ++It) Shops.Add(*It);
 		for (TActorIterator<ARANDTraffic> It(World); It; ++It) It->Destroy();
-		Check(List && Shops.Num() == 14, FString::Printf(TEXT("%d shops"), Shops.Num()));
+		Check(List && Shops.Num() == 23, FString::Printf(TEXT("%d shops"), Shops.Num()));
 		Purse->AddFunds(9000000.0f, TEXT("Test"));
 		At = 0;
 		Lab = List ? 1 : 9;
@@ -277,7 +279,7 @@ void URANDPlaytest::ShopLab()
 		switch (Shop->Kind)
 		{
 		case ERANDShopKind::Food: { const float Was = Health->GetHealth(); bGot = BuyNamed(List, TEXT("Kota")) && Health->GetHealth() > Was + 30.0f; break; }
-		case ERANDShopKind::Medic: { const int32 Was = Andre->Kits; bGot = BuyNamed(List, TEXT("First-aid")) && Andre->Kits == Was + 1; break; }
+		case ERANDShopKind::Medic: { Andre->Kits = 0; const int32 Was = Andre->Kits; bGot = BuyNamed(List, TEXT("First-aid")) && Andre->Kits == Was + 1; break; }
 		case ERANDShopKind::Guns: bGot = BuyNamed(List, TEXT("Plate")) && Health->GetArmour() > 99.0f; break;
 		case ERANDShopKind::Clothes: { const int32 Was = Andre->GetOutfit(); Andre->GetWantedComponent()->SetHeat(EAgency::SAPS, 40.0f); bGot = BuyNamed(List, ARANDCharacter::OutfitName(Was + 1)) && Andre->GetOutfit() == Was + 1 && Andre->GetWantedComponent()->GetRawHeat(EAgency::SAPS) < 20.0f; Andre->GetWantedComponent()->SetHeat(EAgency::SAPS, 0.0f); break; }
 		case ERANDShopKind::Dealer:
@@ -713,6 +715,46 @@ void URANDPlaytest::NewLook()
 			MakeTuple(TEXT("along_core"), -3950.0, 300.0, -3500.0, 6000.0), MakeTuple(TEXT("along_hill"), 18300.0, -9000.0, 17900.0, -3000.0), MakeTuple(TEXT("along_ford"), -18350.0, -3000.0, -17900.0, 3000.0), MakeTuple(TEXT("along_mabo"), 18300.0, 5000.0, 17900.0, 11000.0),
 			MakeTuple(TEXT("along_park"), -9000.0, -34750.0, -15000.0, -34300.0), MakeTuple(TEXT("along_deep"), -9000.0, 26050.0, -15000.0, 26500.0), MakeTuple(TEXT("rank_wide"), -9500.0, 3900.0, -6500.0, 7000.0) })
 			Add(Name, FVector(X, Y, 110), FVector(X, Y, 235), FVector(LX, LY, 260), 85.0f);
+		// The other towns: from over the roofs, along their streets, and the road there.
+		{
+			const FRANDRoads& Net = FRANDRoads::Get();
+			const FVector S(FRANDRoads::Middle(ERANDTown::Sandton), 0.0), C(FRANDRoads::Middle(ERANDTown::Centurion), 0.0);
+			Add(TEXT("town_sandton_over"), S + FVector(0, 0, 110), S + FVector(-52000, 60000, 30000), S + FVector(4000, -6000, 0), 72.0f);
+			Add(TEXT("town_sandton_near"), S + FVector(0, 0, 110), S + FVector(-30000, 26000, 9000), S + FVector(6000, -9000, 2000), 75.0f);
+			Add(TEXT("town_centurion_over"), C + FVector(0, 0, 110), C + FVector(-60000, 62000, 32000), C + FVector(0, -6000, 0), 72.0f);
+			Add(TEXT("town_centurion_lake"), C + FVector(-9000, 9000, 110), C + FVector(-34000, 14000, 6500), C + FVector(-6000, -14000, 500), 75.0f);
+			// Standing in the lane of a road with this name, looking down it.
+			const auto Street = [&](const FString& Name, const TCHAR* Road, double Part, double Off, double High)
+			{
+				int32 Best = INDEX_NONE;
+				for (int32 r = 0; r < Net.Roads.Num(); ++r) if (Net.Roads[r].Name == Road && (Best == INDEX_NONE || Net.Roads[r].Length > Net.Roads[Best].Length)) Best = r;
+				if (Best == INDEX_NONE) return;
+				FVector2D Way;
+				const FVector2D On = Net.PointAt(Best, Net.Roads[Best].Length * Part, &Way), Ahead = Net.PointAt(Best, Net.Roads[Best].Length * Part + 4500.0);
+				const FVector2D Side(Way.Y, -Way.X);
+				const FVector Stand(On + Side * (Net.Roads[Best].Half + 200.0) - Way * 600.0, 115.0);
+				Add(Name, Stand, FVector(On + Side * Off, High), FVector(Ahead, High + 60.0), 85.0f);
+			};
+			Street(TEXT("town_rivonia"), TEXT("Rivonia Road"), 0.35, 500.0, 230.0);
+			Street(TEXT("town_maude"), TEXT("Maude Street"), 0.25, 700.0, 230.0);
+			Street(TEXT("town_harrow"), TEXT("Harrow Road"), 0.35, 560.0, 220.0);
+			Street(TEXT("town_heuwel"), TEXT("Heuwel Avenue"), 0.30, 560.0, 230.0);
+			Street(TEXT("town_kwikkie"), TEXT("Kwikkie Crescent"), 0.40, 520.0, 220.0);
+			Street(TEXT("town_westave"), TEXT("West Avenue"), 0.40, 500.0, 230.0);
+			Street(TEXT("town_m1"), TEXT("M1 North"), 0.12, 655.0, 260.0);
+			Street(TEXT("town_m1_end"), TEXT("M1 North"), 0.80, 655.0, 260.0);
+			Street(TEXT("town_n1"), TEXT("N1 North"), 0.50, 655.0, 260.0);
+			for (const auto& [Name, A, B] : { MakeTuple(TEXT("town_cross_sandton"), TEXT("Rivonia Road"), TEXT("West Street")), MakeTuple(TEXT("town_cross_centurion"), TEXT("Heuwel Avenue"), TEXT("Lenchen Avenue North")) })
+			{
+				for (const FRANDJunction& J : Net.Junctions)
+				{
+					if (!J.Roads.ContainsByPredicate([&](int32 r) { return Net.Roads[r].Name == A; }) || !J.Roads.ContainsByPredicate([&](int32 r) { return Net.Roads[r].Name == B; })) continue;
+					const FVector2D Course = Net.WayOut(J.Roads[0], static_cast<int32>(&J - Net.Junctions.GetData()));
+					Add(Name, FVector(J.At + Course * 3000.0, 115.0), FVector(J.At + Course * 3600.0 + FVector2D(-Course.Y, Course.X) * 500.0, 420.0), FVector(J.At, 100.0), 85.0f);
+					break;
+				}
+			}
+		}
 		for (TActorIterator<ARANDShop> It(World); It; ++It)
 		{
 			const FVector In = (It->GetActorLocation() - It->GetDoor()).GetSafeNormal2D(), Side(-In.Y, In.X, 0.0);

@@ -234,6 +234,24 @@ def upper(F, style, width, bays, floors, lod, street):
             elif style == "glass":     # curtain wall
                 F.front(GLASS, u0, u1, z + 58, z + FLOOR, 0, [(0, 1), (1, 1), (1, 0), (0, 0)], rng.random())
                 F.front(WALL, u0, u1, z, z + 58, 0)
+            elif style == "curtain":   # glass from slab to slab, a dark line at every floor
+                F.front(GLASS, u0, u1, z + 40, z + FLOOR, 0, [(0, 1), (1, 1), (1, 0), (0, 0)], rng.random())
+                F.front(TRIM, u0, u1, z, z + 40, 0)
+            elif style == "fin":       # white upright fins, glass behind them
+                F.front(GLASS, u0 + 34, u1 - 34, z + 30, z + FLOOR, 0, [(0, 1), (1, 1), (1, 0), (0, 0)], rng.random())
+                F.front(TRIM, u0 + 34, u1 - 34, z, z + 30, 0)
+            elif style == "slab":      # deep white floors with the glass set back between them
+                F.front(GLASS, u0, u1, z + 74, z + FLOOR - 22, -34 if lod < 2 else 30, [(0, 1), (1, 1), (1, 0), (0, 0)], rng.random())
+            elif style == "mall":      # blank cladding, a glazed strip here and there, and what the shops want to tell the road
+                kind = rng.random()
+                if s == 0 and kind < 0.30:
+                    F.front(GLASS, u0, u1, z, z + FLOOR, 0, [(0, 1), (1, 1), (1, 0), (0, 0)], rng.random())
+                else:
+                    F.front(WALL if (i // 2 + s) % 3 else TRIM, u0, u1, z, z + FLOOR, 0)
+                    if s == floors - 1 and kind > 0.72 and lod < 2:
+                        row = rng.randrange(SIGNS - 1)
+                        F.box(METAL, u0 + 24, u1 - 24, z + 96, z + 238, 0, 16)
+                        F.front(SIGN, u0 + 30, u1 - 30, z + 102, z + 232, 16.6, [(0, (row + 1) / SIGNS), (1, (row + 1) / SIGNS), (1, row / SIGNS), (0, row / SIGNS)], rng.random())
             if lod == 0 and style in ("deco", "brick") and F.m.extra.random() < 0.13:
                 F.aircon(u0 + w * 0.5 - 40, z + 14 if style == "deco" else z + 22)
         # What runs along the whole storey.
@@ -244,6 +262,10 @@ def upper(F, style, width, bays, floors, lod, street):
                 F.flat(TRIM, -14, width, -16, 14, a, a < z + 200)
         if style == "glass" and lod < 2:
             F.box(METAL, 0, width, z + 54, z + 62, 0, 7, bottom=False)
+        if style == "curtain" and lod == 0:
+            F.box(METAL, 0, width, z + 34, z + 44, 0, 9, bottom=False)
+        if style == "slab":
+            F.box(WALL, -44, width + 44, z - 22, z + 74, -34 if lod < 2 else 0, 44)
     if style == "ribbon":
         F.flat(TRIM, -14, width, 0, 14, GROUND, False)
         F.flat(TRIM, -14, width, 0, 14, top, True)
@@ -255,9 +277,18 @@ def upper(F, style, width, bays, floors, lod, street):
             F.box(TRIM, max(0, c - 11), min(width, c + 11), GROUND, top, -48, 22, bottom=False)
         elif style == "glass" and lod < 2:
             F.box(METAL, max(0, c - 4), min(width, c + 4), GROUND, top, 0, 10, bottom=False)
+        elif style == "curtain" and lod < 2:
+            F.box(METAL, max(0, c - 3), min(width, c + 3), GROUND, top, 0, 13, bottom=False)
+        elif style == "fin":
+            if lod < 2:
+                F.box(WALL, max(-30, c - 34), min(width + 30, c + 34), GROUND, top + 60, 0, 46, bottom=lod == 0)
+            else:
+                F.front(WALL, max(0, c - 34), min(width, c + 34), GROUND, top, 20)
     if style == "brick" and lod < 2:   # rain pipes
         for c in (w * 0.5 if bays < 3 else w, width - 26):
             F.box(METAL, c - 5, c + 5, GROUND, top, 0, 11, bottom=False)
+    if style == "slab":
+        F.box(WALL, -44, width + 44, top - 22, top + 40, -34 if lod < 2 else 0, 44)
     if style in ("deco", "brick"):
         F.box(TRIM, 0, width, GROUND - 6, GROUND + 18, 0, 13 if style == "brick" else 22)
 
@@ -301,7 +332,7 @@ def sides(m, w, d):
             (Face(m, (-hw, hd), (1, 0), (0, 1)), w), (Face(m, (-hw, -hd), (0, 1), (-1, 0)), d)]
 
 
-BAY = {"deco": 300, "brick": 330, "grid": 290, "ribbon": 360, "glass": 180}
+BAY = {"deco": 300, "brick": 330, "grid": 290, "ribbon": 360, "glass": 180, "curtain": 260, "fin": 300, "slab": 420, "mall": 640}
 
 
 def building(style, w, d, floors, seed, lod=0, street=(True, True, False, False), lobby=False):

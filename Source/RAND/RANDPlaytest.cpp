@@ -112,6 +112,8 @@ void URANDPlaytest::ChooseMode()
 	if (IsMode(TEXT("cars"))) Step = 50;
 	if (IsMode(TEXT("newlook"))) Step = 51;
 	if (IsMode(TEXT("chase"))) Step = 52;
+	if (IsMode(TEXT("towns"))) Step = 53;
+	if (IsMode(TEXT("thrown"))) Step = 54;
 	if (IsMode(TEXT("sound")))
 	{
 		Check(URANDAudio::WriteDemo(FPaths::ProjectSavedDir() / TEXT("Playtest/sound.wav")), TEXT("sound demo written"));
@@ -482,6 +484,12 @@ void URANDPlaytest::Tick(float DeltaTime)
 		break;
 	case 52:
 		if (StepTime > 2.0f) ChaseLab();
+		break;
+	case 53:
+		if (StepTime > 2.0f) TownsLab();
+		break;
+	case 54:
+		if (StepTime > 2.0f) ThrownLab();
 		break;
 	case 35:
 		SoakLab();
@@ -1255,6 +1263,7 @@ void URANDPlaytest::TrafficLab()
 		if (Taxi && Taxi->IsKnockedAway()) MarkValue = 1.0f;
 		const bool bGoing = Taxi && MarkValue > 0.0f && !Taxi->IsKnockedAway() && Taxi->GetVelocity().Size() > 500.0f;
 		if (!bGoing && LabTime < 40.0f) return;
+		if (!bGoing && Taxi) Say(FString::Printf(TEXT("it is at %s, turned %s"), *Taxi->GetActorLocation().ToCompactString(), *Taxi->GetActorRotation().ToCompactString()));
 		Check(bGoing, FString::Printf(TEXT("a nudged minibus drives on (%s, %.0f s)"), MarkValue > 0.0f ? TEXT("it was knocked") : TEXT("it was never touched"), LabTime));
 		Step = 11;
 		StepTime = 0.0f;

@@ -1,6 +1,7 @@
 // Copyright Fortitudo Studio. All Rights Reserved.
 
 #include "RANDMinimapWidget.h"
+#include "RANDRoads.h"
 #include "HealthComponent.h"
 #include "RANDCharacter.h"
 #include "RANDCharacter_NPC.h"
@@ -233,15 +234,30 @@ void URANDMinimapWidget::Survey() const
 	}
 }
 
-float URANDMinimapWidget::FitScale() const { return static_cast<float>(FMath::Max((City.GetSize().Y + 1500.0) / FMath::Max(Extent.Y, 1.0), (City.GetSize().X + 1500.0) / FMath::Max(Extent.X, 1.0))); }
+/** The town he is in, corner to corner. */
+float URANDMinimapWidget::FitScale() const
+{
+	const FVector2D Size = FRANDRoads::Reach(HisTown()) * 2.0;
+	return static_cast<float>(FMath::Max((Size.Y + 1500.0) / FMath::Max(Extent.Y, 1.0), (Size.X + 1500.0) / FMath::Max(Extent.X, 1.0)));
+}
+
+ERANDTown URANDMinimapWidget::HisTown() const
+{
+	const ARANDCharacter* Him = ARANDCharacter::Get(this);
+	const FVector2D At(Him && Him->GetVehicle() ? Him->GetVehicle()->GetActorLocation() : Him ? Him->GetActorLocation() : FVector::ZeroVector);
+	ERANDTown Best = ERANDTown::Joburg;
+	for (const ERANDTown Town : { ERANDTown::Sandton, ERANDTown::Centurion }) if (FVector2D::Distance(FRANDRoads::Middle(Town), At) < FVector2D::Distance(FRANDRoads::Middle(Best), At)) Best = Town;
+	return Best;
+}
 
 void URANDMinimapWidget::ResetView() { bFitted = bPressed = bDragging = false; }
 
 void URANDMinimapWidget::KeepInside()
 {
-	Scale = FMath::Clamp(Scale, ClosestZoom, FitScale());
+	Scale = FMath::Clamp(Scale, ClosestZoom, FitScale() * 7.0f);
 	const FVector2D Half = Extent * 0.5 * Scale;
-	const FBox2D All = City.ExpandBy(750.0);
+	FBox2D All = City.ExpandBy(750.0);
+	for (const ERANDTown Town : { ERANDTown::Sandton, ERANDTown::Centurion }) { All += FRANDRoads::Middle(Town) - FRANDRoads::Reach(Town); All += FRANDRoads::Middle(Town) + FRANDRoads::Reach(Town); }
 	for (int32 i = 0; i < 2; ++i)
 	{
 		const double Low = All.Min[i] + Half[i], High = All.Max[i] - Half[i];
@@ -252,7 +268,7 @@ void URANDMinimapWidget::KeepInside()
 void URANDMinimapWidget::ZoomBy(float Factor, const FVector2D& AboutLocal)
 {
 	const FVector2D Under = ToWorld(AboutLocal);
-	Scale = FMath::Clamp(Scale * Factor, ClosestZoom, FitScale());
+	Scale = FMath::Clamp(Scale * Factor, ClosestZoom, FitScale() * 7.0f);
 	Middle += Under - ToWorld(AboutLocal);
 	KeepInside();
 }
@@ -280,6 +296,7 @@ void URANDMinimapWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTi
 		{
 			bFitted = true;
 			Scale = FitScale();
+			Middle = FRANDRoads::Middle(HisTown());
 		}
 		KeepInside();
 		return;
@@ -342,6 +359,34 @@ int32 URANDMinimapWidget::NativePaint(const FPaintArgs& Args, const FGeometry& A
 	}
 	Ink.Opacity = 1.0f;
 
+	// The other towns, and the road between them: streets drawn on plain ground.
+	const FRANDRoads& Net = FRANDRoads::Get();
+	Ink.Opacity = bFull ? 1.0f : 0.88f;
+	for (const ERANDTown Town : { ERANDTown::Sandton, ERANDTown::Centurion })
+	{
+		const FBox2D Box(FRANDRoads::Middle(Town) - FRANDRoads::Reach(Town), FRANDRoads::Middle(Town) + FRANDRoads::Reach(Town));
+		if (FVector2D::Distance(Box.GetClosestPointTo(Middle), Middle) < Reach) Ground(Box, BlockColor);
+	}
+	TArray<int32> Shown;
+	Net.Near(Middle, Reach, Shown);
+	Shown.RemoveAll([&Net](int32 Id) { return FRANDRoads::TownAt(Net.Junctions[Net.Roads[Id].A].At) == ERANDTown::Joburg && FRANDRoads::TownAt(Net.Junctions[Net.Roads[Id].B].At) == ERANDTown::Joburg; });
+	Shown.Sort([&Net](int32 A, int32 B) { return Net.Roads[A].Half < Net.Roads[B].Half; });
+	for (const int32 Id : Shown)
+	{
+		const FRANDRoad& R = Net.Roads[Id];
+		const double Wide = FMath::Max(R.Half * 2.0 / Scale, R.Kind == ERANDRoad::Highway ? 2.4 : 1.0);
+		const FLinearColor Tar = R.Kind == ERANDRoad::Highway ? StreetColor * 1.7f : StreetColor;
+		FVector2D Last = ToLocal(R.Line[0]);
+		for (int32 i = 1; i < R.Line.Num(); ++i)
+		{
+			const FVector2D Next = ToLocal(R.Line[i]);
+			Ink.Stroke(Last, Next, Wide, Tar);
+			if (Wide > 3.0) Ink.Dot(Next, Wide * 0.5, Tar, 10);
+			Last = Next;
+		}
+	}
+	Ink.Opacity = 1.0f;
+
 	// The way there.
 	FVector Goal;
 	FString GoalName;
@@ -383,11 +428,25 @@ int32 URANDMinimapWidget::NativePaint(const FPaintArgs& Args, const FGeometry& A
 				Write(OutDrawElements, Layer, AllottedGeometry, Streets::StreetName(bAcross, Line), Spot, Size, Faint, bAcross ? 0.0f : -90.0f);
 			}
 		}
+		// The new towns' names lie along their streets, wherever those run.
+		TSet<FString> Said;
+		for (int32 k = Shown.Num() - 1; k >= 0; --k)
+		{
+			const FRANDRoad& R = Net.Roads[Shown[k]];
+			if (R.Length / Scale < 90.0 || Said.Contains(R.Name)) continue;
+			FVector2D Course;
+			const FVector2D Spot = ToLocal(Net.PointAt(Shown[k], R.Length * 0.5, &Course));
+			if (Spot.X < 40.0 || Spot.Y < 40.0 || Spot.X > Extent.X - 40.0 || Spot.Y > Extent.Y - 40.0) continue;
+			Said.Add(R.Name);
+			if (Course.X < 0.0) Course = -Course;
+			Write(OutDrawElements, Layer, AllottedGeometry, R.Name, Spot, Size, Faint, static_cast<float>(FMath::RadiansToDegrees(FMath::Atan2(Course.Y, Course.X))));
+		}
 		// And the parts of town, from far enough away.
 		if (Scale > NamesFrom)
 		{
 			static const TPair<ERANDArea, FVector2D> Parts[] = { { ERANDArea::Marshalltown, FVector2D(0, 0) }, { ERANDArea::Braamfontein, FVector2D(0, -18000) }, { ERANDArea::Hillbrow, FVector2D(26000, -12000) },
-				{ ERANDArea::Maboneng, FVector2D(27000, 15000) }, { ERANDArea::Fordsburg, FVector2D(-29000, -3500) }, { ERANDArea::Parktown, FVector2D(-22000, -34000) }, { ERANDArea::CityDeep, FVector2D(-26000, 22500) } };
+				{ ERANDArea::Maboneng, FVector2D(27000, 15000) }, { ERANDArea::Fordsburg, FVector2D(-29000, -3500) }, { ERANDArea::Parktown, FVector2D(-22000, -34000) }, { ERANDArea::CityDeep, FVector2D(-26000, 22500) },
+				{ ERANDArea::Sandton, FRANDRoads::Middle(ERANDTown::Sandton) }, { ERANDArea::Centurion, FRANDRoads::Middle(ERANDTown::Centurion) } };
 			for (const TPair<ERANDArea, FVector2D>& Part : Parts) Write(OutDrawElements, Layer + 1, AllottedGeometry, URANDCity::AreaName(Part.Key).ToUpper(), ToLocal(Part.Value), 17.0f, RANDUI::Gold.CopyWithNewOpacity(0.85f));
 		}
 		Layer += 2;

@@ -109,6 +109,10 @@ public:
 
 	/** First-aid kits on him: G opens one. */
 	int32 Kits = 0;
+	/** How often StayDown had to step in. */
+	int32 TimesThrown = 0;
+	/** Who he is pushing at and who he is squeezing past, for the tests. */
+	FString DescribeWay() const { return FString::Printf(TEXT("pushes %s for %.1f s, passes %d"), *GetNameSafe(InHisWay.Get()), Pushed, Passing.Num()); }
 	static constexpr int32 MaxKits = 3;
 	void UseKit();
 
@@ -121,6 +125,7 @@ public:
 protected:
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaSeconds) override;
+	virtual void MoveBlockedBy(const FHitResult& Impact) override;
 	virtual void SetupPlayerInputComponent(UInputComponent* PlayerInputComponent) override;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Camera", meta = (AllowPrivateAccess = "true"))
@@ -225,6 +230,14 @@ private:
 
 	int32 Outfit = 0;
 	bool bAimHeld = false, bSprinting = false;
+	/** Nobody is thrown over the roofs, whatever he stood on or was hit by. */
+	void StayDown();
+	/** Somebody who will not make way: after a moment he squeezes past. */
+	void SqueezePast(float DeltaSeconds);
+	TWeakObjectPtr<APawn> InHisWay;
+	TArray<TWeakObjectPtr<APawn>> Passing;
+	float Pushed = 0.0f;
+	double PushedAt = -1.0;
 	double LastShot = -100.0, LastRivalFire = -100.0;
 	void UpdateStance(float DeltaSeconds);
 	void HideShot();
