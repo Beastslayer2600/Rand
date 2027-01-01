@@ -36,6 +36,14 @@
 
 namespace
 {
+	/** Something ahead in his lane, nearer than he can pull up in. */
+	bool IsClosingOn(const AActor& Mine, const AActor& Other)
+	{
+		const FVector Away = Mine.GetActorTransform().InverseTransformPositionNoScale(Other.GetActorLocation());
+		const float Closing = static_cast<float>((Mine.GetVelocity() - Other.GetVelocity()) | Mine.GetActorForwardVector());
+		return Away.X > 0.0 && FMath::Abs(Away.Y) < 230.0 && Away.X < 900.0 + FMath::Max(Closing, 0.0f) * 0.5 + FMath::Square(FMath::Max(Closing, 0.0f)) / 1000.0;
+	}
+
 	/** The junction where two streets of these names meet. */
 	int32 WhereMeet(const FRANDRoads& Net, const TCHAR* A, const TCHAR* B)
 	{
@@ -310,11 +318,17 @@ void URANDPlaytest::TownsLab()
 		Top = FMath::Max(Top, Kmh);
 		const FVector Local = Mine->GetActorTransform().InverseTransformPosition(FVector(Lane(Along + 900.0 + Kmh * 14.0), Mine->GetActorLocation().Z));
 		const float Turn = FMath::Clamp(static_cast<float>(FMath::RadiansToDegrees(FMath::Atan2(Local.Y, Local.X))) / 9.0f, -1.0f, 1.0f), Phase = FMath::Frac(Total * 5.0f);
-		Key(EKeys::W, Kmh < 118.0f);
+		// He keeps his distance like anybody else.
+		bool bBrake = false;
+		for (TActorIterator<ARANDVehicle> It(World); It && !bBrake; ++It) bBrake = *It != Mine && IsClosingOn(*Mine, **It);
+		for (TActorIterator<ARANDTrafficCar> It(World); It && !bBrake; ++It) bBrake = !It->IsHidden() && IsClosingOn(*Mine, **It);
+		for (TActorIterator<ARANDTaxi> It(World); It && !bBrake; ++It) bBrake = IsClosingOn(*Mine, **It);
+		Key(EKeys::W, Kmh < 118.0f && !bBrake);
+		Key(EKeys::S, bBrake && Kmh > 8.0f);
 		Key(EKeys::D, Turn > 0.08f && Phase < FMath::Abs(Turn));
 		Key(EKeys::A, Turn < -0.08f && Phase < FMath::Abs(Turn));
 		const bool bThere = Along > R.Length - 24000.0;
-		if (LabTime < 110.0f && !bThere) return;
+		if (LabTime < 170.0f && !bThere) return;
 		for (const FKey& K : { EKeys::W, EKeys::S, EKeys::A, EKeys::D }) Key(K, false);
 		Check(bThere && Top > 95.0f, FString::Printf(TEXT("%.1f km of the M1 in %.0f s, %.0f km/h at most, and there is Sandton"), (Along - 6000.0) / 100000.0, LabTime, Top));
 		Check(Mine->GetEngineHealth() > 0.9f, FString::Printf(TEXT("the car is in one piece (%.0f%%)"), Mine->GetEngineHealth() * 100.0f));

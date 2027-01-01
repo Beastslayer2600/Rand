@@ -272,10 +272,26 @@ bool ARANDTraffic::IsTaken(const FDriver& D) const
 		const FVector2D HisIn = -Net.WayOut(O.Road, O.To), HisOut = Net.WayOut(O.Next, O.To);
 		return (MyIn | HisIn) > -0.75 || TrafficBend(HisIn, HisOut) > 28.0f || TrafficBend(MyIn, MyOut) > 28.0f;
 	};
+	const int32 Lanes = Net.Roads[D.Road].Lanes, LanesOut = Net.Roads[D.Next].Lanes;
+	const int32 MyLane = FMath::Min(D.Pick, Lanes - 1);
 	for (const FDriver& O : Drivers)
 	{
-		if (&O == &D || !O.bHolds || O.To != D.To || O.Road == D.Road) continue;
-		if (Cuts(O)) return true;
+		if (&O == &D || !O.bHolds || O.To != D.To) continue;
+		if (O.Road != D.Road)
+		{
+			if (Cuts(O)) return true;
+			continue;
+		}
+		// From the lane beside his: their ways cross when the one on the left turns further right, and meet when both want the same lane.
+		const int32 HisLane = FMath::Min(O.Pick, Lanes - 1);
+		if (HisLane == MyLane) continue;
+		if (O.Next == D.Next)
+		{
+			if (FMath::Min(O.Pick, LanesOut - 1) == FMath::Min(D.Pick, LanesOut - 1)) return true;
+			continue;
+		}
+		const float MyBend = TrafficBend(MyIn, MyOut), HisBend = TrafficBend(-Net.WayOut(O.Road, O.To), Net.WayOut(O.Next, O.To));
+		if ((MyLane < HisLane) == (MyBend > HisBend)) return true;
 	}
 	// With a steady stream from the other side a right turn never gets its chance: whoever has stood at the line longest goes first.
 	const float Now = GetWorld()->GetTimeSeconds();
@@ -465,8 +481,24 @@ bool ARANDTraffic::AddDriver(bool bAnywhere)
 	return false;
 }
 
+bool ARANDTraffic::IsInRing(int32 Index) const
+{
+	int32 At = Index;
+	for (int32 Step = 0; Step < 8; ++Step)
+	{
+		const FDriver& D = Drivers[At];
+		if (D.Speed > 30.0f || D.Clear > 100.0f || !D.InFront.IsValid()) return false;
+		At = Drivers.IndexOfByPredicate([&D](const FDriver& O) { return O.Body == D.InFront; });
+		if (At == Index) return true;
+		// The first of them on the list goes, so that only one does.
+		if (At == INDEX_NONE || (At < Index && Drivers[At].bTurning)) return false;
+	}
+	return false;
+}
+
 float ARANDTraffic::LookAhead(FDriver& D) const
 {
+	const bool bThrough = D.Through > GetWorld()->GetTimeSeconds();
 	const AActor* Me = D.Body.Get();
 	const float Reach = 420.0f + D.Speed * D.Speed / (2.0f * TrafficBraking) + D.Speed * 0.3f;
 	const FVector Nose = FVector(Me->GetActorLocation().X, Me->GetActorLocation().Y, 95.0f) + Me->GetActorForwardVector() * 150.0f;
@@ -480,6 +512,7 @@ float ARANDTraffic::LookAhead(FDriver& D) const
 	float Clear = MAX_flt;
 	for (const FHitResult& Hit : Hits)
 	{
+		if (bThrough && Drivers.ContainsByPredicate([&Hit](const FDriver& O) { return O.Body == Hit.GetActor() && O.bHolds; })) continue;
 		// Triggers and prompts are not obstacles; people and metal are.
 		if (Hit.GetComponent() && Hit.GetComponent()->GetCollisionResponseToChannel(ECC_Pawn) == ECR_Block && Hit.Distance - 130.0f < Clear)
 		{
@@ -499,6 +532,7 @@ void ARANDTraffic::Drive(int32 Index, float Dt)
 	if (Now >= D.NextLook)
 	{
 		D.NextLook = Now + 0.12f;
+		if (D.bTurning && D.Stuck > 5.0f && Now > D.Through && IsInRing(Index)) D.Through = Now + 5.0f;
 		D.Clear = LookAhead(D);
 	}
 

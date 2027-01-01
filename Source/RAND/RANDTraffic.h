@@ -126,6 +126,7 @@ private:
 		FVector Off = FVector::ZeroVector;           // still this far off its line after a bump
 		float OffYaw = 0.0f, Rest = 0.0f;
 		float Aside = 0.0f;                          // 0 to 1: over to the left, for blue lights
+		float Through = 0.0f;                        // until then he squeezes past the others on the junction
 		float Speed = 0.0f, Cruise = 1100.0f, Clear = 0.0f, Waited = 0.0f, NextLook = 0.0f, Stuck = 0.0f;
 	};
 	TArray<FDriver> Drivers;
@@ -133,6 +134,8 @@ private:
 	void Recover(float Dt);
 	/** Somebody is crossing the junction ahead whose way would cut this one's. */
 	bool IsTaken(const FDriver& D) const;
+	/** He waits on a junction for somebody who, one way or another, waits for him; of all in that ring he is the one to go. */
+	bool IsInRing(int32 Index) const;
 	/** Nobody is ahead of him in his lane. */
 	bool IsFirst(const FDriver& D) const;
 	bool bRobotsWork = true;                         // not during load shedding: then everybody takes turns
