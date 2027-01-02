@@ -417,7 +417,15 @@ void URANDPursuitDriver::TickComponent(float DeltaTime, ELevelTick TickType, FAc
 	{
 		// Straight at him, once there is nothing but air in between.
 		bDirect = false;
-		if (bKnown && FVector2D::Distance(Me, Goal) < CloseBy)
+		// Or across the veld after him: back to the tar and round is no way to follow anybody.
+		const auto IsOffRoad = [](const FVector2D& At)
+		{
+			const FRANDRoads& Net = FRANDRoads::Get();
+			FVector2D On = At;
+			const int32 Road = Net.Nearest(At, &On);
+			return Road == INDEX_NONE || FVector2D::Distance(At, On) > Net.Roads[Road].Half + 1000.0;
+		};
+		if (bKnown && (FVector2D::Distance(Me, Goal) < CloseBy || (FVector2D::Distance(Me, Goal) < 40000.0 && (IsOffRoad(There) || IsOffRoad(Me)))))
 		{
 			FCollisionQueryParams Params(SCENE_QUERY_STAT(PoliceDirect), false, Car);
 			Params.AddIgnoredActor(Body);
@@ -425,6 +433,8 @@ void URANDPursuitDriver::TickComponent(float DeltaTime, ELevelTick TickType, FAc
 			const FVector From = Car->GetActorLocation() + FVector(0.0, 0.0, 85.0), To = Body->GetActorLocation() * FVector(1.0, 1.0, 0.0) + FVector(0.0, 0.0, From.Z);
 			FHitResult Wall;
 			bDirect = !GetWorld()->SweepSingleByObjectType(Wall, From, To, FQuat::Identity, FCollisionObjectQueryParams(ECC_WorldStatic), FCollisionShape::MakeSphere(70.0f), Params);
+			// The way there is straight as well, unless a wall is close: then by the road after all.
+			if (IsOffRoad(There) && (bDirect || Wall.Distance > 2500.0f)) Path = { Me, Goal };
 		}
 	}
 	FVector2D At = Goal;

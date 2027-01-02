@@ -64,8 +64,6 @@ for name_, plan_ in TOWN.items():
                     gx, gy = ax + ux * u_ - uy * s_, ay + uy * u_ + ux * s_
                     if not on_route(gx, gy, 1650) and not any(p["box"][0] - 500 < gx < p["box"][2] + 500 and p["box"][1] - 500 < gy < p["box"][3] + 500 for p in TOWN.values() if "box" in p):
                         plant(kind, gx, gy, 0, wild_.uniform(lo_, hi_))
-        for x, y, s_ in ((-34000, -128000, 26000), (92000, -92000, 22000), (178000, -300000, 24000), (20000, -420000, 26000), (246000, -420000, 22000)):
-            shape("Cone", (x, y, 1200), (s_, s_ * 0.72, 5200), M["mine"], label="MineDump", collide=False, shadow=False)
         for x, y, yaw, top, line in plan_["boards"]:
             c_, s__ = math.cos(math.radians(yaw)), math.sin(math.radians(yaw))
             for text, z, size in ((top, 505, 100), (line, 385, 52)):
@@ -106,15 +104,6 @@ for name_, plan_ in TOWN.items():
         a.set_actor_rotation(unreal.Rotator(roll=0, pitch=0, yaw=yaw), False)
     for kind, x, y, z, yaw in plan_["spots"]:
         street.spots.append((kind, x, y, z, yaw))
-    # Round the edge a fence, and a wall nobody sees; the highway goes through.
-    x0, y0, x1, y1 = plan_["box"]
-    for ax, ay, bx, by in ((x0, y0, x1, y0), (x0, y1, x1, y1), (x0, y0, x0, y1), (x1, y0, x1, y1)):
-        flat_ = ay == by
-        cuts = [(ax if flat_ else ay, 0.0)] + sorted((gx if flat_ else gy, r) for gx, gy, r in plan_["gaps"] if (abs(gy - ay) < 5 if flat_ else abs(gx - ax) < 5)) + [(bx if flat_ else by, 0.0)]
-        for (u, r), (v, q) in zip(cuts, cuts[1:]):
-            lo, hi = u + r, v - q
-            if hi - lo > 100:
-                wall_unseen(*((lo, ay, hi, ay) if flat_ else (ax, lo, ax, hi)))
 # Where the light of a street lamp comes from: a few real lights go along with whoever is near (ARANDLampLights).
 lamps_ = spawn(unreal.RANDLampLights, (0, 0, 0), 0, "LampLights")
 lamps_.set_heads([V(*p) for p in lights_])

@@ -54,6 +54,8 @@ public:
 	UFUNCTION(BlueprintPure, Category = "City") static TArray<FVector4> Blocks();
 
 	UFUNCTION(BlueprintPure, Category = "City") static ERANDArea AreaAt(FVector2D P);
+	/** This side of the last fence (WORLD in Scripts/veld_plan.py). */
+	static bool InWorld(const FVector2D& P) { return (FMath::Abs(P.X) < 64500.0 && FMath::Abs(P.Y) < 64500.0) || (P.X > -64500.0 && P.X < 228500.0 && P.Y > -723500.0 && P.Y < -61500.0); }
 	UFUNCTION(BlueprintPure, Category = "City") static FString AreaName(ERANDArea Area);
 	UFUNCTION(BlueprintPure, Category = "City") static FString StreetName(bool bAcross, int32 Line);
 	/** Robots stand where at least three streets meet, except between gardens. M_Robot (make_street.py) shows the same clock. */

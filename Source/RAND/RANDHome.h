@@ -84,6 +84,10 @@ private:
 
 	void ShowParts();
 	void WatchGarage();
+	/** The one-off: there as soon as he has a garage, and at whichever of his houses he comes home to. */
+	void WatchEgoli();
+	float EgoliIn = 6.0f;
+	bool bToldNoRoom = false;
 	void WatchGuards();
 	TArray<FTransform> FreeBays() const;
 };

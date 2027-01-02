@@ -114,6 +114,7 @@ void URANDPlaytest::ChooseMode()
 	if (IsMode(TEXT("chase"))) Step = 52;
 	if (IsMode(TEXT("towns"))) Step = 53;
 	if (IsMode(TEXT("thrown"))) Step = 54;
+	if (IsMode(TEXT("veld"))) Step = 55;
 	if (IsMode(TEXT("sound")))
 	{
 		Check(URANDAudio::WriteDemo(FPaths::ProjectSavedDir() / TEXT("Playtest/sound.wav")), TEXT("sound demo written"));
@@ -405,7 +406,8 @@ void URANDPlaytest::Tick(float DeltaTime)
 		Step = 9; StepTime = 0.0f; bEntered = false;
 		break;
 	case 20: // Continue from the title
-		if (StepTime < 4.0f) break;
+		if (StepTime < 14.0f) break;
+		for (TActorIterator<ARANDVehicle> It(GetWorld()); It; ++It) if (It->bKept) Say(FString::Printf(TEXT("his: %s, engine %d, tyres %d, rims %d, at %s"), *It->DisplayName, It->EngineStage, It->TyreStage, It->Work.Rims, *It->GetActorLocation().ToCompactString()));
 		{
 			// The newest save wins, manual or automatic, so ask the file itself what to expect.
 			const URANDSaveGame* Saved = Cast<URANDSaveGame>(UGameplayStatics::LoadGameFromSlot(URANDSaveGame::GetNewestSlot(), 0));
@@ -490,6 +492,9 @@ void URANDPlaytest::Tick(float DeltaTime)
 		break;
 	case 54:
 		if (StepTime > 2.0f) ThrownLab();
+		break;
+	case 55:
+		if (StepTime > 2.0f) VeldLab();
 		break;
 	case 35:
 		SoakLab();

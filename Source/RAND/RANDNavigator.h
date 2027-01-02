@@ -65,6 +65,8 @@ public:
 
 	/** False, and why, when he cannot be driven home just now. */
 	bool CanTravelTo(const ARANDProperty* Home, FString& OutWhy) const;
+	/** Nothing that holds him here: no police, no clock, nobody shooting. */
+	bool CanLeave(FString& OutWhy) const;
 	/** Straight there, with the car if he is in one. */
 	bool TravelTo(ARANDProperty* Home);
 

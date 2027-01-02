@@ -1,6 +1,7 @@
 // Copyright Fortitudo Studio. All Rights Reserved.
 
 #include "RANDHome.h"
+#include "RANDGarage.h"
 #include "BusinessManager.h"
 #include "DialogueComponent.h"
 #include "HealthComponent.h"
@@ -272,6 +273,7 @@ void URANDHomeComponent::RestoreCars(const TArray<FRANDSavedCar>& Cars)
 		if (!It->IsFromMap()) { Gone.Add(*It); continue; }
 		It->bKept = false;
 		It->bOwned = It->bOwnedAtFirst;
+		It->ForgetWork();
 		for (TActorIterator<ARANDProperty> Home(GetWorld()); Home; ++Home) if (Home->bIsOwned && It->ActorHasTag(FName(*Home->PropertyName))) It->bOwned = true;
 	}
 	for (ARANDVehicle* Car : Gone) Car->Destroy();
@@ -298,10 +300,46 @@ void URANDHomeComponent::WatchGarage()
 			}
 			It->bKept = true;
 			bToldFull = false;
+			ARANDHUD::Hint(this, TEXT("GarageT"), TEXT("Sit in a car in your garage and press T to work on it."));
 			ARANDHUD::Notify(this, FString::Printf(TEXT("The %s is yours to keep. %d of %d."), *It->DisplayName, CountKept(), GetBays()), RANDUI::Good);
 		}
 		if (Has(ERANDUpgrade::Workshop) && It->bKept && It->IsBent() && It->Repair()) ARANDHUD::Notify(this, FString::Printf(TEXT("The %s has been straightened."), *It->DisplayName), RANDUI::Good);
 	}
+}
+
+void URANDHomeComponent::WatchEgoli()
+{
+	// Not at once: a save that is being loaded brings its own.
+	EgoliIn -= PrimaryComponentTick.TickInterval;
+	if (EgoliIn > 0.0f) return;
+	EgoliIn = 1.5f;
+	const ARANDCharacter* Him = ARANDCharacter::Get(this);
+	if (!Him) return;
+	ARANDVehicle* Mine = nullptr;
+	for (TActorIterator<ARANDVehicle> It(GetWorld()); It && !Mine; ++It) if (It->Model == RANDCars::Egoli) Mine = *It;
+	const FVector Here = Him->GetActorLocation();
+	const bool bHome = IsHisGround(this, Here);
+	if (Mine && (!bHome || Mine->IsOccupied() || Him->GetVehicle() || FVector::Dist2D(Mine->GetActorLocation(), Here) < 15000.0)) return;
+	TArray<FTransform> Free = FreeBays();
+	if (Free.IsEmpty())
+	{
+		if (!Mine && GetBays() > 0 && !bToldNoRoom) ARANDHUD::Notify(this, TEXT("There is a car for you, and no room for it. Clear a place in your garage."), RANDUI::Gold);
+		bToldNoRoom |= GetBays() > 0;
+		return;
+	}
+	Free.Sort([&Here](const FTransform& A, const FTransform& B) { return FVector::DistSquared2D(A.GetLocation(), Here) < FVector::DistSquared2D(B.GetLocation(), Here); });
+	if (Mine)
+	{
+		if (FVector::Dist2D(Free[0].GetLocation(), Here) < 9000.0) Mine->PlaceAt(Free[0].GetLocation(), Free[0].Rotator().Yaw);
+		return;
+	}
+	if (!RANDCars::LoadMesh(RANDCars::Egoli)) return;
+	Mine = ARANDVehicle::Create(GetWorld(), RANDCars::Egoli, FLinearColor::Black, Free[0]);
+	if (!Mine) return;
+	Mine->bOwned = Mine->bKept = true;
+	RANDGarage::DressEgoli(*Mine);
+	ARANDHUD::Notify(this, TEXT("The Egoli GT is in your garage. There is only one."), RANDUI::Gold);
+	ARANDHUD::Hint(this, TEXT("EgoliGT"), TEXT("Sit in a car in your garage and press T to work on it."));
 }
 
 void URANDHomeComponent::WatchGuards()
@@ -341,6 +379,7 @@ void URANDHomeComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAc
 	if (bSafe && Wanted->GetRawHeat(EAgency::SAPS) > 0.0f) Wanted->SetHeat(EAgency::SAPS, Wanted->GetRawHeat(EAgency::SAPS) - 6.0f * DeltaTime);
 	if (Has(ERANDUpgrade::Guards) && Wanted->GetRawHeat(EAgency::Rivals) > 0.0f) Wanted->SetHeat(EAgency::Rivals, Wanted->GetRawHeat(EAgency::Rivals) - 2.0f * Wanted->RivalsDecayPerGameHour / 60.0f * DeltaTime);
 	WatchGarage();
+	WatchEgoli();
 	WatchGuards();
 	// Whoever was in the garden when he came through the gate is not there for long.
 	TArray<ARANDCharacter_NPC*> Out;

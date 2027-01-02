@@ -897,7 +897,8 @@ def highway(towns, high):
         u = 1800.0
         while u < h.long - 2600.0:
             (x, y), w = p.frame(h, u, 0.0)
-            put("Median", x, y, math.degrees(math.atan2(w[1], w[0])))
+            if (u - 1800.0) % 25000.0 < 22600.0:      # every quarter of a kilometre a place to turn round
+                put("Median", x, y, math.degrees(math.atan2(w[1], w[0])))
             u += 400.0
         u = 3000.0
         while u < h.long - 3000.0:
@@ -908,7 +909,8 @@ def highway(towns, high):
             u = 200.0
             while u < h.long - 200.0:
                 (x, y), w = p.frame(h, u, side * (h.half + 40.0))
-                if not inside.contains(Point(x, y)):
+                # Only where it enters and leaves a town: everywhere else one may drive off into the veld.
+                if min(u, h.long - u) < 9000.0 and not inside.contains(Point(x, y)):
                     put("Rail", x, y, math.degrees(math.atan2(w[1], w[0])) + (0.0 if side > 0 else 180.0))
                 u += 400.0
     boards = []

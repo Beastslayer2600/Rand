@@ -8,6 +8,7 @@
 #include "RANDCharacter.h"
 #include "RANDCharacter_NPC.h"
 #include "RANDCombatComponent.h"
+#include "RANDGarage.h"
 #include "RANDGuns.h"
 #include "RANDHUD.h"
 #include "RANDInventoryComponent.h"
@@ -26,13 +27,6 @@
 
 namespace
 {
-	struct FSpray { const TCHAR* Name; FLinearColor Color; };
-	const FSpray Sprays[] = { { TEXT("white"), FLinearColor(0.62f, 0.62f, 0.60f) }, { TEXT("black"), FLinearColor(0.012f, 0.012f, 0.016f) }, { TEXT("silver"), FLinearColor(0.34f, 0.35f, 0.36f) },
-		{ TEXT("red"), FLinearColor(0.42f, 0.02f, 0.015f) }, { TEXT("midnight blue"), FLinearColor(0.012f, 0.035f, 0.16f) }, { TEXT("bottle green"), FLinearColor(0.008f, 0.055f, 0.030f) },
-		{ TEXT("orange"), FLinearColor(0.60f, 0.16f, 0.0f) }, { TEXT("gold"), FLinearColor(0.42f, 0.27f, 0.06f) } };
-	constexpr float EnginePrices[] = { 35000.0f, 60000.0f, 95000.0f }, TyrePrices[] = { 12000.0f, 22000.0f, 38000.0f };
-	constexpr float SprayPrice = 4500.0f;
-
 	/** What there is on the wall behind the till, and on the showroom floor. */
 	bool IsExotic(const FString& Name) { return Name.Contains(TEXT("Exotic")); }
 	TArray<int32> Range(const FString& Name)
@@ -198,6 +192,7 @@ FText ARANDShop::GetInteractionPrompt_Implementation() const { return FText::Fro
 void ARANDShop::OnInteract_Implementation(AActor* Interactor)
 {
 	if (!Cast<ARANDCharacter>(Interactor)) return;
+	*WorkPage = RANDGarage::Front;
 	URANDShopWidget::Show(this, ShopName, GetLine(), [Shop = TWeakObjectPtr<ARANDShop>(this)](TArray<FRANDOffer>& Out) { if (Shop.IsValid()) Shop->FillList(Out); });
 }
 
@@ -326,7 +321,7 @@ void ARANDShop::FillList(TArray<FRANDOffer>& Out)
 		{
 			const float Worth = FMath::RoundToFloat(Car->GetInfo().Price * 0.4f * (Car->IsBent() ? 0.6f : 1.0f));
 			Add(FString::Printf(TEXT("Sell them the %s"), *Car->DisplayName), FString::Printf(TEXT("The one outside. They give you %s for it."), *ARANDHUD::Rand(Worth)), 0.0f,
-				Car->IsFromMap() ? TEXT("Not for sale") : !Car->bKept ? TEXT("No papers") : TEXT(""), [Him, Worth, Which = TWeakObjectPtr<ARANDVehicle>(Car)](FString& Said)
+				Car->IsFromMap() || Car->GetInfo().Price <= 0.0f ? TEXT("Not for sale") : !Car->bKept ? TEXT("No papers") : TEXT(""), [Him, Worth, Which = TWeakObjectPtr<ARANDVehicle>(Car)](FString& Said)
 				{
 					if (!Which.IsValid()) return false;
 					Which->Destroy();
@@ -344,37 +339,7 @@ void ARANDShop::FillList(TArray<FRANDOffer>& Out)
 			Add(TEXT("No car of yours here"), TEXT("Park it in front, or drive it on to the lift, and come back to the counter."), 0.0f, TEXT("Bring one"), nullptr);
 			break;
 		}
-		const TWeakObjectPtr<ARANDVehicle> Which(Car);
-		const FString It = Car->DisplayName;
-		Add(FString::Printf(TEXT("Straighten the %s"), *It), TEXT("Panels, glass, wheels and whatever is left of the engine."), Car->IsBent() ? FMath::Max(300.0f, Car->GetRepairCost()) : 0.0f, Car->IsBent() ? TEXT("") : TEXT("Nothing bent"),
-			[Which](FString& Said) { const bool bDone = Which.IsValid() && Which->Repair(); Said = bDone ? TEXT("Straight as the day it was made.") : TEXT("No room to work on it where it stands."); return bDone; });
-		const auto Stage = [&](const TCHAR* Name, const TCHAR* Line, int32 Now, const float* Prices, bool bEngine)
-		{
-			const bool bMost = Now >= ARANDVehicle::MaxStage;
-			Add(FString::Printf(TEXT("%s, stage %d"), Name, FMath::Min(Now + 1, ARANDVehicle::MaxStage)), Line, bMost ? 0.0f : Prices[Now], bMost ? TEXT("As good as it gets") : TEXT(""), [Which, bEngine](FString& Said)
-			{
-				if (!Which.IsValid()) return false;
-				++(bEngine ? Which->EngineStage : Which->TyreStage);
-				Which->ApplyTuning();
-				Said = bEngine ? TEXT("You'll hear the difference. So will they.") : TEXT("Warm them up before you trust them.");
-				return true;
-			});
-		};
-		Stage(TEXT("Engine"), TEXT("18% more pull with every stage."), Car->EngineStage, EnginePrices, true);
-		Stage(TEXT("Tyres"), TEXT("7% more grip with every stage."), Car->TyreStage, TyrePrices, false);
-		for (const FSpray& Spray : Sprays)
-		{
-			const FLinearColor Color = Spray.Color;
-			Add(FString::Printf(TEXT("Respray: %s"), Spray.Name), TEXT("New paint, new plates. The police were looking for the old ones."), SprayPrice, Car->PaintColor.Equals(Color, 0.004f) ? TEXT("As it is") : TEXT(""), [Which, Him, Color](FString& Said)
-			{
-				if (!Which.IsValid()) return false;
-				Which->SetPaint(Color);
-				UWantedComponent* Wanted = Him->GetWantedComponent();
-				if (Wanted->GetRawHeat(EAgency::SAPS) > 0.0f) Wanted->SetHeat(EAgency::SAPS, Wanted->GetRawHeat(EAgency::SAPS) - 25.0f);
-				Said = TEXT("Still wet. Don't lean on it.");
-				return true;
-			});
-		}
+		RANDGarage::Fill(*Car, WorkPage, Out);
 		break;
 	}
 	}

@@ -39,6 +39,8 @@
 #include "Misc/PackageName.h"
 #include "RANDInventoryComponent.h"
 #include "RANDSARSComponent.h"
+#include "RANDTraffic.h"
+#include "Engine/OverlapResult.h"
 #include "RANDVehicle.h"
 
 #include "EnhancedInputComponent.h"
@@ -317,12 +319,43 @@ void ARANDCharacter::MoveBlockedBy(const FHitResult& Impact)
 	PushedAt = Now;
 }
 
+void ARANDCharacter::GetUnpinned(float DeltaSeconds)
+{
+	// The driver waits for him to go and he cannot: without this they would stand there for good.
+	const FVector At = GetActorLocation();
+	if (DrivenVehicle || GetCharacterMovement()->GetCurrentAcceleration().IsNearlyZero() || FVector::Dist2D(At, PinnedAt) > 25.0)
+	{
+		if (!GetCharacterMovement()->GetCurrentAcceleration().IsNearlyZero() || DrivenVehicle) { PinnedAt = At; PinnedFor = 0.0f; }
+		return;
+	}
+	PinnedFor += DeltaSeconds;
+	if (PinnedFor < 1.5f) return;
+	PinnedFor = 0.5f;
+	TArray<FOverlapResult> Touching;
+	FCollisionResponseParams Meets;
+	Meets.CollisionResponse = GetCapsuleComponent()->GetCollisionResponseToChannels();
+	GetWorld()->OverlapMultiByChannel(Touching, At + FVector(0.0, 0.0, 12.0), FQuat::Identity, ECC_Pawn, FCollisionShape::MakeCapsule(46.0f, 88.0f), FCollisionQueryParams(SCENE_QUERY_STAT(RANDPinned), false, this), Meets);
+	AActor* Car = nullptr;
+	bool bWall = false;
+	for (const FOverlapResult& One : Touching)
+	{
+		if (!One.bBlockingHit || !One.GetActor()) continue;
+		if (One.GetActor()->IsA<ARANDTrafficCar>() || One.GetActor()->IsA<ARANDTaxi>()) Car = One.GetActor();
+		else if (!One.GetActor()->IsA<APawn>()) bWall = true;
+	}
+	if (!Car || !bWall || Car->GetVelocity().Size2D() > 50.0) return;
+	GetCapsuleComponent()->IgnoreActorWhenMoving(Car, true);
+	Passing.AddUnique(Car);
+}
+
 void ARANDCharacter::SqueezePast(float DeltaSeconds)
 {
+	GetUnpinned(DeltaSeconds);
 	for (int32 i = Passing.Num() - 1; i >= 0; --i)
 	{
-		APawn* Who = Passing[i].Get();
-		if (Who && FVector::Dist2D(Who->GetActorLocation(), GetActorLocation()) <= 140.0) continue;
+		AActor* Who = Passing[i].Get();
+		FVector Near;
+		if (Who && (Who->IsA<ACharacter>() ? FVector::Dist2D(Who->GetActorLocation(), GetActorLocation()) <= 140.0 : Who->ActorGetDistanceToCollision(GetActorLocation(), ECC_Pawn, Near) <= 48.0f)) continue;
 		if (Who) GetCapsuleComponent()->IgnoreActorWhenMoving(Who, false);
 		Passing.RemoveAtSwap(i);
 	}

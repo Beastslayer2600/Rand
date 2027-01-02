@@ -80,6 +80,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Time")
 	void SetTime(int32 Day, int32 Hour, int32 Minute);
 
+	/** That many minutes go by at once, with every hour and day among them. */
+	void Advance(int32 Minutes) { while (Minutes-- > 0) AdvanceMinute(); }
+
 	/** Halt/resume advancement of game time (e.g. paused during dialogue). */
 	UFUNCTION(BlueprintCallable, Category = "Time")
 	void SetPaused(bool bNewPaused);

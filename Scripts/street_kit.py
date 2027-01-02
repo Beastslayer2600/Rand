@@ -645,6 +645,253 @@ def newsboard(p):
     p.face([(22, 1.2, 0), (-22, 1.2, 0), (-22, 1.2, 66), (22, 1.2, 66)], (0.30, 0.22, 0.13), 0.05, (0, 1, 0))
 
 
+
+# --- between the towns ------------------------------------------------------------
+def lathe(p, profile, colour, sides=20, gloss=0.1, at=(0.0, 0.0), inside=False):
+    """A shape of revolution through (radius, height), bottom to top."""
+    ring = [(math.cos(2 * math.pi * k / sides), math.sin(2 * math.pi * k / sides)) for k in range(sides + 1)]
+    for (r0, z0), (r1, z1) in zip(profile, profile[1:]):
+        for (a, b), (c, d) in zip(ring, ring[1:]):
+            n = unit(((a + c) * (z1 - z0), (b + d) * (z1 - z0), 2 * (r0 - r1))) if (r0, z0) != (r1, z1) else (0, 0, 1)
+            n = tuple(-q for q in n) if inside else n
+            pts = [(at[0] + a * r0, at[1] + b * r0, z0), (at[0] + c * r0, at[1] + d * r0, z0), (at[0] + c * r1, at[1] + d * r1, z1), (at[0] + a * r1, at[1] + b * r1, z1)]
+            if r1 < 0.01:
+                pts = pts[:3]
+            elif r0 < 0.01:
+                pts = [pts[0], pts[2], pts[3]]
+            p.face(pts, colour, gloss, n)
+
+
+def station(p):
+    """The way down to the fast train: a glass hood over stairs, and a gold mast that is seen from afar."""
+    navy, gold, pane = (0.03, 0.10, 0.26), (0.62, 0.36, 0.05), (0.34, 0.46, 0.50)
+    for x in (-170, 170):
+        p.box(x - 6, x + 6, -120, 260, 0, 250, pane, 0.9)
+    p.box(-176, 176, 250, 260, 0, 250, pane, 0.9)
+    p.box(-200, 200, -130, 275, 250, 262, navy, 0.4, bottom=True)
+    p.box(-200, 200, -130, -120, 262, 306, navy, 0.4)
+    p.box(-200, 200, -131, -129, 258, 262, gold, 0.6)
+    p.box(-164, 164, -60, 250, 0, 3, DARK, 0.1)
+    for k in range(6):
+        p.box(-164, 164, -60 + k * 50, -10 + k * 50, 3, 5 + 1.2 * k, tuple(0.16 - 0.02 * k for _ in range(3)), 0.1)
+    for x in (-60, 0, 60):
+        p.box(x - 9, x + 9, -80, -30, 0, 104, STEEL, 0.6)
+    p.box(232, 262, -130, -100, 0, 620, navy, 0.4)
+    p.box(228, 266, -134, -96, 560, 620, gold, 0.6, bottom=True)
+    for x in (-170, 170):
+        p.bump(x - 6, x + 6, -120, 260, 0, 250)
+    p.bump(-170, 170, -30, 260, 0, 250)
+    p.bump(232, 262, -130, -100, 0, 620)
+
+
+def pylon(p):
+    """Forty metres of lattice; the lines run along Y."""
+    def leg(z):
+        return 330 - 270 * min(1.0, z / 2600.0) if z < 2600 else 60 - 30 * (z - 2600) / 1500.0
+    steps = [0, 700, 1300, 1800, 2200, 2600, 3100, 3600, 4100]
+    for z0, z1 in zip(steps, steps[1:]):
+        a, b = leg(z0), leg(z1)
+        c0, c1 = [(a, a), (-a, a), (-a, -a), (a, -a)], [(b, b), (-b, b), (-b, -b), (b, -b)]
+        for k in range(4):
+            p.rod((*c0[k], z0), (*c1[k], z1), 9, GALV, 0.3, 4)
+            p.rod((*c0[k], z0), (*c1[(k + 1) % 4], z1), 5, GALV, 0.3, 3)
+            p.rod((*c0[(k + 1) % 4], z0), (*c1[k], z1), 5, GALV, 0.3, 3)
+    for z, w in ((2750, 760), (3250, 620), (3750, 480)):
+        for s in (1, -1):
+            p.rod((0, 0, z + 90), (s * w, 0, z), 7, GALV, 0.3, 4)
+            p.rod((0, 0, z - 20), (s * w, 0, z), 7, GALV, 0.3, 4)
+            p.rod((s * w, 0, z), (s * w, 0, z - 130), 6, (0.16, 0.07, 0.03), 0.6, 5)
+    p.bump(-330, 330, -330, 330, 0, 400)
+
+
+def span(p):
+    """The lines between two pylons, 200 m along Y from the middle of the one to the next, with the sag in them."""
+    for z, w in ((2620, 760), (3120, 620), (3620, 480)):
+        for s in (1, -1):
+            pts = [(s * w, 2000.0 * k, z - 620 * (1 - (k / 5.0 - 1) ** 2)) for k in range(11)]
+            for a, b in zip(pts, pts[1:]):
+                p.rod(a, b, 3.2, DARK, 0.2, 3)
+
+
+def tower(p):
+    """A cooling tower, a hundred metres high, with the painted bands of the old power station."""
+    prof = [(3600 * math.sqrt(0.36 + 0.64 * ((z - 7400) / 7400.0) ** 2), z) for z in range(600, 10001, 940)]
+    for k, (a, b) in enumerate(zip(prof, prof[1:])):
+        lathe(p, [a, b], (0.40, 0.37, 0.33) if k != 7 else (0.45, 0.16, 0.05), 36, 0.05)
+    lathe(p, [prof[-1], (prof[-1][0] - 60, 10000), (prof[-1][0] - 90, 9000)], DARK, 36, 0.05)
+    for k in range(24):
+        t = 2 * math.pi * k / 24
+        p.rod((3750 * math.cos(t), 3750 * math.sin(t), 0), (3560 * math.cos(t), 3560 * math.sin(t), 640), 40, CONCRETE, 0.05, 4)
+    p.bump(-2700, 2700, -2700, 2700, 0, 3000)
+
+
+def canopy(p):
+    """A filling station's roof on four posts, with the pumps under it. 24 by 13 m."""
+    p.box(-1200, 1200, -650, 650, 470, 560, WHITE, 0.4, bottom=True)
+    for a, b in ((-652, -650), (650, 652)):
+        p.box(-1202, 1202, a, b, 490, 540, (0.60, 0.05, 0.03), 0.5)
+    for x in (-800, 800):
+        for y in (-300, 300):
+            p.box(x - 20, x + 20, y - 20, y + 20, 0, 470, WHITE, 0.3)
+            p.bump(x - 20, x + 20, y - 20, y + 20, 0, 470)
+    for x in (-400, 400):
+        p.box(x - 300, x + 300, -60, 60, 0, 16, CONCRETE, 0.1)
+        for dx in (-160, 160):
+            p.box(x + dx - 42, x + dx + 42, -28, 28, 16, 190, (0.60, 0.05, 0.03), 0.5)
+            p.box(x + dx - 34, x + dx + 34, -29.5, 29.5, 110, 165, DARK, 0.7)
+            p.bump(x + dx - 42, x + dx + 42, -28, 28, 0, 190)
+
+
+def windpump(p):
+    """The farm's: a lattice mast, a wheel of blades and a tail."""
+    for a, b in ((1, 1), (-1, 1), (-1, -1), (1, -1)):
+        p.rod((a * 110, b * 110, 0), (a * 14, b * 14, 1000), 5, GALV, 0.3, 4)
+    for z in (200, 420, 620, 800):
+        r = 110 - 96 * z / 1000.0
+        c = [(r, r, z), (-r, r, z), (-r, -r, z), (r, -r, z)]
+        for k in range(4):
+            p.rod(c[k], c[(k + 1) % 4], 3, GALV, 0.3, 3)
+    for k in range(18):
+        t, u = 2 * math.pi * k / 18, 2 * math.pi * (k + 0.62) / 18
+        for s in (1, -1):
+            p.face([(40 * math.cos(t), -40, 1010 + 40 * math.sin(t)), (40 * math.cos(u), -46, 1010 + 40 * math.sin(u)), (150 * math.cos(u), -50, 1010 + 150 * math.sin(u)), (150 * math.cos(t), -36, 1010 + 150 * math.sin(t))], GALV, 0.5, (0, -s, 0))
+    p.rod((0, -40, 1010), (0, 190, 1010), 6, GALV, 0.3, 4)
+    for s in (1, -1):
+        p.face([(0, 120, 985), (0, 240, 950), (0, 240, 1080), (0, 120, 1035)], (0.42, 0.05, 0.03), 0.3, (s, 0, 0))
+    lathe(p, [(260, 0), (260, 190), (250, 190), (250, 150), (0, 150)], GALV, 18, 0.3, (620, 0))
+    p.bump(-110, 110, -110, 110, 0, 600)
+    p.bump(400, 840, -220, 220, 0, 190)
+
+
+def plane(p, body=(0.62, 0.61, 0.57), line=(0.42, 0.03, 0.02)):
+    """A small one with a high wing, nose to +X."""
+    hull = [(330, 12, 110), (300, 42, 110), (200, 56, 112), (60, 62, 120), (-60, 54, 126), (-260, 24, 138), (-420, 8, 146)]
+    for (x0, r0, z0), (x1, r1, z1) in zip(hull, hull[1:]):
+        for k in range(10):
+            a, b = 2 * math.pi * k / 10, 2 * math.pi * (k + 1) / 10
+            m = (a + b) / 2
+            at = lambda x, r, z, t: (x, r * math.cos(t) * 0.86, z + r * math.sin(t))
+            c = line if 3 < k < 6 or k in (0, 9) else body
+            p.face([at(x0, r0, z0, a), at(x0, r0, z0, b), at(x1, r1, z1, b), at(x1, r1, z1, a)], DARK if x0 == 200 and 0 < k < 4 else c, 0.6, (0, math.cos(m), math.sin(m)))
+    p.box(20, 170, -540, 540, 186, 200, body, 0.5, bottom=True)
+    p.box(-440, -360, -170, 170, 146, 153, body, 0.5, bottom=True)
+    p.box(-450, -360, -4, 4, 146, 270, line, 0.5)
+    for y in (-300, 300):
+        p.rod((90, y, 186), (80, 45 if y > 0 else -45, 92), 4, GALV, 0.4, 4)
+    for x, y in ((240, 0), (40, 110), (40, -110)):
+        p.rod((x, y * 0.4, 80), (x, y, 26), 5, GALV, 0.4, 4)
+        p.rod((x, y - 8, 22), (x, y + 8, 22), 22, DARK, 0.1, 10, caps=True)
+    p.box(332, 336, -95, 95, 105, 115, DARK, 0.4)
+    p.bump(-420, 330, -56, 56, 60, 190)
+
+
+def cow(p, coat=(0.20, 0.075, 0.03)):
+    """Nguni, more or less: patches on a barrel. Head to +X."""
+    pale = (0.55, 0.49, 0.38)
+    p.box(-75, 65, -30, 30, 66, 128, coat, 0.15, bottom=True)
+    p.box(-30, 25, -31, 31, 80, 120, pale, 0.15)
+    p.box(60, 96, -15, 15, 98, 134, coat, 0.15, bottom=True)
+    p.box(90, 134, -13, 13, 104, 132, pale, 0.15, bottom=True)
+    for s in (1, -1):
+        p.rod((100, s * 12, 132), (104, s * 42, 150), 3.5, pale, 0.4, 4, r2=1.0)
+        for x in (-62, 50):
+            p.box(x - 9, x + 9, s * 20 - 8, s * 20 + 8, 0, 68, coat, 0.1)
+    p.rod((-75, 0, 120), (-84, 0, 62), 3, coat, 0.1, 4)
+    p.bump(-75, 130, -30, 30, 0, 130)
+
+
+def floodlight(p):
+    """Over a stadium: a mast and a board of lamps, its face to -Y and down."""
+    p.rod((0, 0, 0), (0, 0, 3300), 46, GALV, 0.3, 10, r2=26)
+    p.box(-420, 420, -30, 0, 3100, 3640, STEEL, 0.3, bottom=True)
+    for i in range(7):
+        for j in range(5):
+            x, z = -360 + i * 120, 3160 + j * 104
+            p.box(x - 44, x + 44, -38, -30, z - 40, z + 40, (0.75, 0.74, 0.68), 0.9)
+    p.bump(-46, 46, -46, 46, 0, 800)
+
+
+def stand(p):
+    """Thirty metres of stadium: steps going up to +Y under a white roof."""
+    for k in range(12):
+        p.box(-1500, 1500, k * 110, k * 110 + 110, 0, 120 + k * 62, CONCRETE if k % 4 else (0.10, 0.30, 0.16), 0.1)
+        if k % 4:
+            p.box(-1480, 1480, k * 110 + 55, k * 110 + 90, 120 + k * 62, 150 + k * 62, (0.10, 0.34, 0.18) if k % 2 else (0.62, 0.42, 0.06), 0.3)
+    for x in (-1400, 0, 1400):
+        p.rod((x, 1290, 800), (x, 1290, 1480), 26, WHITE, 0.3, 6)
+        p.rod((x, 1290, 1480), (x, 120, 1330), 16, WHITE, 0.3, 5)
+    p.box(-1500, 1500, 60, 1330, 1390, 1408, WHITE, 0.4, bottom=True)
+    p.bump(-1500, 1500, 0, 1320, 0, 800)
+
+
+def mosque(p):
+    """White stone, one great dome with four half domes against it, and a minaret at every corner, as it stands beside the N1."""
+    stone, lead, gold = (0.74, 0.71, 0.64), (0.30, 0.34, 0.39), (0.60, 0.38, 0.08)
+    p.box(-1700, 1700, -1700, 1700, 0, 1100, stone, 0.2)
+    p.box(-1250, 1250, -1250, 1250, 1100, 1750, stone, 0.2)
+    for s in (1, -1):
+        for k in range(7):
+            x = -1380 + k * 460
+            for z0, z1 in ((180, 560), (680, 960)):
+                p.box(x - 95, x + 95, *sorted((s * 1700, s * 1704)), z0, z1, DARK, 0.8)
+                p.box(*sorted((s * 1700, s * 1704)), x - 95, x + 95, z0, z1, DARK, 0.8)
+    half = lambda r, z, n=7: [(r * math.cos(math.pi / 2 * k / n), z + r * 0.92 * math.sin(math.pi / 2 * k / n)) for k in range(n + 1)]
+    lathe(p, [(1130, 1750), (1130, 2050)], stone, 28, 0.2)
+    lathe(p, half(1150, 2050), lead, 28, 0.35)
+    p.rod((0, 0, 3100), (0, 0, 3320), 12, gold, 0.8, 5)
+    for x, y in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+        lathe(p, half(640, 1750, 5), lead, 18, 0.35, (x * 820, y * 820))
+    for x, y in ((1, 1), (1, -1), (-1, 1), (-1, -1)):
+        lathe(p, half(330, 1100, 4), lead, 14, 0.35, (x * 1350, y * 1350))
+        c = (x * 1900, y * 1900)
+        lathe(p, [(170, 0), (170, 900), (125, 940), (125, 2500), (200, 2540), (200, 2640), (110, 2640), (110, 3500), (180, 3540), (180, 3630), (95, 3630), (95, 4300), (120, 4320), (0, 5150)], stone, 12, 0.2, c)
+        lathe(p, [(122, 4322), (0, 5180)], lead, 12, 0.35, c)
+        p.bump(c[0] - 170, c[0] + 170, c[1] - 170, c[1] + 170, 0, 1500)
+    p.bump(-1700, 1700, -1700, 1700, 0, 1750)
+
+
+def shack(wall, roof, door):
+    """Corrugated iron, a door, a window and stones on the roof."""
+    def make(p):
+        p.box(-230, 230, -180, 180, 0, 228, wall, 0.25)
+        for s in (1, -1):
+            for k in range(8):
+                x = -210 + k * 60
+                p.box(x - 3, x + 3, *sorted((s * 180, s * 183)), 4, 226, tuple(q * 0.72 for q in wall), 0.25)
+        p.face([(-255, -205, 226), (255, -205, 226), (255, 205, 262), (-255, 205, 262)], roof, 0.3, (0, -0.09, 1))
+        p.face([(-255, -205, 222), (255, -205, 222), (255, 205, 258), (-255, 205, 258)], tuple(q * 0.5 for q in roof), 0.1, (0, 0.09, -1))
+        p.box(-230, 230, 150, 180, 226, 256, wall, 0.25)
+        p.box(-130, -45, -184, -180, 0, 198, door, 0.3)
+        p.box(40, 130, -184, -180, 100, 170, DARK, 0.7)
+        for _ in range(5):
+            x, y = p.rng.uniform(-210, 210), p.rng.uniform(-160, 160)
+            p.box(x - 14, x + 14, y - 11, y + 11, 240 + y * 0.088, 258 + y * 0.088, CONCRETE, 0.1)
+        if p.rng.random() < 0.6:
+            p.rod((150, 90, 250), (150, 90, 330), 3, GALV, 0.4, 4)
+            lathe(p, [(8, 300), (44, 322)], GALV, 10, 0.4, (150, 70))
+        p.bump(-230, 230, -180, 180, 0, 250)
+    return make
+
+
+def reservoir(p):
+    """A water tower like a toadstool."""
+    lathe(p, [(260, 0), (190, 900), (200, 2200), (900, 2900), (960, 3300), (880, 3420), (0, 3560)], CONCRETE, 26, 0.1)
+    lathe(p, [(962, 3050), (966, 3180)], (0.03, 0.12, 0.30), 26, 0.3)
+    p.bump(-220, 220, -220, 220, 0, 2200)
+
+
+def rocks(p):
+    """A koppie's worth of boulders, lying in a heap ten metres across."""
+    for k in range(16):
+        r = p.rng.uniform(90, 260)
+        d, t = p.rng.uniform(0, 420), p.rng.uniform(0, 2 * math.pi)
+        c, tone = (d * math.cos(t), d * math.sin(t)), p.rng.uniform(0.75, 1.15)
+        z = r * 0.25 + max(0.0, 260 - d * 0.7)
+        prof = [(r * math.cos(a) * p.rng.uniform(0.85, 1.1), z + r * 0.8 * math.sin(a)) for a in (-0.9, -0.3, 0.25, 0.8, 1.2)] + [(0, z + r * 0.82)]
+        lathe(p, prof, tuple(q * tone for q in (0.30, 0.20, 0.13)), 7, 0.05, c)
+    p.bump(-380, 380, -380, 380, 0, 380)
+
+
 PARTS = {
     # name: how, which are pushed over by a car, how far they are drawn
     "Robot": (robot, "loose", 26000), "StreetName": (names, "loose", 9000), "Stop": (sign("stop", 240, 64), "loose", 9000), "Sixty": (sign("sixty", 250, 56), "loose", 9000),
@@ -659,6 +906,10 @@ PARTS = {
     "RobotOne": (robot_one, "loose", 26000), "TownName": (town_name, "loose", 9000), "LampTall": (lamp_tall, "stay", 24000), "LampTwo": (lambda p: lamp_tall(p, 2), "stay", 34000),
     "Rail": (rail, "stay", 16000), "Median": (median, "stay", 24000), "Gantry": (gantry, "stay", 60000),
     "Viaduct": (viaduct, "stay", 110000), "Pier": (pier, "stay", 110000),
+    "Station": (station, "stay", 30000), "Pylon": (pylon, "stay", 190000), "Span": (span, "air", 90000), "Tower": (tower, "stay", 0), "Canopy": (canopy, "stay", 60000), "Windpump": (windpump, "stay", 45000),
+    "Plane": (plane, "stay", 40000), "PlaneBlue": (lambda p: plane(p, line=(0.02, 0.08, 0.30)), "stay", 40000), "Cow": (cow, "loose", 22000), "CowDark": (lambda p: cow(p, (0.03, 0.025, 0.022)), "loose", 22000), "Flood": (floodlight, "stay", 200000), "Stand": (stand, "stay", 120000),
+    "Mosque": (mosque, "stay", 0), "Shack1": (shack((0.44, 0.46, 0.46), (0.34, 0.14, 0.06), (0.05, 0.16, 0.24)), "stay", 32000), "Shack2": (shack((0.14, 0.36, 0.42), (0.46, 0.46, 0.45), (0.30, 0.06, 0.03)), "stay", 32000),
+    "Shack3": (shack((0.50, 0.26, 0.11), (0.44, 0.44, 0.43), (0.06, 0.18, 0.08)), "stay", 32000), "Shack4": (shack((0.56, 0.52, 0.42), (0.32, 0.13, 0.06), (0.34, 0.22, 0.03)), "stay", 32000), "Reservoir": (reservoir, "stay", 0), "Rocks": (rocks, "stay", 60000),
     "Card": (card, "flat", 6000),
 }
 # The pictures and how big they are, in centimetres: width, and height if it is not the picture's own shape.

@@ -20,7 +20,10 @@ OUT = CITY + "/Cars/"
 def paint():
     """The parameter has the coupe's name for it, so one line of C++ paints them all."""
     m = Mat("M_CarPaint")
-    m.out(m.vec("Paint Tint", (0.3, 0.3, 0.3)), P.MP_BASE_COLOR, "RGB")
+    # Two stripes from nose to tail, on whatever looks up, if a garage has painted them.
+    band = m.code("return Stripe * smoothstep(0.30, 0.45, N.z) * step(7.0, abs(At.y)) * step(abs(At.y), 27.0);", F1, Stripe=m.num("Stripe", 0.0),
+                  At=m.node(unreal.MaterialExpressionLocalPosition), N=m.node(unreal.MaterialExpressionVertexNormalWS))
+    m.out(m.code("return lerp(Paint, Second, Band);", F3, Paint=(m.vec("Paint Tint", (0.3, 0.3, 0.3)), "RGB"), Second=(m.vec("Stripe Tint", (0.7, 0.7, 0.7)), "RGB"), Band=band), P.MP_BASE_COLOR)
     m.out(m.num("Metal", 0.35), P.MP_METALLIC)
     m.out(m.num("Roughness", 0.24), P.MP_ROUGHNESS)
     m.out(m.num("Specular", 0.6), P.MP_SPECULAR)
@@ -54,14 +57,13 @@ return float3(0.03, 0.16, 1.0) * (Lit * on * lerp(45.0, 80.0, Night) + 0.02);
 
 LOOK = [paint(), plain("Glass", (0.012, 0.016, 0.020), 0.05, 0.0, spec=0.9), plain("Dark", (0.018, 0.018, 0.019), 0.62), plain("Chrome", (0.62, 0.62, 0.64), 0.18, 1.0),
         plain("Light", (0.80, 0.78, 0.70), 0.12, 0.0, 0.05, 3.0), plain("Tail", (0.42, 0.012, 0.010), 0.16, 0.0, 0.05, 2.0), plain("Plate", (0.72, 0.68, 0.42), 0.45),
-        plain("Accent", (0.78, 0.50, 0.03), 0.4), strobe(), plain("Blue", (0.012, 0.050, 0.260), 0.35)]
+        plain("Accent", (0.78, 0.50, 0.03), 0.4), strobe(), plain("Blue", (0.012, 0.050, 0.260), 0.35),
+        plain("Gold", (0.80, 0.48, 0.12), 0.20, 1.0)]
 sub = unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem)
-for name in kit.MODELS:
-    shapes = [kit.build(name, l) for l in range(3)]
+def make(name, path, shapes):
     used = sorted(shapes[0].parts)
     for shape in shapes:
         shape.parts = {i: shape.parts[k] for i, k in enumerate(used) if k in shape.parts}
-    path = OUT + "SM_Car_" + name
     if EAL.does_asset_exist(path):
         EAL.delete_asset(path)
     opt = unreal.GeometryScriptCreateNewStaticMeshAssetOptions()
@@ -85,11 +87,21 @@ for name in kit.MODELS:
     how.set_editor_property("enable_recompute_normals", False)
     how.set_editor_property("enable_recompute_tangents", True)
     how.set_editor_property("replace_materials", False)
-    for l in (1, 2):
+    for l in range(1, len(lods)):
         where = unreal.GeometryScriptMeshWriteLOD()
         where.set_editor_property("lod_index", l)
         unreal.GeometryScript_AssetUtils.copy_mesh_to_static_mesh(lods[l], sm, how, where, False)
-    sub.set_lod_screen_sizes(sm, [1.0, 0.22, 0.07])
+    if len(lods) > 1:
+        sub.set_lod_screen_sizes(sm, [1.0, 0.22, 0.07])
     EAL.save_loaded_asset(sm)
     print("CARS mesh", name, [sm.get_num_triangles(l) for l in range(sm.get_num_lods())], "sections", sm.get_num_sections(0), sm.get_bounding_box().min, sm.get_bounding_box().max)
+
+
+for name in kit.MODELS:
+    make(name, OUT + "SM_Car_" + name, [kit.build(name, l) for l in range(3)])
+for name in ["Coupe"] + list(kit.MODELS):
+    for part in kit.EXTRAS:
+        shape = kit.extra(name, part)
+        if shape:
+            make(name + " " + part, "%sSM_Part_%s_%s" % (OUT, name, part), [shape])
 print("CARS done")

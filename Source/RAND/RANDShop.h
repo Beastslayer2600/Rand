@@ -61,6 +61,8 @@ private:
 	UPROPERTY(VisibleAnywhere, Category = "Shop") TObjectPtr<UTextRenderComponent> Side;
 	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Stock;
 	UPROPERTY() TObjectPtr<ARANDCharacter_NPC> Keeper;
+	/** Which page of the workshop's list is open. */
+	TSharedRef<int32> WorkPage = MakeShared<int32>(0);
 
 	void Show(class UStaticMesh* Mesh, const FVector& At, const FRotator& Turn, const FLinearColor* Paint = nullptr);
 	bool Deliver(int32 Model, const FLinearColor& Paint, FString& Said);

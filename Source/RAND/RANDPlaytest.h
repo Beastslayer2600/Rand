@@ -100,6 +100,8 @@ private:
 	void ChaseLab();
 	void TownsLab();
 	void ThrownLab();
+	void VeldLab();
+	int32 LabHits = 0;
 	void NewLook();
 	void PeopleLab();
 	void SoakLab();
@@ -149,6 +151,8 @@ private:
 	void PlanDrive(const FVector& To);
 	bool DriveTowards(const FVector& To, float Dt);
 	bool WalkTowards(const FVector& To, float Near, float Dt);
+	/** Runs the way a person would: to a far street corner that does not lie past any of them, and on from there. */
+	void RunFromPolice(float Dt);
 	void EndFlowStep(const FString& Mission, const FString& Objective);
 	void PlayFlow();
 

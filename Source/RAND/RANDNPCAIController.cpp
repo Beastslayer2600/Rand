@@ -1,6 +1,7 @@
 // Copyright Fortitudo Studio. All Rights Reserved.
 
 #include "RANDNPCAIController.h"
+#include "RANDRoads.h"
 #include "RANDCharacter_NPC.h"
 #include "RANDCharacter.h"
 #include "RANDGunman.h"
@@ -183,6 +184,18 @@ bool ARANDNPCAIController::CanSeePlayer(const APawn& Self, const AActor& Player)
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(PoliceSight), false, &Self);
 	Params.AddIgnoredActor(&Player); // the sphere he reaches for things with counts as solid to this kind of trace
 	return !GetWorld()->LineTraceTestByObjectType(Eyes, Him, FCollisionObjectQueryParams(ECC_WorldStatic), Params);
+}
+
+FPathFollowingRequestResult ARANDNPCAIController::MoveTo(const FAIMoveRequest& Request, FNavPathSharedPtr* OutPath)
+{
+	const APawn* Man = GetPawn();
+	const UNavigationSystemV1* Nav = UNavigationSystemV1::GetCurrent(GetWorld());
+	FNavLocation On;
+	if (!Man || FRANDRoads::TownAt(FVector2D(Man->GetActorLocation())) != ERANDTown::Highway || (Nav && Nav->ProjectPointToNavigation(Man->GetActorLocation(), On, FVector(200.0, 200.0, 250.0)))) return Super::MoveTo(Request, OutPath);
+	FAIMoveRequest Straight(Request);
+	Straight.SetUsePathfinding(false);
+	Straight.SetProjectGoalLocation(false);
+	return Super::MoveTo(Straight, OutPath);
 }
 
 void ARANDNPCAIController::UpdateWantedPursuit()

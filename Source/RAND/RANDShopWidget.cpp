@@ -134,7 +134,7 @@ void URANDShopWidget::Refresh()
 		Under->SetAutoWrapText(true);
 		Words->AddChildToVerticalBox(Under);
 		Across->AddChildToHorizontalBox(Words)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
-		UHorizontalBoxSlot* Right = Across->AddChildToHorizontalBox(RANDUI::Text(WidgetTree, !One.Blocked.IsEmpty() ? One.Blocked : One.Price > 0.0f ? ARANDHUD::Rand(One.Price) : FString(TEXT("Free")), 15.0f, !One.Blocked.IsEmpty() ? RANDUI::Dim : bCan ? RANDUI::Gold : RANDUI::Bad, true));
+		UHorizontalBoxSlot* Right = Across->AddChildToHorizontalBox(RANDUI::Text(WidgetTree, !One.Blocked.IsEmpty() ? One.Blocked : One.Price > 0.0f ? ARANDHUD::Rand(One.Price) : FString(One.Name.EndsWith(TEXT(">")) || One.Name.StartsWith(TEXT("<")) ? TEXT("") : TEXT("Free")), 15.0f, !One.Blocked.IsEmpty() ? RANDUI::Dim : bCan ? RANDUI::Gold : RANDUI::Bad, true));
 		Right->SetVerticalAlignment(VAlign_Center);
 		Right->SetPadding(FMargin(16.0f, 0.0f, 0.0f, 0.0f));
 		if (UButtonSlot* Inside = Cast<UButtonSlot>(Row->AddChild(Across))) Inside->SetHorizontalAlignment(HAlign_Fill);

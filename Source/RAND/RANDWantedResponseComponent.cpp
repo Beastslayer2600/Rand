@@ -266,7 +266,24 @@ bool URANDWantedResponseComponent::FindRoad(const ARANDCharacter& Him, float Nea
 		Best = Score;
 		Out = FTransform(FRotator(0.0f, Yaw, 0.0f), Spot);
 	}
-	return Best > -1.0e8;
+	if (Best > -1.0e8) return true;
+	// Out in the veld: across the grass, from where he is not looking.
+	FVector2D Tar = At;
+	const int32 By = Net.Nearest(At, &Tar);
+	if (FRANDRoads::TownAt(At) != ERANDTown::Highway || (By != INDEX_NONE && FVector2D::Distance(At, Tar) < Nearest)) return false;
+	for (int32 Try = 0; Try < 30; ++Try)
+	{
+		const FVector2D Out2 = FVector2D(FRotator(0.0f, FMath::FRandRange(0.0f, 360.0f), 0.0f).Vector()), Spot2 = At + Out2 * FMath::FRandRange(Nearest * 1.2f, Furthest);
+		if (!URANDCity::InWorld(Spot2) || FRANDRoads::TownAt(Spot2) != ERANDTown::Highway) continue;
+		const FVector Spot(Spot2, 45.0);
+		if (Eye && ((Spot - Eye->GetCameraLocation()).GetSafeNormal() | Eye->GetCameraRotation().Vector()) > 0.3) continue;
+		const FRotator Facing(0.0f, static_cast<float>(FMath::RadiansToDegrees(FMath::Atan2(-Out2.Y, -Out2.X))), 0.0f);
+		FCollisionObjectQueryParams Things(FCollisionObjectQueryParams::AllObjects);
+		if (GetWorld()->OverlapAnyTestByObjectType(Spot + FVector(0.0, 0.0, 105.0), FQuat(Facing), Things, FCollisionShape::MakeBox(FVector(420.0, 220.0, 70.0)), NotHim)) continue;
+		Out = FTransform(Facing, Spot);
+		return true;
+	}
+	return false;
 }
 
 bool URANDWantedResponseComponent::CloseTheRoad(const ARANDCharacter& Him)
@@ -398,6 +415,17 @@ ARANDCharacter_NPC* URANDWantedResponseComponent::SpawnUnit(const FVector& Aroun
 			if (Score > Best) { Best = Score; SpawnLoc = Spot; }
 		}
 	}
+
+	// Nothing there that one could walk to by the book: open country. Then behind his back, or not at all.
+	for (int32 Try = 0; Best < 0.0f && Try < 30; ++Try)
+	{
+		const FVector Spot = Around * FVector(1.0, 1.0, 0.0) + FRotator(0.0f, FMath::FRandRange(0.0f, 360.0f), 0.0f).Vector() * FMath::FRandRange(Nearest * 1.3f, Nearest * 2.0f) + FVector(0.0, 0.0, 100.0);
+		if (Eye && ((Spot - Eye->GetCameraLocation()).GetSafeNormal() | Eye->GetCameraRotation().Vector()) > 0.3f) continue;
+		if (!URANDCity::InWorld(FVector2D(Spot)) || World->OverlapAnyTestByObjectType(Spot, FQuat::Identity, FCollisionObjectQueryParams(ECC_WorldStatic), FCollisionShape::MakeSphere(60.0f))) continue;
+		Best = 0.0f;
+		SpawnLoc = Spot;
+	}
+	if (Best < 0.0f) return nullptr;
 
 	FActorSpawnParameters Params;
 	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn;

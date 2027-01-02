@@ -1,10 +1,13 @@
 // Copyright Fortitudo Studio. All Rights Reserved.
 
 #include "RANDNavigator.h"
+#include "Engine/StaticMesh.h"
+#include "Components/StaticMeshComponent.h"
 #include "RANDRoads.h"
 #include "RANDHome.h"
 #include "RANDHomePlot.h"
 #include "RANDShop.h"
+#include "RANDStation.h"
 #include "HealthComponent.h"
 #include "RANDCharacter.h"
 #include "RANDCharacter_NPC.h"
@@ -119,10 +122,17 @@ FVector2D URANDNavigatorComponent::OnStreet(const FVector2D& From, FVector2D* Ou
 
 FVector URANDNavigatorComponent::Reachable(const FVector2D& Point) const
 {
-	const bool bCity = FRANDRoads::TownAt(Point) != ERANDTown::Highway;
+	if (FRANDRoads::TownAt(Point) == ERANDTown::Highway)
+	{
+		// Open country: on the grass or up a hill, but not on a roof.
+		FHitResult Down;
+		const bool bHit = GetWorld()->LineTraceSingleByObjectType(Down, FVector(Point, 12000.0), FVector(Point, -200.0), FCollisionObjectQueryParams(ECC_WorldStatic));
+		const UStaticMeshComponent* On = bHit ? Cast<UStaticMeshComponent>(Down.GetComponent()) : nullptr;
+		const bool bOpen = On && (Down.ImpactPoint.Z < 30.0 || (On->GetStaticMesh() && On->GetStaticMesh()->GetName() == TEXT("Cone")));
+		return bOpen && URANDCity::InWorld(Point) ? Down.ImpactPoint + FVector(0.0, 0.0, 100.0) : FVector(OnStreet(Point), 100.0);
+	}
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(Reachable), false, ARANDCharacter::Get(this));
-	const bool bFree = bCity
-		&& !GetWorld()->OverlapAnyTestByObjectType(FVector(Point, 130.0), FQuat::Identity, FCollisionObjectQueryParams(ECC_WorldStatic), FCollisionShape::MakeSphere(40.0f), Params);
+	const bool bFree = !GetWorld()->OverlapAnyTestByObjectType(FVector(Point, 130.0), FQuat::Identity, FCollisionObjectQueryParams(ECC_WorldStatic), FCollisionShape::MakeSphere(40.0f), Params);
 	return FVector(bFree ? Point : OnStreet(Point), 100.0);
 }
 
@@ -277,6 +287,7 @@ TArray<FRANDPlace> URANDNavigatorComponent::GetPlaces() const
 	for (TActorIterator<ARANDGunDisplay> It(GetWorld()); It; ++It) if (It->HouseName.IsEmpty()) { Table += It->GetActorLocation(); ++Guns; }
 	if (Guns > 0) Add(ERANDPlace::Guns, TEXT("Hardware table"), TEXT("Four guns and ammunition. Cash only."), Table / Guns);
 	for (TActorIterator<ARANDTurf> It(GetWorld()); It; ++It) Add(ERANDPlace::Danger, TEXT("Highveld Long Distance yard"), TEXT("The other rank, armed. Members only."), It->GetActorLocation());
+	for (TActorIterator<ARANDStation> It(GetWorld()); It; ++It) Add(ERANDPlace::Taxi, FString::Printf(TEXT("Fast train: %s"), *It->StationName), TEXT("To the other towns in a quarter of an hour. Your car can come along."), It->GetStep());
 	Tagged(TEXT("Place_Braai"), ERANDPlace::Park, TEXT("The park"), TEXT("Sipho's braai."));
 
 	// Whichever of his cars is nearest, unless he is in it.
@@ -298,14 +309,21 @@ TArray<FRANDPlace> URANDNavigatorComponent::GetPlaces() const
 
 bool URANDNavigatorComponent::CanTravelTo(const ARANDProperty* Home, FString& OutWhy) const
 {
-	const ARANDCharacter* Him = ARANDCharacter::Get(this);
-	const ARANDHUD* HUD = ARANDHUD::Get(this);
-	const URANDMissionSteps* Steps = URANDMissionSteps::Get(this);
-	if (!Him || !Home) return false;
+	if (!Home) return false;
 	OutWhy.Reset();
 	// The safehouse is always open to him as far as the drive; the rest he has to own.
 	if (!Home->bIsOwned && (Home->bPlot || Home->RestOffset.IsZero())) OutWhy = FString::Printf(TEXT("Not yours yet. Buy it at the door for %s."), *ARANDHUD::Rand(Home->PurchasePrice));
-	else if (Him->GetHealthComponent()->IsDead() || (HUD && HUD->IsInDialogue())) OutWhy = TEXT("Not now.");
+	return OutWhy.IsEmpty() && CanLeave(OutWhy);
+}
+
+bool URANDNavigatorComponent::CanLeave(FString& OutWhy) const
+{
+	const ARANDCharacter* Him = ARANDCharacter::Get(this);
+	const ARANDHUD* HUD = ARANDHUD::Get(this);
+	const URANDMissionSteps* Steps = URANDMissionSteps::Get(this);
+	if (!Him) return false;
+	OutWhy.Reset();
+	if (Him->GetHealthComponent()->IsDead() || (HUD && HUD->IsInDialogue())) OutWhy = TEXT("Not now.");
 	else if (Him->GetWantedComponent()->GetHeatLevel(EAgency::SAPS) >= EHeatLevel::Wanted) OutWhy = TEXT("Not with the police behind you. Lose them first.");
 	else if (Steps && Steps->IsUrgent()) OutWhy = TEXT("Not while the clock is running on this job.");
 	else if (Him->GetVehicle() && Him->GetVehicle()->GetSpeedKmh() > 10.0f) OutWhy = TEXT("Stop the car first.");

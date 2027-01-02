@@ -65,6 +65,7 @@ if ($FreshCity -or @(Get-ChildItem $Meshes -ErrorAction SilentlyContinue).Count 
 $Plans = "Sandton", "Centurion", "Highway" | ForEach-Object { Join-Path $Root "Saved\Towns\$_.json" }
 if ($FreshCity -or @($Plans | Where-Object { Test-Path $_ }).Count -lt 3) {
     Invoke-Step "Plan the towns" { py (Join-Path $PSScriptRoot "town_plan.py") }
+    Invoke-Step "Plan the veld between them" { py (Join-Path $PSScriptRoot "veld_plan.py") }
 }
 
 # A script each, and the folder and number of assets it must leave behind.

@@ -235,7 +235,11 @@ private:
 	/** Somebody who will not make way: after a moment he squeezes past. */
 	void SqueezePast(float DeltaSeconds);
 	TWeakObjectPtr<APawn> InHisWay;
-	TArray<TWeakObjectPtr<APawn>> Passing;
+	TArray<TWeakObjectPtr<AActor>> Passing;
+	/** Shut in between a car that waits for him and something solid, he may get past the car. */
+	void GetUnpinned(float DeltaSeconds);
+	FVector PinnedAt = FVector::ZeroVector;
+	float PinnedFor = 0.0f;
 	float Pushed = 0.0f;
 	double PushedAt = -1.0;
 	double LastShot = -100.0, LastRivalFire = -100.0;

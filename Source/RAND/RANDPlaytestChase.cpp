@@ -61,8 +61,8 @@ void URANDPlaytest::ChaseLab()
 	static int32 LastOfPart = 99;
 	if (bStart && Lab == 0 && FParse::Value(FCommandLine::Get(), TEXT("-RANDChase="), Part))
 	{
-		Lab = Part == TEXT("road") ? 2 : Part == TEXT("memory") ? 4 : Part == TEXT("block") ? 8 : 0;
-		LastOfPart = Part == TEXT("road") ? 3 : Part == TEXT("memory") ? 7 : Part == TEXT("block") ? 9 : 1;
+		Lab = Part == TEXT("road") ? 2 : Part == TEXT("memory") ? 4 : Part == TEXT("block") ? 8 : Part == TEXT("lose") ? 10 : 0;
+		LastOfPart = Part == TEXT("road") ? 3 : Part == TEXT("memory") ? 7 : Part == TEXT("block") ? 9 : Part == TEXT("lose") ? 13 : 1;
 	}
 	const auto Go = [this]() { Lab = Lab == LastOfPart ? 99 : Lab + 1; LabTime = 0.0f; bLabFresh = true; };
 
@@ -180,7 +180,7 @@ void URANDPlaytest::ChaseLab()
 		if (Heat->IsChased() && Heat->GetRawHeat(EAgency::SAPS) < 60.0f) Heat->SetHeat(EAgency::SAPS, 68.0f);
 		{
 			int32 After = 0;
-			for (const URANDPursuitDriver* One : Desk->GetCars()) After += One->IsInAction() && !One->IsLeaving() && !One->IsStanding();
+			for (const URANDPursuitDriver* One : Desk->GetCars()) After += One->IsInAction() && !One->IsLeaving() && !One->IsStanding() && One->GetCrew() > 0;
 			Most = FMath::Max(Most, After);
 		}
 		if (FMath::FloorToInt32(LabTime / 10.0f) != FMath::FloorToInt32((LabTime - Dt) / 10.0f)) Say(FString::Printf(TEXT("%.0f s: heat %.0f, %s, hidden %.0f s, he does %.0f km/h, %d callers; %d cars, the nearest %.0f m off, move %d, crew %d"), LabTime, Heat->GetRawHeat(EAgency::SAPS),
@@ -326,6 +326,51 @@ void URANDPlaytest::ChaseLab()
 		Calm();
 		Go();
 		return;
+	case 10: // on foot, and he runs for it: four times, from four places
+	case 11:
+	case 12:
+	case 13:
+	{
+		static const FVector2D From[] = { FVector2D(0.0, -9750.0), FVector2D(5600.0, 4250.0), FVector2D(-9800.0, -2600.0), FVector2D(18900.0, -9750.0) };
+		static float RanAt, NextSay;
+		static int32 Away4;
+		if (bStart)
+		{
+			Calm();
+			LetGo();
+			if (Lab == 10) Away4 = 0;
+			Andre->TeleportTo(FVector(From[Lab - 10], 110.0), FRotator::ZeroRotator, false, true);
+			ArrestsWas = Andre->GetTimesArrested();
+			bDied = false;
+			RanAt = -1.0f;
+			NextSay = 0.0f;
+			FleeTo = FVector::ZeroVector;
+			Heat->SetHeat(EAgency::SAPS, 45.0f);
+			return;
+		}
+		int32 Men = 0;
+		float Near = 1.0e7f;
+		for (TActorIterator<ARANDCharacter_NPC> It(World); It; ++It) if (It->NPCType == ENPCType::Police) { ++Men; Near = FMath::Min(Near, static_cast<float>(FVector::Dist2D(It->GetActorLocation(), Andre->GetActorLocation()))); }
+		if (RanAt < 0.0f)
+		{
+			if (Near > 1500.0f && LabTime < 60.0f) return;
+			RanAt = LabTime;
+		}
+		const float Ran = LabTime - RanAt;
+		const bool bTaken = bDied || Andre->GetTimesArrested() > ArrestsWas, bGone = !bTaken && !Heat->IsChased();
+		if (Ran > NextSay)
+		{
+			NextSay += 10.0f;
+			Say(FString::Printf(TEXT("ran %.0f s: heat %.0f, hidden %.0f s, %d officers, nearest %.0f m, %d cars, at %s"), Ran, Heat->GetRawHeat(EAgency::SAPS), Heat->GetHiddenFor(), Men, Near / 100.0f, Desk->GetCars().Num(), *Andre->GetActorLocation().ToCompactString()));
+		}
+		if (!bTaken && !bGone && Ran < 150.0f) { RunFromPolice(Dt); return; }
+		LetGo();
+		Away4 += bGone;
+		Say(FString::Printf(TEXT("RUN %d: %s after %.0f s"), Lab - 9, bGone ? TEXT("got away") : bTaken ? TEXT("taken") : TEXT("still chased"), Ran));
+		if (Lab == 13) Check(Away4 >= 3, FString::Printf(TEXT("a man who runs for it on foot gets away from them %d times out of 4"), Away4));
+		Go();
+		return;
+	}
 	default:
 		HandsOff();
 		if (bStart) { Calm(); return; }

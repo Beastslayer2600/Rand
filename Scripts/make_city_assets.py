@@ -337,6 +337,29 @@ return normalize(float3(N.xy * (1.0 - 0.92 * Pool) + s * Rain * (0.10 + 0.30 * P
     return m.done()
 
 
+def veld():
+    """Highveld grass in January: straw and green over red earth, no two hundred metres alike."""
+    m = Mat("M_Veld")
+    wp = m.node(unreal.MaterialExpressionWorldPosition)
+    near = m.code("return WP.xy / 260.0;", F2, WP=wp)
+    d, n = m.tex("Colour", "T_Asphalt_D", near), m.tex("Normal", "T_Asphalt_N", near, "normal")
+    at = lambda name, size, c, s: (m.tex(name, "T_Grime_X", m.code("return float2(WP.x * %.3f - WP.y * %.3f, WP.x * %.3f + WP.y * %.3f) / %.1f;" % (c, s, s, c, size), F2, WP=wp), "masks"), "RGB")
+    a, b, c, e = at("Blot", 47000.0, 0.87, 0.5), at("Blot2", 9100.0, 0.6, 0.8), at("Blot3", 1730.0, 0.97, 0.26), at("Blot4", 310.0, 0.42, 0.91)
+    m.out(m.code("""
+float big = A.g, mid = B.g, small = C.g, fine = E.g;
+float blade = saturate(dot(D, 1.0) * 1.9);
+float3 straw = float3(0.36, 0.27, 0.105), green = float3(0.135, 0.165, 0.042), soil = float3(0.215, 0.105, 0.050);
+float lush = smoothstep(0.30, 0.70, 0.45 * big + 0.35 * mid + 0.20 * small + Green - 0.5);
+float bare = smoothstep(0.62, 0.80, 0.25 * mid + 0.50 * small + 0.25 * fine + Earth);
+float3 c3 = lerp(lerp(straw, green, lush), soil, saturate(bare));
+return c3 * lerp(0.55, 1.35, blade) * lerp(0.80, 1.20, fine) * lerp(1.0, 0.62, Wet);
+""", F3, A=a, B=b, C=c, E=e, D=(d, "RGB"), Green=m.num("Green", 0.5), Earth=m.num("Earth", 0.0), Wet=m.city("Wet")), P.MP_BASE_COLOR)
+    m.out(m.code("return lerp(0.95, 0.55, Wet);", F1, Wet=m.city("Wet")), P.MP_ROUGHNESS)
+    m.out((n), P.MP_NORMAL, "RGB")
+    m.out(m.num("Specular", 0.12), P.MP_SPECULAR)
+    return m.done()
+
+
 def instance(name, parent, tex=None, vecs=None, nums=None):
     path = CITY + "/Materials/" + name
     mi = unreal.load_asset(path) if EAL.does_asset_exist(path) else tools.create_asset(name, CITY + "/Materials", unreal.MaterialInstanceConstant, unreal.MaterialInstanceConstantFactoryNew())
@@ -379,7 +402,9 @@ def make_materials():
     instance("MI_PlazaBrick", g, "Brick", {"Tint": (0.52, 0.30, 0.21)}, {"Size": 1.92, "Age": 0.4})
     instance("MI_RankRoof", g, "Shutter", {"Tint": (0.42, 0.085, 0.06)}, {"Size": 1.2, "Age": 0.6, "Specular": 0.5})
     instance("MI_ParkGrass", g, "Asphalt", {"Tint": (0.50, 0.72, 0.20)}, {"Size": 2.2, "Open": 1.0, "Bump": 0.6, "Age": 0.2, "Specular": 0.1})
-    instance("MI_Veld", g, "Asphalt", {"Tint": (0.95, 0.70, 0.36)}, {"Size": 4.0, "Open": 1.0, "Bump": 0.5, "Age": 0.2, "Specular": 0.1})
+    v = veld()
+    instance("MI_Veld", v)
+    instance("MI_Dirt", v, nums={"Earth": 0.9})
     window("M_Window", False)
     window("M_ShopWindow", True)
     signs()

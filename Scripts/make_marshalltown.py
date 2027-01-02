@@ -573,21 +573,11 @@ def on_route(x, y, room):
 
 for x, y, sx, sy in (((WEST - 1200 + OUTX - OUTW) / 2, TOP - 600, OUTX - OUTW - WEST + 1200, 1200), ((EAST_ + 1200 + OUTX + OUTW) / 2, TOP - 600, EAST_ + 1200 - OUTX - OUTW, 1200), (0, BOTTOM + 600, EAST_ - WEST + 2400, 1200), (WEST - 600, (TOP + BOTTOM) / 2, 1200, BOTTOM - TOP), (EAST_ + 600, (TOP + BOTTOM) / 2, 1200, BOTTOM - TOP)):
     box(x, y, 0, sx, sy, KERB, M["pave"], label="Pavement", shadow=False)
-fence_ = []
-for k in range(-96, 97, 2):
-    at = k * 500.0
-    for x, y, yaw in ((at, TOP - 1200, 0), (at, BOTTOM + 1200, 0), (WEST - 1200, at, 90), (EAST_ + 1200, at, 90)):
-        if WEST - 1200 <= x <= EAST_ + 1200 and TOP - 1200 <= y <= BOTTOM + 1200 and not (y < TOP and yaw == 0 and OUTX - OUTW - 1000 < x < OUTX + OUTW):
-            fence_.append(cube(x, y, 0, 12, 12, 190))
-            for z in (55, 110, 165):
-                c_, s_ = (1, 0) if yaw == 0 else (0, 1)
-                fence_.append(cube(x + 500 * c_, y + 500 * s_, z, 1000 if yaw == 0 else 5, 5 if yaw == 0 else 1000, 5))
-many("VeldFence", SHAPES["Cube"], M["dark"], fence_, 12000.0, shadow=False)
 random.seed(77)
 wild = []
 for _ in range(520):
     x, y = random.uniform(WEST - 26000, EAST_ + 26000), random.uniform(TOP - 26000, BOTTOM + 26000)
-    if WEST - 1900 < x < EAST_ + 1900 and TOP - 1900 < y < BOTTOM + 1900 or on_route(x, y, 3200):
+    if WEST - 1900 < x < EAST_ + 1900 and TOP - 1900 < y < BOTTOM + 1900 or on_route(x, y, 3200) or y < -62000:
         continue
     plant(random.choice(("Gum", "Gum", "Fig1", "Plane")), x, y, 0, random.uniform(0.7, 1.3))
 # Grass where nobody mows: thick along the edge of town, thinner further out.
@@ -596,23 +586,20 @@ for _ in range(2600):
     x, y = [(WEST + (EAST_ - WEST) * along, TOP - out), (EAST_ + out, TOP + (BOTTOM - TOP) * along), (WEST + (EAST_ - WEST) * along, BOTTOM + out), (WEST - out, TOP + (BOTTOM - TOP) * along)][side]
     if not on_route(x, y, 1600):
         plant(random.choice(("Veld1", "Veld1", "Veld2")), x, y, 0, random.uniform(0.7, 1.5))
-for x, y, s in [(-88000, -40000, 21000), (-80000, 30000, 17000), (-30000, 88000, 24000), (42000, 92000, 19000), (-20000, -90000, 17000)]:
+for x, y, s in [(-88000, -40000, 21000), (-80000, 30000, 17000), (-30000, 88000, 24000), (42000, 92000, 19000)]:      # beyond the last fence
     shape("Cone", (x, y, 900), (s, s * 0.7, 4600), M["mine"], label="MineDump", collide=False, shadow=False)
 for i in range(70):
     ang = random.uniform(0, 2 * math.pi)
     d = random.uniform(80000, 118000)
     k = random.uniform(1.0, 1.7)
-    if on_route(d * math.cos(ang), d * math.sin(ang), 9000):
+    fx_, fy_ = d * math.cos(ang), d * math.sin(ang)
+    if fy_ < -55000 and fx_ > -72000 or abs(fx_) < 72000 and abs(fy_) < 72000:      # that is open country now (place_veld.py)
         continue
     far = building(random.choice(["Row9", "Row12", "Row15", "Row15", "Row19", "Row24"]), d * math.cos(ang), d * math.sin(ang), 0,
                    random.choice([0, 90, 180, 270]), "FarSkyline", (k, k, random.uniform(1.0, 1.9)), collide=False, shadow=False)
     far.static_mesh_component.set_editor_property("forced_lod_model", 3)   # nobody gets close
 
 GAP = 550.0
-for x, y, sx, sy in [((WEST - 1300 + OUTX - OUTW) / 2, TOP - 1230, OUTX - OUTW - WEST + 1300, 60), ((EAST_ + 1300 + OUTX + OUTW) / 2, TOP - 1230, EAST_ + 1300 - OUTX - OUTW, 60), ((WEST + EAST_) / 2, BOTTOM + 1230, EAST_ - WEST + 2600, 60),
-                     (WEST - 1230, (TOP + BOTTOM) / 2, 60, BOTTOM - TOP + 2600), (EAST_ + 1230, (TOP + BOTTOM) / 2, 60, BOTTOM - TOP + 2600)]:
-    wall_ = box(x, y, 0, sx, sy, 3000, M["dark"], label="Boundary", shadow=False)
-    wall_.set_actor_hidden_in_game(True)
 # And on top of the garden walls of the estate: the gate is the way in.
 for u0, u1, v0, v1 in [(-6000, 6000, 6000, 6000), (-6000, -6000, -4300, 6000), (6000, 6000, -4300, 6000), (-6000, -GAP, -4300, -4300), (GAP, 6000, -4300, -4300),
                        (-GAP, -GAP, -6880, -4300), (GAP, GAP, -6880, -4300)]:
@@ -736,6 +723,7 @@ for kind, n_ in (("Shrub1", 26), ("Shrub2", 18), ("Aloe1", 12)):      # against 
 random.setstate(state_)
 # The other towns and the road there.
 exec(compile(open(ROOT_DIR + "/Scripts/place_towns.py", encoding="utf-8").read(), "place_towns.py", "exec"), globals())
+exec(compile(open(ROOT_DIR + "/Scripts/place_veld.py", encoding="utf-8").read(), "place_veld.py", "exec"), globals())
 # Everything that grows, in one go, so that a kind is one mesh and one draw.
 for name, where in sorted(planted.items()):
     tall_ = name in ("Jacaranda1", "Jacaranda2", "JacarandaGreen", "Plane1", "Plane2", "Fig1", "Gum1", "Palm1")

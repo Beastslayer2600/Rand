@@ -32,6 +32,8 @@ public:
 	/** Speed change of a finished impact in km/h, and its hardest 10 ms in g. */
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnCrash, float /*DeltaVKmh*/, float /*PeakG*/);
 	FOnCrash OnCrash;
+	/** Something has run into it that stood, or as good as: where it goes now is not its driver's doing. */
+	bool IsShoved() const { return bAwake && CrashStartVel.SizeSquared() < 280.0f * 280.0f; }
 
 	/** The moment of contact, and again each time the hit gets harder: g so far and where the push came from (world). */
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnImpact, float /*G*/, FVector /*Direction*/);
@@ -102,6 +104,8 @@ private:
 	float MaxCrush = 0.0f;
 	FVector3f CrashStartVel = FVector3f::ZeroVector;
 	FString Struck;                        // what it has been touching, for the log
+	FVector3f CrashPush = FVector3f::ZeroVector; // all that this crash has done to the speed so far; not what engine, road and gravity did meanwhile
+	float MostDeltaV = 0.0f, CrashMostDeltaV = 0.0f; // what the meeting speeds can account for: this frame, and since the crash began
 	float CrashDeltaV = 0.0f;              // largest change from CrashStartVel so far, cm/s
 	float PeakG = 0.0f;
 	float ReportedG = 0.0f;

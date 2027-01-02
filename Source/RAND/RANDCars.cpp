@@ -21,7 +21,9 @@ const FRANDCarInfo& RANDCars::Info(int32 Model)
 		{ TEXT("panel van"), TEXT("Panel van"), TEXT("Van"), TEXT("Room for everything you should not be carrying."), 350000.0f, 1850.0f, 360.0f, 0.86f, 55.0f },
 		{ TEXT("supercar"), TEXT("Supercar"), TEXT("Supercar"), TEXT("Low, loud and never subtle."), 3900000.0f, 1380.0f, 690.0f, 1.14f, 36.0f },
 		// Not for sale: a price of nothing keeps it out of the showrooms.
-		{ TEXT("police car"), TEXT("Police car"), TEXT("Police"), TEXT("A sedan with opinions."), 0.0f, 1480.0f, 430.0f, 1.04f, 42.0f } };
+		{ TEXT("police car"), TEXT("Police car"), TEXT("Police"), TEXT("A sedan with opinions."), 0.0f, 1480.0f, 430.0f, 1.04f, 42.0f },
+		// One was made.
+		{ TEXT("Egoli GT"), TEXT("Egoli GT"), TEXT("Egoli"), TEXT("One of one. Built by hand for whoever ends up owning this town."), 0.0f, 1340.0f, 760.0f, 1.18f, 35.0f } };
 	return Table[FMath::Clamp(Model, 0, Num - 1)];
 }
 
@@ -31,6 +33,13 @@ UStaticMesh* RANDCars::LoadMesh(int32 Model)
 	if (Name.IsEmpty()) return nullptr;
 	const FString Path = TEXT("/Game/RAND/City/Cars/SM_Car_") + Name;
 	return FPackageName::DoesPackageExist(Path) ? LoadObject<UStaticMesh>(nullptr, *(Path + TEXT(".SM_Car_") + Name)) : nullptr;
+}
+
+UStaticMesh* RANDCars::LoadPart(int32 Model, const TCHAR* Part)
+{
+	const FString Name = FString::Printf(TEXT("SM_Part_%s_%s"), Info(Model).Mesh, Part).Replace(TEXT("SM_Part__"), TEXT("SM_Part_Coupe_"));
+	const FString Path = TEXT("/Game/RAND/City/Cars/") + Name;
+	return FPackageName::DoesPackageExist(Path) ? LoadObject<UStaticMesh>(nullptr, *(Path + TEXT(".") + Name)) : nullptr;
 }
 
 FBox RANDCars::Size(int32 Model)

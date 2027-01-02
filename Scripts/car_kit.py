@@ -8,8 +8,8 @@
 import math
 import sys
 
-PAINT, GLASS, DARK, CHROME, LIGHT, TAIL, PLATE, ACCENT, STROBE, BLUE = range(10)
-SLOTS = ["Paint", "Glass", "Dark", "Chrome", "Light", "Tail", "Plate", "Accent", "Strobe", "Blue"]
+PAINT, GLASS, DARK, CHROME, LIGHT, TAIL, PLATE, ACCENT, STROBE, BLUE, GOLD = range(11)
+SLOTS = ["Paint", "Glass", "Dark", "Chrome", "Light", "Tail", "Plate", "Accent", "Strobe", "Blue", "Gold"]
 AXLES, AXLE_Z = (135.0, -129.0), 34.0
 
 
@@ -112,6 +112,9 @@ MODELS = {
                 windows=[(0.80, 0.96)], doors=(60, 150), nosew=0.88, tailw=0.98, lift=4),
     "Supercar": dict(tail=-222, nose=236, w=99, deck=[(-222, 88), (-190, 92), (-110, 92), (40, 80), (120, 72), (170, 66), (236, 48)], roof=116, house=(-150, -70, 0, 92),
                      windows=[(0.34, 0.90)], doors=(-46, 74), nosew=0.80, tailw=0.90, low=True, wing=True),
+    # The one he gets with his first garage: a long bonnet, a fast back, and gold where others have chrome.
+    "Egoli": dict(tail=-236, nose=244, w=99, deck=[(-236, 90), (-205, 97), (-120, 99), (20, 88), (110, 84), (196, 74), (244, 55)], roof=123, house=(-206, -70, -14, 72),
+                  windows=[(0.30, 0.62), (0.66, 0.94)], doors=(-52, 50), nosew=0.80, tailw=0.90, low=True, egoli=True),
 }
 MODELS["Police"] = dict(MODELS["Sedan"], police=True)
 
@@ -334,6 +337,25 @@ def build(name, lod=0):
             m.box(DARK, -100, -52, W * 0.93, W + 0.8, 58, 76, both=True)          # intakes
             for k in range(4):
                 m.box(DARK, -142 + k * 14, -134 + k * 14, -40, 40, 93 + k * 3, 96.5 + k * 3)
+    if o.get("egoli"):
+        m.box(GOLD, L1 - 7, L1 + 2.6, -F * 0.40, F * 0.40, sill + 22, sill + 23.4)
+        m.box(GOLD, L1 - 7, L1 + 2.6, -F * 0.40, F * 0.40, sill + 3, sill + 4.4)
+        m.box(DARK, L1 - 8, L1 + 1.8, -F * 0.39, F * 0.39, sill + 4, sill + 22)
+        m.box(DARK, L1 - 16, L1 + 2.2, -F * 0.93, F * 0.93, sill + 26, sill + 33.5)       # a dark band across the nose, and in it the lamps
+        m.box(GOLD, L1 - 16, L1 + 2.9, -F * 0.93, F * 0.93, sill + 25, sill + 26)
+        m.box(LIGHT, L1 - 14, L1 + 3.0, F * 0.42, F * 0.90, sill + 28, sill + 31.5, both=True)
+        if lod < 2:
+            for k in range(9):
+                y = F * 0.72 * (k / 8.0 - 0.5)
+                m.box(GOLD, L1 - 7, L1 + 2.4, y - 0.5, y + 0.5, sill + 4, sill + 22)
+            m.box(GOLD, AXLES[1] + R + 4, AXLES[0] - R - 4, W * 0.93, W + 0.9, sill + 4, sill + 5.6, both=True)
+            for k in range(3):                                # gills behind the front wheel
+                x = AXLES[0] - R - 12 - k * 7
+                m.box(DARK, x - 4.6, x, W * 0.9, W + 0.3, 50, 72, both=True)
+                m.box(GOLD, x - 5.4, x - 4.6, W * 0.9, W + 0.9, 50, 72, both=True)
+            for y in (30, 42):                                # four pipes
+                m.box(GOLD, L0 - 8, L0 + 8, y - 4, y + 4, sill + 3, sill + 10, both=True)
+                m.box(DARK, L0 - 8.4, L0 - 7.8, y - 2.8, y + 2.8, sill + 4.2, sill + 8.8, both=True)
     if o.get("police"):
         m.box(DARK, -53, -21, -55, 55, top + 2, top + 7)
         m.box(STROBE, -51, -23, 6, 54, top + 7, top + 16, both=True)
@@ -341,7 +363,60 @@ def build(name, lod=0):
     return m
 
 
-COLOURS = {PAINT: (0.62, 0.12, 0.10), GLASS: (0.10, 0.13, 0.16), DARK: (0.07, 0.07, 0.08), CHROME: (0.75, 0.75, 0.78), LIGHT: (0.95, 0.95, 0.85), TAIL: (0.8, 0.05, 0.05), PLATE: (0.9, 0.88, 0.7), ACCENT: (0.85, 0.6, 0.05), STROBE: (0.1, 0.25, 0.95), BLUE: (0.05, 0.12, 0.5)}
+# --- what a garage bolts on -----------------------------------------------------
+# Epic's coupe was not made here: about how big it is, so that its parts fit.
+COUPE = dict(tail=-217, nose=241, w=97, deck=[(-217, 90), (-170, 95), (-90, 94), (60, 86), (120, 82), (200, 72), (241, 54)], roof=111, house=(-175, -80, 0, 88), low=True)
+EXTRAS = ("Lip", "Wing", "Kit", "Scoop", "Plates")
+
+
+def extra(name, part):
+    """One of EXTRAS, made to measure for that model; None if it has nowhere to go."""
+    o, m = COUPE if name == "Coupe" else MODELS[name], Car()
+    W, L0, L1, lift = o["w"], o["tail"], o["nose"], o.get("lift", 0)
+    sill = (17 if o.get("low") else 24) + lift
+    r0, r1, r2, r3 = o["house"]
+    nose_w, tail_w = W * o.get("nosew", 0.8) - 5, W * o.get("tailw", 0.88) - 5
+    tall = not o.get("bed") and r1 - L0 < 75          # no boot to speak of: on the roof, at the back
+    x, z, w = (r1 - 4, o["roof"] - 1, W * 0.66) if tall else (L0 + 3, curve(o["deck"], L0 + 14), W * 0.80)
+    if part == "Lip":
+        a, b = [(x + 26, z + 0.5), (x - 5, z + 8.5)], [(x + 26, z - 2), (x - 5, z + 5.5)]
+        for (p, q), n, in ((a, (-0.25, 0, 1)), (b, (0.25, 0, -1))):
+            m.quad(PAINT, [(p[0], -w, p[1]), (q[0], -w, q[1]), (q[0], w, q[1]), (p[0], w, p[1])], n)
+        m.quad(PAINT, [(a[1][0], -w, a[1][1]), (a[1][0], w, a[1][1]), (b[1][0], w, b[1][1]), (b[1][0], -w, b[1][1])], (-1, 0, 0))
+        for s in (1, -1):
+            m.quad(PAINT, [(a[0][0], s * w, a[0][1]), (a[1][0], s * w, a[1][1]), (b[1][0], s * w, b[1][1]), (b[0][0], s * w, b[0][1])], (0, s, 0))
+    elif part == "Wing":
+        up = 16 if tall else 27
+        m.box(DARK, x + 2, x + 20, w * 0.56, w * 0.60, z - 3, z + up, both=True)
+        for k, (x0, x1, dz) in enumerate(((x - 8, x + 4, 3.4), (x + 4, x + 16, 1.4), (x + 16, x + 28, 0.0))):
+            m.box(DARK, x0, x1, -W * 0.90, W * 0.90, z + up + dz, z + up + dz + 2.6)
+        m.box(PAINT, x - 11, x + 31, W * 0.90, W * 0.925, z + up - 8, z + up + 11, both=True)
+    elif part == "Kit":
+        m.box(DARK, L1 - 26, L1 + 11, -nose_w * 0.97, nose_w * 0.97, sill - 5, sill - 1.5)
+        m.box(PAINT, L1 - 20, L1 + 9, nose_w * 0.95, nose_w * 1.01, sill - 5, sill + 9, both=True)
+        R = 43.0 + lift * 0.5
+        m.box(PAINT, AXLES[1] + R + 3, AXLES[0] - R - 3, W * 0.90, W + 4.5, sill - 5, sill + 3, both=True)
+        m.box(DARK, AXLES[1] + R + 3, AXLES[0] - R - 3, W * 0.88, W + 7.0, sill - 7, sill - 5, both=True)
+        m.box(DARK, L0 - 6, L0 + 22, -tail_w * 0.92, tail_w * 0.92, sill - 4, sill + 1)
+        for k in (0.14, 0.38, 0.62):
+            m.box(DARK, L0 - 10, L0 + 18, tail_w * k - 1, tail_w * k + 1, sill - 7, sill + 5, both=True)
+    elif part == "Scoop":
+        x0 = r3 + 20
+        if L1 - 30 - x0 < 46:
+            return None
+        zf, zb = curve(o["deck"], x0 + 44) + 4, curve(o["deck"], x0) + 5
+        m.quad(PAINT, [(x0, -20, zb), (x0 + 44, -17, zf + 9), (x0 + 44, 17, zf + 9), (x0, 20, zb)], (-0.2, 0, 1))
+        m.quad(DARK, [(x0 + 44, -17, zf - 3), (x0 + 44, 17, zf - 3), (x0 + 44, 17, zf + 9), (x0 + 44, -17, zf + 9)], (1, 0, 0))
+        for s in (1, -1):
+            m.quad(PAINT, [(x0, s * 20, zb - 3), (x0 + 44, s * 17, zf - 3), (x0 + 44, s * 17, zf + 9), (x0, s * 20, zb)], (0, s, 0))
+    else:                      # Plates: never seen, it only says where they are
+        bed = o.get("bed")
+        m.box(PLATE, L1 + 4, L1 + 7.4, -26, 26, sill + 8, sill + 19)
+        m.box(PLATE, L0 - 7.4, L0 - 1, -26, 26, sill + (7 if bed else 26), sill + (18 if bed else 37))
+    return m
+
+
+COLOURS = {GOLD: (0.80, 0.55, 0.15), PAINT: (0.62, 0.12, 0.10), GLASS: (0.10, 0.13, 0.16), DARK: (0.07, 0.07, 0.08), CHROME: (0.75, 0.75, 0.78), LIGHT: (0.95, 0.95, 0.85), TAIL: (0.8, 0.05, 0.05), PLATE: (0.9, 0.88, 0.7), ACCENT: (0.85, 0.6, 0.05), STROBE: (0.1, 0.25, 0.95), BLUE: (0.05, 0.12, 0.5)}
 
 
 def draw(names, path):

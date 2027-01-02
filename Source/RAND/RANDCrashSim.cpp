@@ -243,6 +243,7 @@ void URANDCrashComponent::BeginStep(const FVector& Origin)
 	InvInertia = FVector3f(1.0f / FMath::Max(Inertia.X, 1.0f), 1.0f / FMath::Max(Inertia.Y, 1.0f), 1.0f / FMath::Max(Inertia.Z, 1.0f));
 	InvMass = 1.0f / FMath::Max(Rigid->GetBodyMass(), 1.0f);
 	StartVel = Vel = FVector3f(Rigid->GetUnrealWorldVelocity());
+	MostDeltaV = 0.0f;
 	StartOmega = Omega = FVector3f(Rigid->GetUnrealWorldAngularVelocityInRadians());
 	const FVector3f Com = X + Q.RotateVector(ComLocal);
 	for (FNode& N : Nodes)
@@ -273,6 +274,14 @@ void URANDCrashComponent::EndStep(float Dt)
 	}
 	for (int32 i = 0; i < Nodes.Num(); ++i) Nodes[i].Damage /= FMath::Max(Count[i], 1);
 
+	// Two cars that start out inside each other are pushed apart by springs that were never wound up. No crash
+	// changes a car's speed by more than the speed the two met at, shared out by weight, and a little rebound.
+	CrashMostDeltaV = FMath::Max(CrashMostDeltaV, MostDeltaV);
+	const float Most = CrashMostDeltaV * 1.12f + 150.0f;
+	const FVector3f Push = (CrashPush + Vel - StartVel).GetClampedToMaxSize(Most);
+	Vel = StartVel + Push - CrashPush;
+	CrashPush = Push;
+	Omega = Omega.GetClampedToMaxSize(FMath::Max(StartOmega.Size(), 9.0f));
 	const FVector3f DeltaV = Vel - StartVel, DeltaW = Omega - StartOmega;
 	if (!DeltaV.IsNearlyZero(0.01f) || !DeltaW.IsNearlyZero(0.0001f))
 	{
@@ -533,6 +542,9 @@ void URANDCrashSubsystem::Tick(float DeltaTime)
 			if (!bClose) A.Obstacles.RemoveAtSwap(o);
 		}
 		A.bNear |= A.Obstacles.Num() > 0;
+		// As fast as it would be without this crash: else a car flung about would be allowed more and more.
+		if (!A.Car->bAwake) A.Car->CrashPush = FVector3f::ZeroVector;
+		A.Car->MostDeltaV = A.Obstacles.Num() > 0 ? (A.Car->Vel - A.Car->CrashPush).Size() : 0.0f;
 	}
 
 	// Car against car: node spheres that could meet this frame.
@@ -554,7 +566,13 @@ void URANDCrashSubsystem::Tick(float DeltaTime)
 				if (Nb.bShell && FVector3f::DistSquared(Na.P, Nb.P) < Range) Pairs.Add({ &Na, &Nb, a, b });
 			}
 		}
-		if (Pairs.Num() > Before) Active[a].bNear = Active[b].bNear = true;
+		if (Pairs.Num() > Before)
+		{
+			Active[a].bNear = Active[b].bNear = true;
+			const float Meeting = ((A.Vel - A.CrashPush) - (B.Vel - B.CrashPush)).Size(), Share = B.InvMass / (A.InvMass + B.InvMass);
+			A.MostDeltaV = FMath::Max(A.MostDeltaV, Meeting * (1.0f - Share));
+			B.MostDeltaV = FMath::Max(B.MostDeltaV, Meeting * Share);
+		}
 	}
 	Active.RemoveAll([](const FActive& A) { return !A.bNear; });
 	if (Active.IsEmpty()) return;
@@ -720,7 +738,7 @@ void URANDCrashSubsystem::Tick(float DeltaTime)
 		if (bTouching && !Car.bAwake)
 		{
 			Car.bAwake = true;
-			Car.CrashDeltaV = Car.QuietTime = 0.0f;
+			Car.CrashDeltaV = Car.CrashMostDeltaV = Car.QuietTime = 0.0f;
 			Car.Struck.Reset();
 			Car.CrashStartVel = Car.QuietVel = Car.StartVel;
 			Car.Body->WakeAllRigidBodies();

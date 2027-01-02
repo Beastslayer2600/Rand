@@ -1,6 +1,7 @@
 // Copyright Fortitudo Studio. All Rights Reserved.
 
 #include "RANDVehicle.h"
+#include "RANDGarage.h"
 #include "Components/PointLightComponent.h"
 #include "Components/TextRenderComponent.h"
 #include "RANDVehicleWheels.h"
@@ -152,6 +153,8 @@ ARANDVehicle::ARANDVehicle()
 	RepairAction = MakeAction(TEXT("IA_RepairCar"), EInputActionValueType::Boolean);
 	ExitAction = MakeAction(TEXT("IA_ExitVehicle"), EInputActionValueType::Boolean);
 	RadioAction = MakeAction(TEXT("IA_CycleRadio"), EInputActionValueType::Boolean);
+	GarageAction = MakeAction(TEXT("IA_WorkOnCar"), EInputActionValueType::Boolean);
+	BoostAction = MakeAction(TEXT("IA_Nitrous"), EInputActionValueType::Boolean);
 
 	ConfigurePhysics();
 }
@@ -295,6 +298,129 @@ void ARANDVehicle::SetPaint(const FLinearColor& Color)
 		if (!Coat) Coat = Chassis->CreateAndSetMaterialInstanceDynamic(i);
 		if (Coat) Coat->SetVectorParameterValue(TEXT("Paint Tint"), PaintColor);
 	}
+	for (UStaticMeshComponent* Part : Extras)
+	{
+		for (int32 i = 0; i < Part->GetNumMaterials(); ++i) if (UMaterialInstanceDynamic* Coat = Cast<UMaterialInstanceDynamic>(Part->GetMaterial(i))) Coat->SetVectorParameterValue(TEXT("Paint Tint"), PaintColor);
+	}
+}
+
+void ARANDVehicle::ForgetWork()
+{
+	EngineStage = TyreStage = 0;
+	Work = FRANDCarWork();
+	SetPaint(PaintAtFirst);
+	ApplyTuning();
+	ApplyWork();
+}
+
+void ARANDVehicle::ApplyWork()
+{
+	const auto Coat = [](UStaticMeshComponent* Part, int32 Slot)
+	{
+		UMaterialInstanceDynamic* Out = Cast<UMaterialInstanceDynamic>(Part->GetMaterial(Slot));
+		return Out ? Out : Part->CreateAndSetMaterialInstanceDynamic(Slot);
+	};
+	const RANDGarage::FTone& Finish = RANDGarage::Finish(Work.Finish);
+	const RANDGarage::FTone& Stripe = RANDGarage::Stripe(Work.Stripe);
+	const RANDGarage::FTone& Tint = RANDGarage::Tint(Work.Tint);
+	const auto Paint = [&](UStaticMeshComponent* Part, bool bBody)
+	{
+		for (int32 i = 0; i < Part->GetNumMaterials(); ++i)
+		{
+			const FString Slot = Part->GetMaterialSlotNames().IsValidIndex(i) ? Part->GetMaterialSlotNames()[i].ToString() : FString();
+			UMaterialInstanceDynamic* Skin = Coat(Part, i);
+			if (!Skin) continue;
+			Skin->SetVectorParameterValue(TEXT("Paint Tint"), PaintColor);
+			Skin->SetScalarParameterValue(TEXT("MetalPaintMetallic"), Work.Finish ? Finish.Metal : 0.6f); // the coupe's own name for it
+			if (Slot == TEXT("Paint"))
+			{
+				Skin->SetScalarParameterValue(TEXT("Metal"), Finish.Metal);
+				Skin->SetScalarParameterValue(TEXT("Roughness"), Finish.Rough);
+				Skin->SetScalarParameterValue(TEXT("Stripe"), bBody && Work.Stripe > 0 ? 1.0f : 0.0f);
+				Skin->SetVectorParameterValue(TEXT("Stripe Tint"), Stripe.Color);
+			}
+			else if (Slot == TEXT("Glass"))
+			{
+				Skin->SetVectorParameterValue(TEXT("Color"), Tint.Color);
+				Skin->SetScalarParameterValue(TEXT("Metal"), Tint.Metal);
+				Skin->SetScalarParameterValue(TEXT("Roughness"), Tint.Rough);
+			}
+		}
+	};
+	Paint(Chassis, true);
+
+	for (UStaticMeshComponent* Wheel : WheelMeshes)
+	{
+		if (Work.Rims == 0)
+		{
+			if (Cast<UMaterialInstanceDynamic>(Wheel->GetMaterial(0))) Wheel->SetMaterial(0, nullptr);
+			continue;
+		}
+		const RANDGarage::FTone& Rim = RANDGarage::Rims(Work.Rims);
+		UMaterialInstanceDynamic* Skin = Coat(Wheel, 0);
+		if (!Skin) continue;
+		for (const TCHAR* Name : { TEXT("BaseColor1"), TEXT("BaseColor2") }) Skin->SetVectorParameterValue(Name, Rim.Color);
+		for (const TCHAR* Name : { TEXT("Metallic1"), TEXT("Metallic2") }) Skin->SetScalarParameterValue(Name, Rim.Metal);
+		for (const TCHAR* Name : { TEXT("Roughness1"), TEXT("Roughness2") }) Skin->SetScalarParameterValue(Name, Rim.Rough);
+	}
+
+	for (UStaticMeshComponent* Part : Extras) if (Part) Part->DestroyComponent();
+	for (UTextRenderComponent* Text : Plates) if (Text) Text->DestroyComponent();
+	Extras.Reset();
+	Plates.Reset();
+	const auto Fit = [&](const TCHAR* Name)
+	{
+		UStaticMesh* Mesh = RANDCars::LoadPart(Model, Name);
+		if (!Mesh) return;
+		UStaticMeshComponent* Part = NewObject<UStaticMeshComponent>(this);
+		Part->SetupAttachment(Chassis);
+		Part->SetStaticMesh(Mesh);
+		Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Part->SetCanEverAffectNavigation(false);
+		Part->RegisterComponent();
+		Extras.Add(Part);
+		Paint(Part, false);
+	};
+	if (Work.Wing == 1) Fit(TEXT("Lip"));
+	if (Work.Wing == 2) Fit(TEXT("Wing"));
+	if (Work.bKit) Fit(TEXT("Kit"));
+	if (Work.bScoop) Fit(TEXT("Scoop"));
+	if (Work.Plate > 0)
+	{
+		// On the two plates of the body, whose places car_kit.py wrote down as a part of their own.
+		if (const UStaticMesh* Where = RANDCars::LoadPart(Model, TEXT("Plates")))
+		{
+			const FBox Box = Where->GetBoundingBox();
+			for (const bool bFront : { true, false })
+			{
+				UTextRenderComponent* Text = NewObject<UTextRenderComponent>(this);
+				Text->SetupAttachment(Chassis);
+				Text->SetRelativeLocationAndRotation(FVector(bFront ? Box.Max.X + 0.3 : Box.Min.X - 0.3, 0.0, bFront ? Box.Min.Z + 5.5 : Box.Max.Z - 5.5), FRotator(0.0f, bFront ? 0.0f : 180.0f, 0.0f));
+				Text->SetHorizontalAlignment(EHTA_Center);
+				Text->SetVerticalAlignment(EVRTA_TextCenter);
+				Text->SetTextRenderColor(FColor(12, 14, 30));
+				Text->SetWorldSize(FMath::Min(10.0f, 74.0f / FString(RANDGarage::Plate(Work.Plate)).Len()));
+				Text->SetText(FText::FromString(RANDGarage::Plate(Work.Plate)));
+				Text->SetCullDistance(3500.0f);
+				Text->RegisterComponent();
+				Plates.Add(Text);
+			}
+		}
+	}
+
+	if (Work.Neon > 0 && !Glow)
+	{
+		Glow = NewObject<UPointLightComponent>(this);
+		Glow->SetupAttachment(Chassis);
+		Glow->SetRelativeLocation(FVector(3.0, 0.0, 16.0));
+		Glow->bUseInverseSquaredFalloff = false;
+		Glow->LightFalloffExponent = 3.0f;
+		Glow->SetAttenuationRadius(340.0f);
+		Glow->SetCastShadows(false);
+		Glow->MaxDrawDistance = 6000.0f;
+		Glow->RegisterComponent();
+	}
+	if (Glow) Glow->SetLightColor(RANDGarage::Neon(Work.Neon).Color);
 }
 
 ARANDVehicle* ARANDVehicle::Create(UWorld* World, int32 Model, const FLinearColor& Paint, const FTransform& At)
@@ -314,6 +440,7 @@ FRANDSavedCar ARANDVehicle::Describe() const
 	Out.Paint = PaintColor;
 	Out.EngineStage = EngineStage;
 	Out.TyreStage = TyreStage;
+	Out.Work = Work;
 	Out.At = FTransform(FRotator(0.0f, GetActorRotation().Yaw, 0.0f), GetActorLocation());
 	if (HasAnyFlags(RF_WasLoaded)) Out.MapName = GetFName();
 	return Out;
@@ -340,7 +467,10 @@ ARANDVehicle* ARANDVehicle::Restore(UWorld* World, const FRANDSavedCar& Saved)
 	if (Saved.MapName.IsNone()) Car->PlaceAt(At.GetLocation(), At.Rotator().Yaw); // something may be standing there by now
 	Car->EngineStage = FMath::Clamp(Saved.EngineStage, 0, MaxStage);
 	Car->TyreStage = FMath::Clamp(Saved.TyreStage, 0, MaxStage);
+	Car->Work = Saved.Work;
 	Car->ApplyTuning();
+	Car->ApplyWork();
+	Car->Boost = Car->GetBoostFull();
 	Car->bOwned = Car->bKept = true;
 	return Car;
 }
@@ -349,6 +479,7 @@ void ARANDVehicle::BeginPlay()
 {
 	Super::BeginPlay();
 	bOwnedAtFirst = bOwned;
+	PaintAtFirst = PaintColor;
 	BecomeModel();
 	ConfigureInputMappings();
 	const FReferenceSkeleton& Rig = GetMesh()->GetSkeletalMeshAsset()->GetRefSkeleton();
@@ -387,6 +518,8 @@ void ARANDVehicle::ConfigureInputMappings()
 	VehicleMappingContext->MapKey(LookAction, EKeys::MouseX);
 	VehicleMappingContext->MapKey(ExitAction, EKeys::F);
 	VehicleMappingContext->MapKey(RadioAction, EKeys::R);
+	VehicleMappingContext->MapKey(GarageAction, EKeys::T);
+	VehicleMappingContext->MapKey(BoostAction, EKeys::LeftShift);
 	VehicleMappingContext->MapKey(RepairAction, EKeys::BackSpace);
 }
 
@@ -441,7 +574,15 @@ void ARANDVehicle::Tick(float DeltaSeconds)
 	PoseWheels();
 	StrikePedestrians();
 	LastVelocity = GetVelocity();
+	UpdateBoost(DeltaSeconds);
+	if (Extras.Num() + Plates.Num() > 0 && Crash->GetMaxCrush() > 30.0f)
+	{
+		// A bent car has lost its trimmings; the panel-beater puts them back.
+		for (UStaticMeshComponent* Part : Extras) Part->SetVisibility(false);
+		for (UTextRenderComponent* Text : Plates) Text->SetVisibility(false);
+	}
 	const URANDSkyComponent* Sky = URANDSkyComponent::Get(this);
+	if (Glow) Glow->SetIntensity(Work.Neon > 0 && Sky ? 9.0f * FMath::Clamp(Sky->GetNight() * 1.4f, 0.0f, 1.0f) : 0.0f);
 	const bool bLamps = IsOccupied() && Sky && Sky->GetNight() > 0.3f && Crash->GetDisplacement(FVector(225.0f, 0.0f, 60.0f)).Size() < 45.0f;
 	if (Headlights->IsVisible() != bLamps) Headlights->SetVisibility(bLamps);
 	// Letters do not bend with the panel they are on.
@@ -572,7 +713,7 @@ void ARANDVehicle::SetHandbrake(bool bOn)
 
 void ARANDVehicle::ApplyGrip()
 {
-	const float Rubber = GetInfo().Grip * (1.0f + 0.07f * TyreStage);
+	const float Rubber = GetInfo().Grip * (1.0f + 0.07f * TyreStage + 0.05f * Work.Springs);
 	for (int32 i = 0; i < 4; ++i)
 	{
 		const float Bent = FMath::Clamp(WheelShift[i].Size() / 35.0f, 0.0f, 1.0f);
@@ -640,6 +781,7 @@ void ARANDVehicle::ExitVehicle()
 
 	DriverCharacter = nullptr;
 	SavedController = nullptr;
+	bWantsBoost = false;
 	Driver->SetDriving(nullptr);
 	for (const FVector& Spot : Spots)
 	{
@@ -671,6 +813,9 @@ void ARANDVehicle::SetupPlayerInputComponent(UInputComponent* PlayerInputCompone
 		EIC->BindAction(ExitAction, ETriggerEvent::Started, this, &ARANDVehicle::HandleExit);
 		EIC->BindAction(RepairAction, ETriggerEvent::Started, this, &ARANDVehicle::HandleRepair);
 		EIC->BindAction(RadioAction, ETriggerEvent::Started, this, &ARANDVehicle::HandleRadio);
+		EIC->BindAction(GarageAction, ETriggerEvent::Started, this, &ARANDVehicle::HandleGarage);
+		EIC->BindAction(BoostAction, ETriggerEvent::Started, this, &ARANDVehicle::BoostOn);
+		EIC->BindAction(BoostAction, ETriggerEvent::Completed, this, &ARANDVehicle::BoostOff);
 	}
 }
 
@@ -701,6 +846,29 @@ void ARANDVehicle::HandleExit(const FInputActionValue&)
 	UGameplayStatics::ApplyDamage(Driver, (Speed - 10.0f) * 1.2f, nullptr, this, UDamageType::StaticClass());
 }
 void ARANDVehicle::HandleRadio(const FInputActionValue&) { RadioComponent->CycleStation(); }
+void ARANDVehicle::HandleGarage(const FInputActionValue&)
+{
+	if (GetSpeedKmh() > 5.0f) { ARANDHUD::Notify(this, TEXT("Stop the car first"), RANDUI::Bad); return; }
+	if (!RANDGarage::CanWorkHere(*this)) { ARANDHUD::Notify(this, TEXT("In one of your garages, or outside a workshop"), RANDUI::Dim); return; }
+	RANDGarage::Open(*this);
+}
+void ARANDVehicle::BoostOn(const FInputActionValue&)
+{
+	bWantsBoost = true;
+	if (Work.Nitrous == 0) ARANDHUD::Hint(this, TEXT("Nitrous"), TEXT("Shift is for nitrous. A garage can fit it."));
+}
+void ARANDVehicle::BoostOff(const FInputActionValue&) { bWantsBoost = false; }
+
+void ARANDVehicle::UpdateBoost(float DeltaSeconds)
+{
+	const float Full = GetBoostFull();
+	const bool bNow = bWantsBoost && DriverCharacter && Boost > 0.0f && Wheels()->GetThrottleInput() > 0.1f && IsOnWheels() && EngineHealth > 0.2f;
+	Boost = FMath::Clamp(Boost + (bNow ? -DeltaSeconds : DeltaSeconds * Full / 25.0f), 0.0f, Full);
+	if (Boost <= 0.0f) bWantsBoost = false; // he has to press again
+	if (bNow == bBoosting) return;
+	bBoosting = bNow;
+	Wheels()->SetMaxEngineTorque(GetTorque() * EngineHealth * (bBoosting ? 1.75f : 1.0f));
+}
 
 void ARANDVehicle::Look(const FInputActionValue& Value)
 {
@@ -713,6 +881,9 @@ void ARANDVehicle::Look(const FInputActionValue& Value)
 void ARANDVehicle::StrikePedestrians()
 {
 	const float Speed = LastVelocity.Size() * 0.036f;
+	// Standing still and run into by somebody else, police as a rule: whoever he is pushed into is not on his account.
+	if (Crash->IsShoved()) ShovedAt = GetWorld()->GetTimeSeconds();
+	const bool bHis = DriverCharacter && (GetWorld()->GetTimeSeconds() - ShovedAt > 1.5 || Wheels()->GetThrottleInput() > 0.3f);
 	if (Speed < 1.0f) return;
 	TArray<FOverlapResult> Hits;
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(CarStrike), false, this);
@@ -731,12 +902,12 @@ void ARANDVehicle::StrikePedestrians()
 			Victim->Dodge(Side * FMath::Clamp(Speed * 16.0f, 220.0f, 520.0f));
 			continue;
 		}
-		UWantedComponent* Heat = DriverCharacter ? DriverCharacter->GetWantedComponent() : nullptr;
+		UWantedComponent* Heat = bHis ? DriverCharacter->GetWantedComponent() : nullptr;
 		const float Before = Heat ? Heat->GetRawHeat(EAgency::SAPS) : 0.0f;
 		const bool bEnemy = Victim->IsHostile();
 		// About 40 km/h upward is usually fatal.
-		if (!Victim->Strike(LastVelocity, (Speed - 5.0f) * 3.0f, GetController(), this)) continue;
-		if (!DriverCharacter) continue;
+		if (!Victim->Strike(LastVelocity, (Speed - 5.0f) * 3.0f, bHis ? GetController() : nullptr, this)) continue;
+		if (!bHis) continue;
 		if (Heat) DriverCharacter->AnswerForViolence(20.0f, Before, bEnemy);
 		ARANDCharacter_NPC::AlertNearby(this, Victim->GetActorLocation(), 1800.0f);
 	}
@@ -784,8 +955,13 @@ void ARANDVehicle::HandleCrash(float DeltaVKmh, float PeakG)
 	ApplyMechanicalDamage();
 	if (!DriverCharacter) return;
 	if (DeltaVKmh > 25.0f) ARANDCharacter_NPC::AlertNearby(this, GetActorLocation(), 1800.0f);
-	// Belted driver: nothing below 30 km/h of speed change, about 30 at 60, dead around 100.
-	const float Hurt = 0.24f * FMath::Pow(FMath::Max(DeltaVKmh - 30.0f, 0.0f), 1.42f);
+	// Belts and bags: nothing below 45 km/h of speed change, about 30 at 100. One accident never takes more than
+	// 60, so a man who sets out healthy walks away from it; a second one before he has seen to himself is another matter.
+	const double Now = GetWorld()->GetTimeSeconds();
+	if (Now - HurtAt > 5.0) HurtSoFar = 0.0f;
+	HurtAt = Now;
+	const float Hurt = FMath::Min(0.16f * FMath::Pow(FMath::Max(DeltaVKmh - 45.0f, 0.0f), 1.3f) * (1.0f - 0.2f * Work.Cage), 60.0f - HurtSoFar);
+	HurtSoFar += FMath::Max(Hurt, 0.0f);
 	if (Hurt > 0.5f) UGameplayStatics::ApplyDamage(DriverCharacter, Hurt, nullptr, this, UDamageType::StaticClass());
 }
 
@@ -793,8 +969,15 @@ void ARANDVehicle::ApplyMechanicalDamage()
 {
 	UChaosWheeledVehicleMovementComponent* Move = Wheels();
 	const float Radiator = Crash->GetDisplacement(FVector(215.0f, 0.0f, 50.0f)).Size();
-	EngineHealth = 1.0f - FMath::Clamp((Radiator - 15.0f) / 45.0f, 0.0f, 1.0f);
+	EngineHealth = 1.0f - FMath::Clamp((Radiator - 15.0f - 8.0f * Work.Cage) / 45.0f, 0.0f, 1.0f);
 	Move->SetMaxEngineTorque(GetTorque() * EngineHealth);
+	bBoosting = false;
+	for (int32 i = 0; i < 4 && i < Move->Wheels.Num(); ++i)
+	{
+		const UChaosVehicleWheel* Was = Move->Wheels[i] ? Move->Wheels[i]->GetClass()->GetDefaultObject<UChaosVehicleWheel>() : nullptr;
+		if (!Was) continue;
+		Move->SetWheelMaxBrakeTorque(i, Was->MaxBrakeTorque * (1.0f + 0.18f * Work.Brakes));
+	}
 
 	for (int32 i = 0; i < 4; ++i)
 	{
@@ -880,6 +1063,7 @@ bool ARANDVehicle::Repair()
 	Crash->Repair();
 	for (int32 i = 0; i < 4; ++i) WheelMeshes[i]->SetRelativeTransform(WheelRest[i]);
 	ApplyMechanicalDamage(); // reads zero displacement: restores power, grip and tracking
+	ApplyWork();
 	SetActorTransform(FTransform(FRotator(0.0f, GetActorRotation().Yaw, 0.0f), Room + FVector(0.0f, 0.0f, 15.0f)),
 		false, nullptr, ETeleportType::TeleportPhysics);
 	GetMesh()->SetPhysicsLinearVelocity(FVector::ZeroVector);

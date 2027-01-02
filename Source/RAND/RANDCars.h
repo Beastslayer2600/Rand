@@ -22,6 +22,27 @@ struct FRANDCarInfo
 	float Balance;         // height of the centre of mass, cm
 };
 
+/** What a garage has done to a car besides its engine and tyres. Nought everywhere is how it left the factory. */
+USTRUCT()
+struct FRANDCarWork
+{
+	GENERATED_BODY()
+
+	UPROPERTY() int32 Brakes = 0;      // stages
+	UPROPERTY() int32 Springs = 0;
+	UPROPERTY() int32 Cage = 0;
+	UPROPERTY() int32 Nitrous = 0;
+	UPROPERTY() int32 Finish = 0;      // RANDGarage has the lists these look into
+	UPROPERTY() int32 Stripe = 0;
+	UPROPERTY() int32 Rims = 0;
+	UPROPERTY() int32 Tint = 0;
+	UPROPERTY() int32 Neon = 0;
+	UPROPERTY() int32 Plate = 0;
+	UPROPERTY() int32 Wing = 0;        // 1 a lip, 2 a tall one
+	UPROPERTY() bool bKit = false;     // splitter, skirts, diffuser
+	UPROPERTY() bool bScoop = false;
+};
+
 /** A car of his that outlives the session: bought, or parked in his garage. */
 USTRUCT()
 struct FRANDSavedCar
@@ -32,6 +53,7 @@ struct FRANDSavedCar
 	UPROPERTY() FLinearColor Paint = FLinearColor::Black;
 	UPROPERTY() int32 EngineStage = 0;
 	UPROPERTY() int32 TyreStage = 0;
+	UPROPERTY() FRANDCarWork Work;
 	UPROPERTY() FTransform At;
 	/** A car that belongs to the map is moved, not made again. */
 	UPROPERTY() FName MapName;
@@ -39,9 +61,11 @@ struct FRANDSavedCar
 
 namespace RANDCars
 {
-	enum { Coupe, Hatch, Sedan, Classic, Bakkie, DoubleCab, SUV, Offroader, Minibus, Van, Supercar, Police, Num };
+	enum { Coupe, Hatch, Sedan, Classic, Bakkie, DoubleCab, SUV, Offroader, Minibus, Van, Supercar, Police, Egoli, Num };
 
 	RAND_API const FRANDCarInfo& Info(int32 Model);
+	/** A wing, lip or the like, made to measure for that car (Scripts/car_kit.py), or null. */
+	RAND_API UStaticMesh* LoadPart(int32 Model, const TCHAR* Part);
 	/** Null for the coupe, or when the bodies have not been made. */
 	RAND_API UStaticMesh* LoadMesh(int32 Model);
 	/** What somebody in that part of town drives. */

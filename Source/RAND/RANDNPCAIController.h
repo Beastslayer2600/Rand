@@ -17,6 +17,8 @@ class RAND_API ARANDNPCAIController : public AAIController
 	GENERATED_BODY()
 
 public:
+	/** In open country there is no navigation: there he simply walks that way. */
+	virtual FPathFollowingRequestResult MoveTo(const FAIMoveRequest& Request, FNavPathSharedPtr* OutPath = nullptr) override;
 	ARANDNPCAIController();
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "AI")

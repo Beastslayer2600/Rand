@@ -18,12 +18,14 @@
 #include "HealthComponent.h"
 #include "InteractionComponent.h"
 #include "RANDCareerComponent.h"
+#include "RANDCars.h"
 #include "RANDCharacter.h"
 #include "RANDCharacter_NPC.h"
 #include "RANDHUD.h"
 #include "RANDMissionManager.h"
 #include "RANDMissionSteps.h"
 #include "RANDPhoneWidget.h"
+#include "RANDRoads.h"
 #include "RANDTraffic.h"
 #include "RANDVehicle.h"
 #include "RANDWaypoint.h"
@@ -210,6 +212,35 @@ bool URANDPlaytest::DriveTowards(const FVector& To, float Dt)
 	Hold(EKeys::S, bBack || (Kmh > Want + 5.0f && Kmh > 9.0f));
 	Hold(EKeys::SpaceBar, !bBack && Want <= 0.0f && Kmh <= 12.0f);
 	return bThere && Kmh < 4.0f;
+}
+
+void URANDPlaytest::RunFromPolice(float Dt)
+{
+	const ARANDCharacter* Andre = ARANDCharacter::Get(this);
+	const FVector2D Me(Andre->GetActorLocation());
+	if (FleeTo.IsZero() || Total > FleeUntil || FVector2D::Distance(FVector2D(FleeTo), Me) < 600.0)
+	{
+		TArray<FVector2D> Law;
+		for (TActorIterator<ARANDCharacter_NPC> It(GetWorld()); It; ++It) if (It->NPCType == ENPCType::Police && !It->GetHealthComponent()->IsDead()) Law.Add(FVector2D(It->GetActorLocation()));
+		for (TActorIterator<ARANDVehicle> It(GetWorld()); It; ++It) if (It->Model == RANDCars::Police) Law.Add(FVector2D(It->GetActorLocation()));
+		double Best = -MAX_dbl;
+		for (const FRANDJunction& Corner : FRANDRoads::Get().Junctions)
+		{
+			const FVector2D Spot = Corner.At + FVector2D(750.0, 750.0);
+			const double Far = FVector2D::Distance(Spot, Me);
+			if (Far < 3000.0 || Far > 16000.0) continue;
+			double Score = FMath::Min(Far, 9000.0) * 0.3;
+			for (const FVector2D& One : Law)
+			{
+				if (FVector2D::Distance(One, Me) > 9000.0) continue;
+				Score += FMath::Min(FVector2D::Distance(One, Spot), 9000.0) / FMath::Max(1, Law.Num());
+				if (FMath::PointDistToSegment(FVector(One, 0.0), FVector(Me, 0.0), FVector(Spot, 0.0)) < FMath::Min(1200.0, FVector2D::Distance(One, Me) * 0.9)) Score -= 6000.0;
+			}
+			if (Score > Best) { Best = Score; FleeTo = FVector(Spot, Andre->GetActorLocation().Z); }
+		}
+		FleeUntil = Total + 9.0f;
+	}
+	WalkTowards(FleeTo, 300.0f, Dt);
 }
 
 /** Walks there with W and the mouse. True when he is within Near. */
@@ -437,6 +468,16 @@ void URANDPlaytest::PlayFlow()
 	if (bFlee)
 	{
 		Flow.Flee += Dt;
+		if (FMath::FloorToInt32(Flow.Flee / 15.0f) != FMath::FloorToInt32((Flow.Flee - Dt) / 15.0f))
+		{
+			const UWantedComponent* Law = Andre->GetWantedComponent();
+			float NearCar = 1.0e7f, NearMan = 1.0e7f;
+			int32 Cars = 0, Men = 0;
+			for (TActorIterator<ARANDVehicle> It(GetWorld()); It; ++It) if (It->Model == RANDCars::Police) { ++Cars; NearCar = FMath::Min(NearCar, static_cast<float>(FVector::Dist2D(It->GetActorLocation(), Andre->GetActorLocation()))); }
+			for (TActorIterator<ARANDCharacter_NPC> It(GetWorld()); It; ++It) if (It->NPCType == ENPCType::Police && !It->GetHealthComponent()->IsDead()) { ++Men; NearMan = FMath::Min(NearMan, static_cast<float>(FVector::Dist2D(It->GetActorLocation(), Andre->GetActorLocation()))); }
+			Say(FString::Printf(TEXT("FLEE %.0f s: heat %.0f, hidden %.0f s, at %s, %.0f m to go; %d cars (%.0f m), %d on foot (%.0f m), stuck %d"), Flow.Flee, Law->GetRawHeat(EAgency::SAPS), Law->GetHiddenFor(), *Andre->GetActorLocation().ToCompactString(), FVector::Dist2D(FleeTo, Andre->GetActorLocation()) / 100.0f, Cars, NearCar / 100.0f, Men, NearMan / 100.0f, Flow.Stuck));
+		}
+		if (!Andre->GetVehicle()) { RunFromPolice(Dt); return; }
 		if (FleeTo.IsZero() || Total > FleeUntil || FVector::Dist2D(FleeTo, Andre->GetActorLocation()) < 900.0f)
 		{
 			float Best = -1.0f;

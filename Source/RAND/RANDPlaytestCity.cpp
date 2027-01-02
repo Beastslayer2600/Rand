@@ -24,6 +24,8 @@
 #include "RANDSaveGame.h"
 #include "RANDSaveGameManager.h"
 #include "RANDShop.h"
+#include "RANDGarage.h"
+#include "RANDStation.h"
 #include "RANDShopWidget.h"
 #include "RANDStreetLife.h"
 #include "RANDWeatherComponent.h"
@@ -686,7 +688,7 @@ void URANDPlaytest::NewLook()
 	ARANDHomePlot* Plot = ARANDHomePlot::Get(this);
 	const FVector Est(3600.0, 19000.0, 0.0), Lot = Plot ? Plot->GetActorLocation() : FVector::ZeroVector;
 	struct FView { FString Name; FVector Stand, At, Look; float Wide = 75.0f; int32 Do = 0; };
-	enum { None, OwnHouse, AllUpgrades, OwnPlot, OpenShop, OpenBoard, Suit, ShowCars, OpenMapNow, PoliceCars };
+	enum { None, OwnHouse, AllUpgrades, OwnPlot, OpenShop, OpenBoard, Suit, ShowCars, OpenMapNow, PoliceCars, EgoliFront, EgoliTuned, EgoliList };
 	static TArray<FView> Views;
 	if (Views.Num() == 0)
 	{
@@ -755,6 +757,18 @@ void URANDPlaytest::NewLook()
 				}
 			}
 		}
+		// What lies between them.
+		for (const auto& [Name, X, Y, Z, LX, LY, LZ] : { MakeTuple(TEXT("veld_suburb"), 2000.0, -119000.0, 5200.0, -16000.0, -142000.0, 0.0), MakeTuple(TEXT("veld_lane"), -45000.0, -142000.0, 230.0, -30000.0, -142000.0, 300.0),
+			MakeTuple(TEXT("veld_alex"), 78000.0, -84000.0, 2600.0, 97000.0, -104000.0, 0.0), MakeTuple(TEXT("veld_alexstreet"), 88000.0, -102500.0, 210.0, 100000.0, -102500.0, 240.0), MakeTuple(TEXT("veld_stadium"), -12000.0, -72000.0, 3600.0, -30000.0, -86000.0, 400.0),
+			MakeTuple(TEXT("veld_power"), 160000.0, -182000.0, 1500.0, 198000.0, -158000.0, 4000.0), MakeTuple(TEXT("veld_dump"), 117000.0, -126000.0, 700.0, 130000.0, -146000.0, 1500.0), MakeTuple(TEXT("veld_airfield"), 146000.0, -358500.0, 1500.0, 168000.0, -369500.0, 0.0),
+			MakeTuple(TEXT("veld_fuel"), 69500.0, -351500.0, 1100.0, 71500.0, -364000.0, 200.0), MakeTuple(TEXT("veld_farm"), -14000.0, -424500.0, 700.0, -19000.0, -434000.0, 350.0), MakeTuple(TEXT("veld_park"), 160000.0, -484000.0, 190.0, 175000.0, -484500.0, 300.0), MakeTuple(TEXT("veld_grass"), 20000.0, -395000.0, 190.0, 30000.0, -408000.0, 300.0), MakeTuple(TEXT("veld_mosque"), 126000.0, -446500.0, 900.0, 139000.0, -437000.0, 2000.0),
+			MakeTuple(TEXT("veld_midrand"), 197500.0, -466000.0, 1800.0, 168000.0, -478000.0, 300.0), MakeTuple(TEXT("veld_river"), 2000.0, -368000.0, 900.0, -22000.0, -377000.0, 0.0) })
+			Add(Name, FVector(X, Y, 115), FVector(X, Y, Z), FVector(LX, LY, LZ), 80.0f);
+		for (TActorIterator<ARANDStation> It(World); It; ++It) Add(TEXT("veld_station_") + It->StationName.Replace(TEXT(" "), TEXT("")), It->GetStep(), It->GetActorTransform().TransformPosition(FVector(-750.0, -1100.0, 260.0)), It->GetActorLocation() + FVector(0, 0, 190), 80.0f);
+		Add(TEXT("egoli_front"), Est + FVector(-900, -2300, 110), Est + FVector(1900, -2150, 170), Est + FVector(1500, -2600, 75), 75.0f, EgoliFront);
+		Add(TEXT("egoli_back"), Est + FVector(-900, -2300, 110), Est + FVector(1000, -3080, 190), Est + FVector(1500, -2600, 75), 75.0f);
+		Add(TEXT("egoli_tuned"), Est + FVector(-900, -2300, 110), Est + FVector(1000, -3080, 190), Est + FVector(1500, -2600, 75), 75.0f, EgoliTuned);
+		Add(TEXT("egoli_list"), Est + FVector(-900, -2300, 110), Est + FVector(1000, -3080, 190), Est + FVector(1500, -2600, 75), 75.0f, EgoliList);
 		for (TActorIterator<ARANDShop> It(World); It; ++It)
 		{
 			const FVector In = (It->GetActorLocation() - It->GetDoor()).GetSafeNormal2D(), Side(-In.Y, In.X, 0.0);
@@ -823,6 +837,23 @@ void URANDPlaytest::NewLook()
 			Say(FString::Printf(TEXT("%d cars brought home"), Home->BringCarsHome()));
 			break;
 		case OpenMapNow: Tap(EKeys::M); break;
+		case EgoliFront:
+			for (TActorIterator<ARANDVehicle> It(World); It; ++It) if (It->Model == RANDCars::Egoli) { It->Destroy(); break; }
+			if (ARANDVehicle* One = ARANDVehicle::Create(World, RANDCars::Egoli, FLinearColor::Black, FTransform(FRotator(0.0f, 20.0f, 0.0f), Est + FVector(1500, -2600, 60)))) { One->bOwned = true; RANDGarage::DressEgoli(*One); }
+			break;
+		case EgoliTuned:
+		case EgoliList:
+			for (TActorIterator<ARANDVehicle> It(World); It; ++It)
+			{
+				if (It->Model != RANDCars::Egoli) continue;
+				if (Views[Lab].Do == EgoliList) { RANDGarage::Open(**It); break; }
+				It->Work.Wing = 2;
+				It->Work.bKit = It->Work.bScoop = true;
+				It->Work.Neon = 2;
+				It->SetPaint(FLinearColor(0.42f, 0.02f, 0.015f));
+				It->ApplyWork();
+			}
+			break;
 		case PoliceCars:
 			for (int32 i = 0; i < 2; ++i)
 			{

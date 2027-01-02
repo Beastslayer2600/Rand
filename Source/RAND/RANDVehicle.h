@@ -54,6 +54,9 @@ public:
 	bool bOwned = false;
 	/** How the map had it, before anybody bought or took anything: what a load goes back to. */
 	bool bOwnedAtFirst = false;
+	FLinearColor PaintAtFirst = FLinearColor::Black;
+	/** The way the map had it: for a save from before anything was done to it. */
+	void ForgetWork();
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vehicle")
 	float TheftHeat = 15.0f;
@@ -72,6 +75,13 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vehicle") int32 EngineStage = 0;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vehicle") int32 TyreStage = 0;
 	static constexpr int32 MaxStage = 3;
+	FRANDCarWork Work;
+	/** Puts the looks of Work on the car. */
+	void ApplyWork();
+	/** Seconds of nitrous left, and how many a full bottle holds. */
+	float GetBoost() const { return Boost; }
+	float GetBoostFull() const { return Work.Nitrous > 0 ? 1.5f + 1.5f * Work.Nitrous : 0.0f; }
+	bool IsBoosting() const { return bBoosting; }
 
 	/** Bought, or put in his garage: it is saved with the game, and nobody sweeps it up. */
 	bool bKept = false;
@@ -201,6 +211,19 @@ private:
 	UPROPERTY() TObjectPtr<UInputAction> RadioAction;
 
 	UPROPERTY() TObjectPtr<UInputAction> RepairAction;
+	/** T, in a garage: what can be done to this car. */
+	UPROPERTY() TObjectPtr<UInputAction> GarageAction;
+	UPROPERTY() TObjectPtr<UInputAction> BoostAction;
+
+	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Extras;
+	UPROPERTY() TArray<TObjectPtr<class UTextRenderComponent>> Plates;
+	UPROPERTY() TObjectPtr<class UPointLightComponent> Glow;
+	float Boost = 0.0f;
+	bool bWantsBoost = false, bBoosting = false;
+	void UpdateBoost(float DeltaSeconds);
+	/** One accident is one injury, however many things he hits before he stands still. */
+	double HurtAt = -100.0, ShovedAt = -100.0;
+	float HurtSoFar = 0.0f;
 
 	float LastLookTime = -100.0f;
 	float EngineHealth = 1.0f;
@@ -249,6 +272,9 @@ private:
 	void HandleRadio(const FInputActionValue& Value);
 
 	void HandleRepair(const FInputActionValue& Value);
+	void HandleGarage(const FInputActionValue& Value);
+	void BoostOn(const FInputActionValue& Value);
+	void BoostOff(const FInputActionValue& Value);
 
 	/** Hitting someone at speed hurts them, and people notice. */
 	void StrikePedestrians();
