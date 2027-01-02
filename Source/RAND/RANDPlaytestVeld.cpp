@@ -5,6 +5,7 @@
 // to kill him, takes the train with his car, and has everything done to the one-off in his own garage.
 
 #include "RANDPlaytest.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "EconomyComponent.h"
 #include "HealthComponent.h"
 #include "RANDCars.h"
@@ -250,7 +251,7 @@ void URANDPlaytest::VeldLab()
 		const int32 Engine = One->EngineStage;
 		int32 Had = 0, Refused = 0;
 		FString Which;
-		for (int32 p = 0; p < RANDGarage::Num; ++p)
+		for (int32 p = 0; p < RANDGarage::Bonnet; ++p) // what lies under the bonnet has a test of its own: tune
 		{
 			const TSharedRef<int32> Page = MakeShared<int32>(p);
 			TArray<FRANDOffer> Offers;

@@ -7,6 +7,7 @@
 #include "RANDMapWidget.h"
 #include "Engine/Engine.h"
 #include "RANDShopWidget.h"
+#include "RANDEmpire.h"
 #include "RANDBuildWidget.h"
 #include "RANDMenuWidget.h"
 #include "RANDPhoneWidget.h"
@@ -188,6 +189,7 @@ void ARANDHUD::SetupInput()
 	EIC->BindAction(GoDarkAction, ETriggerEvent::Started, this, &ARANDHUD::GoDark);
 	EIC->BindAction(FileTaxesAction, ETriggerEvent::Started, this, &ARANDHUD::FileTaxes);
 	EIC->BindAction(MapNew(EKeys::M), ETriggerEvent::Started, this, &ARANDHUD::OpenMap);
+	EIC->BindAction(MapNew(EKeys::J), ETriggerEvent::Started, this, &ARANDHUD::OpenEmpire);
 	Subsystem->AddMappingContext(PhoneMappingContext, 6);
 
 	EIC->BindAction(TogglePhoneAction, ETriggerEvent::Started, this, &ARANDHUD::TogglePhone);
@@ -204,6 +206,14 @@ void ARANDHUD::OpenMap()
 	if (!MapWidget || IsInDialogue() || (MenuWidget && MenuWidget->GetMenu() != ERANDMenu::Closed)) return;
 	if (PhoneWidget) PhoneWidget->ClosePhone();
 	MapWidget->Open();
+}
+
+void ARANDHUD::OpenEmpire()
+{
+	const URANDShopWidget* Shop = URANDShopWidget::Get(this);
+	if (IsInDialogue() || (Shop && Shop->IsOpen()) || (MenuWidget && MenuWidget->GetMenu() != ERANDMenu::Closed)) return;
+	if (PhoneWidget) PhoneWidget->ClosePhone();
+	if (URANDEmpire* Empire = URANDEmpire::Get(this)) Empire->OpenBook();
 }
 
 void ARANDHUD::PageLeft() { if (PhoneWidget) PhoneWidget->TurnPage(-1); }

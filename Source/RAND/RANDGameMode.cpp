@@ -18,6 +18,9 @@
 #include "RANDAudio.h"
 #include "RANDSkyComponent.h"
 #include "RANDNavigator.h"
+#include "RANDEmpire.h"
+#include "RANDEveryday.h"
+#include "RANDOpenWorld.h"
 #include "RANDCrowd.h"
 #include "RANDHome.h"
 #include "RANDStreetLife.h"
@@ -45,6 +48,9 @@ ARANDGameMode::ARANDGameMode()
 	Navigator        = CreateDefaultSubobject<URANDNavigatorComponent>(TEXT("Navigator"));
 	Crowd            = CreateDefaultSubobject<URANDCrowd>(TEXT("Crowd"));
 	Home             = CreateDefaultSubobject<URANDHomeComponent>(TEXT("Home"));
+	Empire           = CreateDefaultSubobject<URANDEmpire>(TEXT("Empire"));
+	Everyday         = CreateDefaultSubobject<URANDEveryday>(TEXT("Everyday"));
+	OpenWorld        = CreateDefaultSubobject<URANDOpenWorld>(TEXT("OpenWorld"));
 	StreetLife       = CreateDefaultSubobject<URANDStreetLife>(TEXT("StreetLife"));
 	NewsTicker       = CreateDefaultSubobject<URANDNewsTicker>(TEXT("NewsTicker"));
 	AmbientSound     = CreateDefaultSubobject<URANDAmbientSoundManager>(TEXT("AmbientSound"));

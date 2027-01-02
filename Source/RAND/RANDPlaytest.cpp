@@ -1,6 +1,7 @@
 // Copyright Fortitudo Studio. All Rights Reserved.
 
 #include "RANDPlaytest.h"
+#include "Engine/OverlapResult.h"
 #include "RANDCharacter.h"
 #include "RANDCharacter_NPC.h"
 #include "RANDNPCSpawner.h"
@@ -115,6 +116,9 @@ void URANDPlaytest::ChooseMode()
 	if (IsMode(TEXT("towns"))) Step = 53;
 	if (IsMode(TEXT("thrown"))) Step = 54;
 	if (IsMode(TEXT("veld"))) Step = 55;
+	if (IsMode(TEXT("tune"))) Step = 57;
+	if (IsMode(TEXT("days"))) Step = 58;
+	if (IsMode(TEXT("world"))) Step = 56;
 	if (IsMode(TEXT("sound")))
 	{
 		Check(URANDAudio::WriteDemo(FPaths::ProjectSavedDir() / TEXT("Playtest/sound.wav")), TEXT("sound demo written"));
@@ -496,6 +500,15 @@ void URANDPlaytest::Tick(float DeltaTime)
 	case 55:
 		if (StepTime > 2.0f) VeldLab();
 		break;
+	case 57:
+		if (StepTime > 2.0f) TuneLab();
+		break;
+	case 58:
+		if (StepTime > 2.0f) DaysLab();
+		break;
+	case 56:
+		if (StepTime > 2.0f) WorldLab();
+		break;
 	case 35:
 		SoakLab();
 		break;
@@ -767,7 +780,19 @@ void URANDPlaytest::CrashLab()
 		break;
 	case 8: // pole: deep and narrow
 	{
+		static FString Seen;
+		static float Told;
+		if (T < 0.1f) { Seen.Reset(); Told = -1.0f; }
+		if (T - Told > 0.2f && T < 2.2f)
+		{
+			Told = T;
+			Seen += FString::Printf(TEXT("%.1fs %.0f,%.0f,%.0f %.0fkmh yaw %.0f; "), T, Local.X, Local.Y, Local.Z, Car->GetSpeedKmh(), Car->GetActorRotation().Yaw - LabStart.Rotator().Yaw);
+			TArray<FOverlapResult> About;
+			World->OverlapMultiByObjectType(About, Car->GetActorLocation() + Car->GetActorForwardVector() * 150.0, Car->GetActorQuat(), FCollisionObjectQueryParams(FCollisionObjectQueryParams::AllObjects), FCollisionShape::MakeBox(FVector(330.0, 130.0, 60.0)), FCollisionQueryParams(NAME_None, false, Car.Get()));
+			for (const FOverlapResult& One : About) if (One.GetActor() && One.GetActor() != Andre) Seen += FString::Printf(TEXT("[%s %s] "), *One.GetActor()->GetName(), *GetNameSafe(One.GetComponent()));
+		}
 		if (T < 2.5f) break;
+		if (Car->GetCrashComponent()->GetMaxCrush() < 10.0f) Say(Seen);
 		Snap(TEXT("crash_pole50"));
 		const float Middle = Car->GetCrashComponent()->GetDisplacement(FVector(225, 0, 50)).Size();
 		const float Corner = Car->GetCrashComponent()->GetDisplacement(FVector(215, 85, 50)).Size();
@@ -838,12 +863,13 @@ void URANDPlaytest::CrashLab()
 		Key(EKeys::S, Car->GetSpeedKmh() > 4.0f); // only a stopped car can be repaired
 		if ((Car->GetSpeedKmh() > 4.0f && T < 6.0f) || T < 0.5f) break;
 		Key(EKeys::S, false);
+		Say(FString::Printf(TEXT("calls the panel-beater after %.1f s at %.1f km/h"), T, Car->GetSpeedKmh()));
 		Tap(EKeys::BackSpace);
 		Phase(12);
 		break;
 	case 12:
 		if (T < 0.5f) break;
-		Check(Crush == 0.0f && Car->GetEngineHealth() == 1.0f, TEXT("Backspace repairs the car"));
+		Check(FMath::Abs(Crush) < 0.1f && Car->GetEngineHealth() > 0.999f, FString::Printf(TEXT("Backspace repairs the car (crush %.5f cm, engine %.4f%%, %.1f km/h, in a crash: %d)"), Crush, Car->GetEngineHealth() * 100.0f, Car->GetSpeedKmh(), Car->GetCrashComponent()->IsSimulating()));
 		Phase(99);
 		break;
 

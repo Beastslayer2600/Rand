@@ -5,6 +5,9 @@
 #include "Components/StaticMeshComponent.h"
 #include "RANDRoads.h"
 #include "RANDHome.h"
+#include "RANDEmpire.h"
+#include "RANDEveryday.h"
+#include "RANDOpenWorld.h"
 #include "RANDHomePlot.h"
 #include "RANDShop.h"
 #include "RANDStation.h"
@@ -303,6 +306,9 @@ TArray<FRANDPlace> URANDNavigatorComponent::GetPlaces() const
 		static const ERANDPlace Kinds[] = { ERANDPlace::Food, ERANDPlace::Medic, ERANDPlace::Guns, ERANDPlace::Clothes, ERANDPlace::Dealer, ERANDPlace::Workshop };
 		Add(Kinds[static_cast<int32>(It->Kind)], It->ShopName, It->GetLine(), It->GetDoor());
 	}
+	if (const URANDEmpire* Empire = URANDEmpire::Get(this)) Empire->AddPlaces(Out);
+	if (const URANDEveryday* Days = URANDEveryday::Get(this)) Days->AddPlaces(Out);
+	if (const URANDOpenWorld* Life = URANDOpenWorld::Get(this)) Life->AddPlaces(Out);
 	if (Car) Add(ERANDPlace::Car, TEXT("Your car"), TEXT("The nearest one that is yours."), Car->GetActorLocation());
 	return Out;
 }
@@ -325,6 +331,7 @@ bool URANDNavigatorComponent::CanLeave(FString& OutWhy) const
 	OutWhy.Reset();
 	if (Him->GetHealthComponent()->IsDead() || (HUD && HUD->IsInDialogue())) OutWhy = TEXT("Not now.");
 	else if (Him->GetWantedComponent()->GetHeatLevel(EAgency::SAPS) >= EHeatLevel::Wanted) OutWhy = TEXT("Not with the police behind you. Lose them first.");
+	else if (const URANDOpenWorld* Life = URANDOpenWorld::Get(this); Life && Life->GetStage() > 0 && (Life->GetNow() == ERANDHappening::Race || Life->GetNow() == ERANDHappening::Lift)) OutWhy = TEXT("Finish what you started first.");
 	else if (Steps && Steps->IsUrgent()) OutWhy = TEXT("Not while the clock is running on this job.");
 	else if (Him->GetVehicle() && Him->GetVehicle()->GetSpeedKmh() > 10.0f) OutWhy = TEXT("Stop the car first.");
 	else

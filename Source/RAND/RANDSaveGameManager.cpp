@@ -252,6 +252,9 @@ bool URANDSaveGameManager::SaveGame(bool bAuto)
 		Save->PlotPlan = Plot->GetPlan();
 		Save->PlotCoat = Plot->GetCoat();
 	}
+	if (const URANDEmpire* Empire = URANDEmpire::Get(this)) Save->Empire = Empire->GetState();
+	if (const URANDEveryday* Days = URANDEveryday::Get(this)) Save->Everyday = Days->GetState();
+	if (const URANDOpenWorld* Life = URANDOpenWorld::Get(this)) Save->World = Life->GetFound();
 	Save->Armour = Player->GetHealthComponent()->GetArmour();
 	Save->Kits = Player->Kits;
 	Save->Outfit = Player->GetOutfit();
@@ -328,6 +331,9 @@ bool URANDSaveGameManager::LoadGame(const FString& Slot)
 	}
 	// The house before the cars that stand in it.
 	if (ARANDHomePlot* Plot = ARANDHomePlot::Get(this)) Plot->Load(Save->PlotPlan, Save->PlotCoat);
+	if (URANDEmpire* Empire = URANDEmpire::Get(this)) Empire->Load(Save->Empire);
+	if (URANDEveryday* Days = URANDEveryday::Get(this)) Days->Load(Save->Everyday);
+	if (URANDOpenWorld* Life = URANDOpenWorld::Get(this)) Life->Load(Save->World);
 	if (URANDHomeComponent* Home = URANDHomeComponent::Get(this))
 	{
 		Home->Load(Save->HouseUpgrades, Save->HouseWalls);

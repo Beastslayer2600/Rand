@@ -116,8 +116,9 @@ namespace
 		case ERANDPlace::Side:    Color = RANDUI::Good; break;
 		case ERANDPlace::Home:    Color = RANDUI::Gold; break;
 		case ERANDPlace::ForSale: Color = RANDUI::Dim; break;
-		case ERANDPlace::Danger:  Color = DangerColor; break;
-		case ERANDPlace::Food: case ERANDPlace::Medic: case ERANDPlace::Clothes: case ERANDPlace::Workshop: case ERANDPlace::Dealer: Color = ShopColor; break;
+		case ERANDPlace::Danger: case ERANDPlace::Theirs: Color = DangerColor; break;
+		case ERANDPlace::Ours:    Color = RANDUI::Gold; break;
+		case ERANDPlace::Food: case ERANDPlace::Medic: case ERANDPlace::Clothes: case ERANDPlace::Workshop: case ERANDPlace::Dealer: case ERANDPlace::Petrol: Color = ShopColor; break;
 		default: break;
 		}
 		if (bPicked) Ink.Dot(At, Size * 1.75, HimColor, 24);
@@ -149,6 +150,21 @@ namespace
 		case ERANDPlace::Danger:
 			Ink.Shape(At, Size, 45.0f, { FVector2D(-1, -0.24), FVector2D(1, -0.24), FVector2D(1, 0.24), FVector2D(-1, 0.24) }, Color);
 			Ink.Shape(At, Size, -45.0f, { FVector2D(-1, -0.24), FVector2D(1, -0.24), FVector2D(1, 0.24), FVector2D(-1, 0.24) }, Color);
+			break;
+		case ERANDPlace::Ours: // a flag
+		case ERANDPlace::Theirs:
+			Ink.Shape(At, Size, 0.0f, { FVector2D(-0.65, -0.95), FVector2D(-0.4, -0.95), FVector2D(-0.4, 0.95), FVector2D(-0.65, 0.95) }, Color);
+			Ink.Shape(At, Size, 0.0f, { FVector2D(-0.4, -0.95), FVector2D(0.9, -0.45), FVector2D(-0.4, 0.1) }, Color);
+			break;
+		case ERANDPlace::Sight: // an eye
+			Ink.Shape(At, Size, 0.0f, { FVector2D(-1.0, 0.0), FVector2D(0.0, -0.6), FVector2D(1.0, 0.0), FVector2D(0.0, 0.6) }, Color);
+			Ink.Dot(At, Size * 0.3, FLinearColor(0.006f, 0.006f, 0.005f), 12);
+			break;
+		case ERANDPlace::Petrol: // a pump
+			Ink.Shape(At, Size, 0.0f, { FVector2D(-0.7, -0.9), FVector2D(0.25, -0.9), FVector2D(0.25, 0.9), FVector2D(-0.7, 0.9) }, Color);
+			Ink.Shape(At, Size, 0.0f, { FVector2D(-0.5, -0.65), FVector2D(0.05, -0.65), FVector2D(0.05, -0.15), FVector2D(-0.5, -0.15) }, FLinearColor(0.006f, 0.006f, 0.005f));
+			Ink.Stroke(At + FVector2D(0.3, 0.3) * Size, At + FVector2D(0.75, 0.3) * Size, Size * 0.18, Color);
+			Ink.Stroke(At + FVector2D(0.75, 0.35) * Size, At + FVector2D(0.75, -0.55) * Size, Size * 0.18, Color);
 			break;
 		case ERANDPlace::Food: // a basket
 			Ink.Shape(At, Size, 0.0f, { FVector2D(-0.95, -0.15), FVector2D(0.95, -0.15), FVector2D(0.65, 0.8), FVector2D(-0.65, 0.8) }, Color);

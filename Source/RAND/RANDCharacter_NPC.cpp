@@ -225,7 +225,7 @@ bool ARANDCharacter_NPC::IsHostile() const
 
 void ARANDCharacter_NPC::Enrage(float Seconds)
 {
-	if (NPCType != ENPCType::Criminal || HealthComponent->IsDead() || HealthComponent->bInvulnerable || DialogueComponent->HasDialogue()) return;
+	if (bFriend || NPCType != ENPCType::Criminal || HealthComponent->IsDead() || HealthComponent->bInvulnerable || DialogueComponent->HasDialogue()) return;
 	const double Until = GetWorld()->GetTimeSeconds() + Seconds;
 	if (bHunter)
 	{

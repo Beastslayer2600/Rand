@@ -41,6 +41,19 @@ struct FRANDCarWork
 	UPROPERTY() int32 Wing = 0;        // 1 a lip, 2 a tall one
 	UPROPERTY() bool bKit = false;     // splitter, skirts, diffuser
 	UPROPERTY() bool bScoop = false;
+
+	// Under the paint: RANDTune says what each of these does.
+	UPROPERTY() int32 Swap = 0;        // another engine
+	UPROPERTY() int32 Turbo = 0;
+	UPROPERTY() int32 Gearbox = 0;
+	UPROPERTY() int32 Drive = 0;       // 0 as built, else 1 + RANDTune::EDrive
+	UPROPERTY() int32 Light = 0;       // what has been thrown out of it
+	UPROPERTY() bool bForged = false;
+	UPROPERTY() bool bExhaust = false;
+	UPROPERTY() int32 TuneGearing = 0; // the spanner: nought is how it left the factory
+	UPROPERTY() int32 TuneBalance = 0;
+	UPROPERTY() int32 TuneBrakes = 0;
+	UPROPERTY() int32 TuneSprings = 0;
 };
 
 /** A car of his that outlives the session: bought, or parked in his garage. */
@@ -55,6 +68,8 @@ struct FRANDSavedCar
 	UPROPERTY() int32 TyreStage = 0;
 	UPROPERTY() FRANDCarWork Work;
 	UPROPERTY() FTransform At;
+	/** Of a full tank. */
+	UPROPERTY() float Fuel = 1.0f;
 	/** A car that belongs to the map is moved, not made again. */
 	UPROPERTY() FName MapName;
 };

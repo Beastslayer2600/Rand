@@ -25,6 +25,9 @@ public:
 	/** At a named TargetPoint, or in front of the player when the map has none. */
 	static ARANDWaypoint* Place(const UObject* WorldContext, FName Where, const FString& Prompt, const FLinearColor& Color);
 
+	/** The same, exactly there. */
+	static ARANDWaypoint* PlaceAt(const UObject* WorldContext, FTransform At, const FString& Prompt, const FLinearColor& Color);
+
 	DECLARE_MULTICAST_DELEGATE(FOnReached);
 	FOnReached OnReached;
 

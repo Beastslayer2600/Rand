@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "InputCoreTypes.h"
 #include "Subsystems/WorldSubsystem.h"
 #include "RANDPlaytest.generated.h"
 
@@ -101,6 +102,9 @@ private:
 	void TownsLab();
 	void ThrownLab();
 	void VeldLab();
+	void TuneLab();
+	void DaysLab();
+	void WorldLab();
 	int32 LabHits = 0;
 	void NewLook();
 	void PeopleLab();

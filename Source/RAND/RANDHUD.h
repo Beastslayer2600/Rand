@@ -126,6 +126,7 @@ private:
 	void OpenTitle();
 	void TogglePhone();
 	void OpenMap();
+	void OpenEmpire();
 	void Back();
 	void PageLeft();
 	void PageRight();

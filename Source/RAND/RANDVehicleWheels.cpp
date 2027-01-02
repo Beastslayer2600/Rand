@@ -2,6 +2,17 @@
 
 #include "RANDVehicleWheels.h"
 
+void URANDWheels::SetupVehicle(TUniquePtr<Chaos::FSimpleWheeledVehicle>& PVehicle)
+{
+	Super::SetupVehicle(PVehicle);
+	OwnWheels.Reset(PVehicle->Wheels.Num());
+	OwnSprings.Reset(PVehicle->Suspension.Num());
+	for (const Chaos::FSimpleWheelSim& Wheel : PVehicle->Wheels) OwnWheels.Add(Wheel.Setup());
+	for (const Chaos::FSimpleSuspensionSim& Spring : PVehicle->Suspension) OwnSprings.Add(Spring.Setup());
+	for (int32 i = 0; i < OwnWheels.Num(); ++i) PVehicle->Wheels[i].SetupPtr = &OwnWheels[i];
+	for (int32 i = 0; i < OwnSprings.Num(); ++i) PVehicle->Suspension[i].SetupPtr = &OwnSprings[i];
+}
+
 URANDWheelFront::URANDWheelFront()
 {
 	AxleType = EAxleType::Front;

@@ -72,7 +72,7 @@ void URANDMenuWidget::AddControls()
 {
 	AddLine(TEXT("CONTROLS"), 10.0f, RANDUI::Gold, true, 6.0f, 120);
 	AddLine(TEXT("WASD move    Mouse look    Shift sprint    Space jump\n")
-		TEXT("E talk, use, get in    M map    Tab phone    1 / 2 / 3 reply\n")
+		TEXT("E talk, use, get in    M map    J your city    Tab phone    1 / 2 / 3 reply\n")
 		TEXT("Right mouse aim    Left mouse fire    R reload    Wheel change gun    H put it away\n")
 		TEXT("In a car: W / S drive and brake, Space handbrake, R radio, F get out, Backspace repair\n")
 		TEXT("F5 save    F9 load    F6 go dark    F7 file taxes    Esc or P pause"), 11.0f, RANDUI::Dim, false, 0.0f);

@@ -252,8 +252,13 @@ void FRANDMixer::Render(float* Out, int32 Frames, const FRANDSoundState& S)
 
 		if (Rpm > 50.0f)
 		{
-			// Six cylinders fire three times a turn; the half orders under that are the growl.
-			EnginePhase += Rpm / 60.0 * 3.0 / Rate;
+			// Six cylinders fire three times a turn, four twice, ten five times; the half orders under that are the growl.
+			const float Beat = S.Beat;
+			EnginePhase += Rpm / 60.0 * Beat / Rate;
+			// The turbo whistles over it.
+			SpoolNow += Glide * 0.4f * (S.Spool - SpoolNow);
+			SpoolPhase += (1900.0 + 5200.0 * SpoolNow) / Rate;
+			Mix += SynthSin(SpoolPhase) * SpoolNow * SpoolNow * 0.016f;
 			float Wave = 0.0f;
 			for (int32 k = 1; k <= 6; ++k) Wave += SynthSin(EnginePhase * k) / (0.6f + 0.55f * k);
 			Wave += 0.55f * SynthSin(EnginePhase * 0.5) + 0.35f * SynthSin(EnginePhase * 1.5 + 0.2) + Noise() * (0.10f + 0.25f * Load);
@@ -390,6 +395,8 @@ void URANDAudio::TickComponent(float DeltaTime, ELevelTick TickType, FActorCompo
 	const ARANDVehicle* Car = Player->GetVehicle();
 	State.Rpm = Car ? Car->GetEngineRpm() : 0.0f;
 	State.Load = Car ? Car->GetEngineLoad() : 0.0f;
+	State.Beat = Car ? Car->GetBeat() : 3.0f;
+	State.Spool = Car ? FMath::Max(0.0f, Car->GetSpool()) : 0.0f;
 	State.Skid = Car ? Car->GetTyreSlip() : 0.0f;
 	State.Wind = Car ? FMath::Clamp(Car->GetSpeedKmh() / 160.0f, 0.0f, 1.0f) : 0.0f;
 	const URANDRadioComponent* Radio = Car ? Car->GetRadioComponent() : nullptr;

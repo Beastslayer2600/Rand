@@ -9,7 +9,7 @@
 class ARANDProperty;
 
 /** What a place on the map looks like. */
-enum class ERANDPlace : uint8 { Story, Side, Home, ForSale, Office, Taxi, Guns, Danger, Park, Car, Food, Medic, Clothes, Workshop, Dealer };
+enum class ERANDPlace : uint8 { Story, Side, Home, ForSale, Office, Taxi, Guns, Danger, Park, Car, Food, Medic, Clothes, Workshop, Dealer, Ours, Theirs, Sight, Petrol };
 
 struct FRANDPlace
 {

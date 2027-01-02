@@ -1,6 +1,7 @@
 // Copyright Fortitudo Studio. All Rights Reserved.
 
 #include "RANDGarage.h"
+#include "RANDTune.h"
 #include "RANDCars.h"
 #include "RANDCharacter.h"
 #include "RANDHome.h"
@@ -63,7 +64,7 @@ void RANDGarage::Open(ARANDVehicle& Car)
 {
 	const URANDHomeComponent* Home = URANDHomeComponent::Get(&Car);
 	const bool bHome = Home && Home->InGarage(Car.GetActorLocation());
-	URANDShopWidget::Show(&Car, FString(Car.GetInfo().Title), bHome && Home->Has(ERANDUpgrade::Workshop) ? TEXT("Your own workshop: a quarter off everything.") : TEXT("Engine, handling and looks. Look at the car while you choose."),
+	URANDShopWidget::Show(&Car, FString::Printf(TEXT("%s: %s"), Car.GetInfo().Title, *RANDTune::Sheet(Car)), bHome && Home->Has(ERANDUpgrade::Workshop) ? TEXT("Your own workshop: a quarter off everything.") : TEXT("Engine, handling and looks. Look at the car while you choose."),
 		[Which = TWeakObjectPtr<ARANDVehicle>(&Car), Page = MakeShared<int32>(Front)](TArray<FRANDOffer>& Out) { if (Which.IsValid()) Fill(*Which, Page, Out); });
 }
 
@@ -103,6 +104,7 @@ void RANDGarage::Fill(ARANDVehicle& Car, const TSharedRef<int32>& Page, TArray<F
 			if (!Which.IsValid()) return false;
 			Which->Work.*What = Value;
 			Which->ApplyWork();
+			if (What == &FRANDCarWork::Wing) Which->Rebuild(); // it presses on the back wheels
 			Said = Words;
 			return true;
 		});
@@ -113,6 +115,9 @@ void RANDGarage::Fill(ARANDVehicle& Car, const TSharedRef<int32>& Page, TArray<F
 	{
 		Add(FString::Printf(TEXT("Straighten the %s"), *Car.DisplayName), TEXT("Panels, glass, wheels and whatever is left of the engine."), Car.IsBent() ? FMath::Max(300.0f, Car.GetRepairCost()) : 0.0f, Car.IsBent() ? TEXT("") : TEXT("Nothing bent"),
 			[Which](FString& Said) { const bool bDone = Which.IsValid() && Which->Repair(); Said = bDone ? TEXT("Straight as the day it was made.") : TEXT("No room to work on it where it stands."); return bDone; });
+		Lead(TEXT("Under the bonnet >"), TEXT("Other motors, turbos, pistons, exhaust."), Bonnet);
+		Lead(TEXT("Gears, drive and weight >"), TEXT("Gearboxes, which wheels do the work, and what to throw out."), Driveline);
+		Lead(TEXT("Setup >"), TEXT("Gearing, balance, brakes and springs, by the turn of a spanner. Free."), Setup);
 		Lead(TEXT("Paint >"), TEXT("Eighteen colours, five finishes, racing stripes."), Paint);
 		Lead(TEXT("Body >"), TEXT("Wings, skirts, a bonnet scoop, and your own number plate."), Trim);
 		Lead(TEXT("Wheels, glass and lights >"), TEXT("Rims, tinted glass, and light under the car."), Wheels);
@@ -135,6 +140,9 @@ void RANDGarage::Fill(ARANDVehicle& Car, const TSharedRef<int32>& Page, TArray<F
 		Stage(TEXT("Suspension"), TEXT("Set up for corners: 5% more grip with every stage, on top of the tyres."), Car.Work.Springs, SpringPrices, TEXT("You'll feel the potholes now."), [](ARANDVehicle& One) { ++One.Work.Springs; });
 		Stage(TEXT("Roll cage"), TEXT("A crash hurts 20% less with every stage, and the engine lives longer."), Car.Work.Cage, CagePrices, TEXT("Ugly, and worth it."), [](ARANDVehicle& One) { ++One.Work.Cage; });
 	}
+	else if (*Page == Bonnet) RANDTune::FillEngine(Car, Add);
+	else if (*Page == Driveline) RANDTune::FillDriveline(Car, Add);
+	else if (*Page == Setup) RANDTune::FillSetup(Car, Add);
 	else if (*Page == Paint)
 	{
 		for (int32 i = 0; i < UE_ARRAY_COUNT(Finishes); ++i) Choose(FString::Printf(TEXT("Finish: %s"), *FString(Finishes[i].Name).ToLower()), TEXT("How the paint takes the light."), 7500.0f, &FRANDCarWork::Finish, i, TEXT("Walk round it once."));
@@ -165,6 +173,7 @@ void RANDGarage::Fill(ARANDVehicle& Car, const TSharedRef<int32>& Page, TArray<F
 				if (!Which.IsValid()) return false;
 				Which->Work.*What = !(Which->Work.*What);
 				Which->ApplyWork();
+				Which->Rebuild();
 				Said = Which->Work.*What ? TEXT("Fits like it was always there.") : TEXT("Off.");
 				return true;
 			});

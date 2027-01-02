@@ -43,7 +43,7 @@ class RAND_API ARANDVehicle : public AWheeledVehiclePawn, public IInteractable
 	GENERATED_BODY()
 
 public:
-	ARANDVehicle();
+	ARANDVehicle(const FObjectInitializer& Init = FObjectInitializer::Get());
 
 	virtual FText GetInteractionPrompt_Implementation() const override;
 	virtual void OnInteract_Implementation(AActor* Interactor) override;
@@ -95,6 +95,15 @@ public:
 	void SetPaint(const FLinearColor& Color);
 	/** Reads the stages into the engine and the tyres. */
 	void ApplyTuning() { ApplyMechanicalDamage(); }
+	/** After another engine, gearbox or anything else that changes what the car is: its physics is made again. Standing still. */
+	void Rebuild();
+	float GetTorque() const;
+	/** How hard the turbo blows, 0 to 1; less than nought when there is none. */
+	float GetSpool() const;
+	/** What is in the tank, 0 to 1. Empty, it coughs along. */
+	float Fuel = 1.0f;
+	/** Times it fires in one turn of the engine. */
+	float GetBeat() const { return Fires; }
 
 	FRANDSavedCar Describe() const;
 	/** Puts one of his cars back where it was, whole. */
@@ -220,6 +229,13 @@ private:
 	UPROPERTY() TObjectPtr<class UPointLightComponent> Glow;
 	float Boost = 0.0f;
 	bool bWantsBoost = false, bBoosting = false;
+	/** The turbo: how far it has spun up, and what the engine was last told to give. */
+	float Spool = 0.0f, Given = 0.0f;
+	int32 BrakesAt = 0;
+	float Blow = 0.0f, BlowFrom = 0.0f, BlowFull = 1.0f, Lag = 0.0f, Fires = 3.0f, FullTorque = 0.0f;
+	float SteerShare = 1.0f, HandShare = 1.0f, FrontGrip = 1.0f, RearGrip = 1.0f, FrontBrake = 1.0f, RearBrake = 1.0f;
+	void UpdateTurbo(float DeltaSeconds);
+	void GiveTorque();
 	void UpdateBoost(float DeltaSeconds);
 	/** One accident is one injury, however many things he hits before he stands still. */
 	double HurtAt = -100.0, ShovedAt = -100.0;
@@ -250,7 +266,6 @@ private:
 	void ConfigurePhysics();
 	/** The body, outline, weight and wheels of whichever model it is. */
 	void BecomeModel();
-	float GetTorque() const;
 	void ConfigureInputMappings();
 	void SetParkedState(bool bParked);
 	bool IsOnWheels() const;

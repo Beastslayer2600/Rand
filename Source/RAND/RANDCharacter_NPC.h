@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "TimerManager.h"
 #include "GameFramework/Character.h"
 #include "IInteractable.h"
 #include "WantedComponent.h"
@@ -89,6 +90,8 @@ public:
 
 	/** Sent for him by the other rank: comes after him whatever the police think, until HuntUntil. */
 	bool bHunter = false;
+	/** One of his own: never turns on him. */
+	bool bFriend = false;
 	double HuntUntil = 0.0;
 
 	/** What he has under his jacket, if it comes to that. */

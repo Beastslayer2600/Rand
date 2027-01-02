@@ -14,6 +14,7 @@ enum class ERANDSound : uint8 { Crash, Gun, Punch, Step, Door, Phone, Cash, Good
 struct FRANDSoundState
 {
 	std::atomic<float> Volume{ 0.8f };
+	std::atomic<float> Beat{ 3.0f }, Spool{ 0.0f };
 	std::atomic<float> Rpm{ 0.0f }, Load{ 0.0f };                 // the car he is in; 0 = none
 	std::atomic<float> Skid{ 0.0f }, Wind{ 0.0f }, Passing{ 0.0f };
 	std::atomic<float> Crowd{ 0.3f }, Traffic{ 0.5f }, Rain{ 0.0f };
@@ -37,6 +38,8 @@ private:
 	uint32 Seed = 22222;
 	double Clock = 0.0;
 	double EnginePhase = 0.0, SirenPhase = 0.0, HootPhase = 0.0, MusicClock = 0.0;
+	double SpoolPhase = 0.0;
+	float SpoolNow = 0.0f;
 	float Rpm = 0.0f, Load = 0.0f, Skid = 0.0f, Wind = 0.0f, Passing = 0.0f, Rain = 0.0f, Siren = 0.0f, Music = 0.0f;
 	float EngineLow = 0.0f, WindLow = 0.0f, Brown = 0.0f, PassLow = 0.0f, RainLow = 0.0f, RadioLow = 0.0f, RadioHigh = 0.0f, Murmur = 0.0f;
 	float HootAt = 4.0f, HootLeft = 0.0f, HootTone = 400.0f, HootGain = 0.0f;

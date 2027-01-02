@@ -9,6 +9,9 @@
 #include "RANDCareerComponent.h"
 #include "RANDInventoryComponent.h"
 #include "RANDCars.h"
+#include "RANDEmpire.h"
+#include "RANDEveryday.h"
+#include "RANDOpenWorld.h"
 #include "RANDSaveGame.generated.h"
 
 UCLASS()
@@ -78,6 +81,10 @@ public:
 	/** What he has built in Parktown: a letter for every square. */
 	UPROPERTY() FString PlotPlan;
 	UPROPERTY() int32 PlotCoat = 0;
+	/** Who holds which part of town, and what he has seen and found. */
+	UPROPERTY() FRANDEmpireState Empire;
+	UPROPERTY() FRANDEverydayState Everyday;
+	UPROPERTY() FRANDWorldFound World;
 	UPROPERTY() float Armour = 0.0f;
 	UPROPERTY() int32 Kits = 0;
 	UPROPERTY() int32 Outfit = 0;

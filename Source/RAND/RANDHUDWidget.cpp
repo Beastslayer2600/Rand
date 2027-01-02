@@ -1,6 +1,7 @@
 ﻿// Copyright Fortitudo Studio. All Rights Reserved.
 
 #include "RANDHUDWidget.h"
+#include "TextureResource.h"
 #include "RANDCharacter.h"
 #include "HealthComponent.h"
 #include "InteractionComponent.h"
@@ -645,6 +646,8 @@ void URANDHUDWidget::UpdateGear()
 	if (const ARANDVehicle* Car = Player->GetVehicle()) 
 	{
 		Line = FString::Printf(TEXT("%.0f km/h"), Car->GetSpeedKmh());
+		Line += Car->Fuel > 0.0f ? FString::Printf(TEXT("   petrol %.0f%%"), FMath::CeilToFloat(Car->Fuel * 100.0f)) : FString(TEXT("   NO PETROL"));
+		if (Car->GetSpool() >= 0.0f) Line += FString::Printf(TEXT("   boost %.1f bar"), 1.3f * Car->GetSpool());
 		if (Car->IsHandbrakeOn()) Line += TEXT("   HANDBRAKE");
 		if (Car->GetEngineHealth() <= 0.0f) Line += TEXT("   Engine dead  [Backspace] repair");
 		else if (Car->GetEngineHealth() < 0.99f) Line += FString::Printf(TEXT("   Engine %.0f%%"), Car->GetEngineHealth() * 100.0f);

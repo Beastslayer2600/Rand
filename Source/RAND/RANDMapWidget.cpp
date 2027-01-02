@@ -101,8 +101,8 @@ void URANDMapWidget::FillList()
 	for (int32 i = 0; i < Places.Num(); ++i)
 	{
 		const float Metres = Him ? static_cast<float>(FVector::Dist2D(Him->GetActorLocation(), Places[i].At) / 100.0) : 0.0f;
-		const FLinearColor Color = Places[i].Kind == ERANDPlace::Story || Places[i].Kind == ERANDPlace::Home ? RANDUI::Gold : Places[i].Kind == ERANDPlace::Side ? RANDUI::Good
-			: Places[i].Kind == ERANDPlace::Danger ? RANDUI::Bad : RANDUI::Paper;
+		const FLinearColor Color = Places[i].Kind == ERANDPlace::Story || Places[i].Kind == ERANDPlace::Home || Places[i].Kind == ERANDPlace::Ours ? RANDUI::Gold : Places[i].Kind == ERANDPlace::Side ? RANDUI::Good
+			: Places[i].Kind == ERANDPlace::Danger || Places[i].Kind == ERANDPlace::Theirs ? RANDUI::Bad : RANDUI::Paper;
 		URANDPlaceButton* Row = Cast<URANDPlaceButton>(MakeButton(URANDPlaceButton::StaticClass(),
 			RANDUI::Text(WidgetTree, FString::Printf(TEXT("%s   %.0f m"), *Places[i].Name, Metres), 14.0f, Color, true), false));
 		Row->Index = i;

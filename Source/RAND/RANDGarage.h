@@ -20,7 +20,7 @@ namespace RANDGarage
 	RAND_API void Open(ARANDVehicle& Car);
 
 	/** The pages of the list. */
-	enum { Front, Paint, Trim, Wheels, Num };
+	enum { Front, Paint, Trim, Wheels, Bonnet, Driveline, Setup, Num };
 	/** The rows of one page. Page is where the rows that lead to another page write which. */
 	RAND_API void Fill(ARANDVehicle& Car, const TSharedRef<int32>& Page, TArray<FRANDOffer>& Out);
 	/** The looks that Work asks for, put on the parts of a car. */

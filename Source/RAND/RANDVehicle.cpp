@@ -2,6 +2,8 @@
 
 #include "RANDVehicle.h"
 #include "RANDGarage.h"
+#include "RANDTune.h"
+#include "RANDEveryday.h"
 #include "Components/PointLightComponent.h"
 #include "Components/TextRenderComponent.h"
 #include "RANDVehicleWheels.h"
@@ -56,7 +58,8 @@ namespace
 	constexpr float LockedGrip = 1.44f; // the handbrake still breaks the tail loose
 }
 
-ARANDVehicle::ARANDVehicle()
+ARANDVehicle::ARANDVehicle(const FObjectInitializer& Init)
+	: Super(Init.SetDefaultSubobjectClass<URANDWheels>(AWheeledVehiclePawn::VehicleMovementComponentName))
 {
 	PrimaryActorTick.bCanEverTick = true;
 
@@ -167,48 +170,67 @@ UChaosWheeledVehicleMovementComponent* ARANDVehicle::Wheels() const
 void ARANDVehicle::ConfigurePhysics()
 {
 	UChaosWheeledVehicleMovementComponent* Move = Wheels();
+	const RANDTune::FSpec Spec = RANDTune::Of(Model, Work, EngineStage);
+	FullTorque = Spec.Torque;
+	Blow = Spec.Blow;
+	BlowFrom = Spec.BlowFrom;
+	BlowFull = Spec.BlowFull;
+	Lag = Spec.Lag;
+	Fires = Spec.Beat;
+	SteerShare = Spec.Steer;
+	HandShare = Spec.Hands;
+	FrontGrip = Spec.FrontGrip;
+	RearGrip = Spec.RearGrip;
+	FrontBrake = Spec.FrontBrake;
+	RearBrake = Spec.RearBrake;
+	BrakesAt = Work.Brakes;
+
 	Move->ChassisHeight = 144.0f;
-	Move->DragCoefficient = 0.31f;
+	Move->DragCoefficient = Spec.Drag;
+	Move->DownforceCoefficient = Spec.Downforce;
 	Move->bLegacyWheelFrictionPosition = true;
 
+	static const TSubclassOf<UChaosVehicleWheel> Fronts[] = { URANDWheelFrontSoft::StaticClass(), URANDWheelFront::StaticClass(), URANDWheelFrontHeavy::StaticClass(), URANDWheelFrontHard::StaticClass() };
+	static const TSubclassOf<UChaosVehicleWheel> Rears[] = { URANDWheelRearSoft::StaticClass(), URANDWheelRear::StaticClass(), URANDWheelRearHeavy::StaticClass(), URANDWheelRearHard::StaticClass() };
 	Move->WheelSetups.SetNum(4);
 	for (int32 i = 0; i < 4; ++i)
 	{
-		const bool bHeavy = GetInfo().Mass > 1700.0f;
-		Move->WheelSetups[i].WheelClass = i < 2 ? (bHeavy ? URANDWheelFrontHeavy::StaticClass() : URANDWheelFront::StaticClass())
-			: (bHeavy ? URANDWheelRearHeavy::StaticClass() : URANDWheelRear::StaticClass());
+		Move->WheelSetups[i].WheelClass = i < 2 ? Fronts[Spec.Springs] : Rears[Spec.Springs];
 		Move->WheelSetups[i].BoneName = WheelBones[i];
 		Move->WheelSetups[i].AdditionalOffset = FVector::ZeroVector;
 	}
 
-	// A real coupe's mass, balance and rotational inertia (the inertia factors undo
+	// A real car's mass, balance and rotational inertia (the inertia factors undo
 	// Chaos deriving it from the cabin box instead of the whole car).
-	Move->Mass = GetInfo().Mass;
+	Move->Mass = Spec.Mass;
 	Move->bEnableCenterOfMassOverride = true;
-	Move->CenterOfMassOverride = FVector(5.0f, 0.0f, GetInfo().Balance);
+	Move->CenterOfMassOverride = FVector(Spec.Forward, 0.0f, Spec.High);
 	Move->InertiaTensorScale = FVector(1.7f, 4.6f, 3.6f);
 
-	Move->EngineSetup.MaxTorque = GetInfo().Torque;
-	Move->EngineSetup.MaxRPM = 7000.0f;
+	Move->DifferentialSetup.DifferentialType = Spec.Drive == RANDTune::EDrive::Front ? EVehicleDifferential::FrontWheelDrive : Spec.Drive == RANDTune::EDrive::All ? EVehicleDifferential::AllWheelDrive : EVehicleDifferential::RearWheelDrive;
+	Move->DifferentialSetup.FrontRearSplit = Spec.ToRear;
+
+	Move->EngineSetup.MaxTorque = Spec.Torque;
+	Move->EngineSetup.MaxRPM = Spec.Redline;
 	Move->EngineSetup.EngineIdleRPM = 900.0f;
 	Move->EngineSetup.EngineBrakeEffect = 0.25f;
 	Move->EngineSetup.EngineRevUpMOI = 5.0f;
 	Move->EngineSetup.EngineRevDownRate = 600.0f;
 	FRichCurve* Torque = Move->EngineSetup.TorqueCurve.GetRichCurve();
 	Torque->Reset();
-	Torque->AddKey(0.0f, 0.75f);
-	Torque->AddKey(2500.0f, 0.95f);
-	Torque->AddKey(4500.0f, 1.0f);
-	Torque->AddKey(7000.0f, 0.75f);
+	Torque->AddKey(0.0f, Spec.Curve[0]);
+	Torque->AddKey(Spec.Redline * 0.357f, Spec.Curve[1]);
+	Torque->AddKey(Spec.Redline * 0.643f, Spec.Curve[2]);
+	Torque->AddKey(Spec.Redline, Spec.Curve[3]);
 
 	Move->TransmissionSetup.bUseAutomaticGears = true;
 	Move->TransmissionSetup.bUseAutoReverse = true;
-	Move->TransmissionSetup.FinalRatio = 2.81f;
-	Move->TransmissionSetup.ChangeUpRPM = 6000.0f;
-	Move->TransmissionSetup.ChangeDownRPM = 2000.0f;
-	Move->TransmissionSetup.GearChangeTime = 0.2f;
+	Move->TransmissionSetup.FinalRatio = Spec.Final;
+	Move->TransmissionSetup.ChangeUpRPM = Spec.Redline * 0.857f;
+	Move->TransmissionSetup.ChangeDownRPM = Spec.Redline * 0.286f;
+	Move->TransmissionSetup.GearChangeTime = Spec.ChangeTime;
 	Move->TransmissionSetup.TransmissionEfficiency = 0.9f;
-	Move->TransmissionSetup.ForwardGearRatios = { 4.25f, 2.52f, 1.66f, 1.22f, 1.0f };
+	Move->TransmissionSetup.ForwardGearRatios = Spec.Gears;
 	Move->TransmissionSetup.ReverseGearRatios = { 4.04f };
 
 	Move->SteeringSetup.SteeringType = ESteeringType::Ackermann;
@@ -287,7 +309,36 @@ void ARANDVehicle::BecomeModel()
 	Wheels()->RecreatePhysicsState();
 }
 
-float ARANDVehicle::GetTorque() const { return GetInfo().Torque * (1.0f + 0.18f * EngineStage); }
+float ARANDVehicle::GetTorque() const { return FullTorque; }
+
+void ARANDVehicle::Rebuild()
+{
+	ConfigurePhysics();
+	Wheels()->RecreatePhysicsState();
+	Wheels()->SetTargetGear(0, true); // the new gearbox is in neutral: say so, or it is never told to leave it
+	Spool = 0.0f;
+	ApplyMechanicalDamage();
+	if (!IsOccupied()) SetParkedState(true);
+}
+
+float ARANDVehicle::GetSpool() const { return Blow > 0.0f ? Spool : -1.0f; }
+
+void ARANDVehicle::UpdateTurbo(float DeltaSeconds)
+{
+	if (Blow <= 0.0f) return;
+	// Exhaust drives it: nothing without revs and an open throttle, and it takes its time.
+	const float Want = Wheels()->GetThrottleInput() > 0.1f ? FMath::Clamp((Wheels()->GetEngineRotationSpeed() - BlowFrom) / FMath::Max(1.0f, BlowFull - BlowFrom), 0.0f, 1.0f) : 0.0f;
+	Spool = FMath::FInterpTo(Spool, Want, DeltaSeconds, 1.0f / FMath::Max(Want > Spool ? Lag : 0.18f, 0.03f));
+	GiveTorque();
+}
+
+void ARANDVehicle::GiveTorque()
+{
+	const float Now = FullTorque * (1.0f + Blow * Spool) * EngineHealth * (bBoosting ? 1.75f : 1.0f) * (Fuel > 0.0f ? 1.0f : 0.16f);
+	if (FMath::Abs(Now - Given) < 0.01f * FullTorque) return;
+	Given = Now;
+	Wheels()->SetMaxEngineTorque(Now);
+}
 
 void ARANDVehicle::SetPaint(const FLinearColor& Color)
 {
@@ -308,8 +359,9 @@ void ARANDVehicle::ForgetWork()
 {
 	EngineStage = TyreStage = 0;
 	Work = FRANDCarWork();
+	Fuel = 1.0f;
 	SetPaint(PaintAtFirst);
-	ApplyTuning();
+	Rebuild();
 	ApplyWork();
 }
 
@@ -441,6 +493,7 @@ FRANDSavedCar ARANDVehicle::Describe() const
 	Out.EngineStage = EngineStage;
 	Out.TyreStage = TyreStage;
 	Out.Work = Work;
+	Out.Fuel = Fuel;
 	Out.At = FTransform(FRotator(0.0f, GetActorRotation().Yaw, 0.0f), GetActorLocation());
 	if (HasAnyFlags(RF_WasLoaded)) Out.MapName = GetFName();
 	return Out;
@@ -468,7 +521,8 @@ ARANDVehicle* ARANDVehicle::Restore(UWorld* World, const FRANDSavedCar& Saved)
 	Car->EngineStage = FMath::Clamp(Saved.EngineStage, 0, MaxStage);
 	Car->TyreStage = FMath::Clamp(Saved.TyreStage, 0, MaxStage);
 	Car->Work = Saved.Work;
-	Car->ApplyTuning();
+	Car->Fuel = FMath::Clamp(Saved.Fuel, 0.0f, 1.0f);
+	Car->Rebuild();
 	Car->ApplyWork();
 	Car->Boost = Car->GetBoostFull();
 	Car->bOwned = Car->bKept = true;
@@ -575,6 +629,7 @@ void ARANDVehicle::Tick(float DeltaSeconds)
 	StrikePedestrians();
 	LastVelocity = GetVelocity();
 	UpdateBoost(DeltaSeconds);
+	if (DriverCharacter) UpdateTurbo(DeltaSeconds);
 	if (Extras.Num() + Plates.Num() > 0 && Crash->GetMaxCrush() > 30.0f)
 	{
 		// A bent car has lost its trimmings; the panel-beater puts them back.
@@ -684,10 +739,10 @@ void ARANDVehicle::UpdateSteering(float DeltaSeconds)
 {
 	// Hands, not a switch: a quarter of a second to the stop, quicker back.
 	const bool bUnwinding = SteerInput * SteerWheel < 0.0f || FMath::Abs(SteerInput) < 0.1f;
-	SteerWheel = FMath::FInterpConstantTo(SteerWheel, SteerInput, DeltaSeconds, bUnwinding ? 7.0f : 4.0f);
+	SteerWheel = FMath::FInterpConstantTo(SteerWheel, SteerInput, DeltaSeconds, (bUnwinding ? 7.0f : 4.0f) * HandShare);
 
 	const float Speed = GetActorTransform().InverseTransformVectorNoScale(GetVelocity()).Size2D() * 0.036f;
-	const float Limit = GetSteerLimit();
+	const float Limit = FMath::Min(35.0f, GetSteerLimit() * SteerShare);
 
 	// Sideways, the wheels have to point where the car is going, not where it is facing.
 	// Hands off, castor pulls them there; steering into the slide adds to it; asking for
@@ -717,7 +772,7 @@ void ARANDVehicle::ApplyGrip()
 	for (int32 i = 0; i < 4; ++i)
 	{
 		const float Bent = FMath::Clamp(WheelShift[i].Size() / 35.0f, 0.0f, 1.0f);
-		Wheels()->SetWheelFrictionMultiplier(i, Rubber * (bHandbrake && i >= 2 ? LockedGrip : TyreGrip[i]) * (1.0f - 0.6f * Bent));
+		Wheels()->SetWheelFrictionMultiplier(i, Rubber * (i < 2 ? FrontGrip : RearGrip) * (bHandbrake && i >= 2 ? LockedGrip : TyreGrip[i]) * (1.0f - 0.6f * Bent));
 	}
 }
 
@@ -736,6 +791,7 @@ void ARANDVehicle::OnInteract_Implementation(AActor* Interactor)
 	APlayerController* PC = Character ? Cast<APlayerController>(Character->GetController()) : nullptr;
 	if (!PC || IsOccupied()) return;
 
+	SetLifeSpan(0.0f); // whoever was coming to fetch it is too late
 	DriverCharacter = Character;
 	SavedController = PC;
 
@@ -867,7 +923,7 @@ void ARANDVehicle::UpdateBoost(float DeltaSeconds)
 	if (Boost <= 0.0f) bWantsBoost = false; // he has to press again
 	if (bNow == bBoosting) return;
 	bBoosting = bNow;
-	Wheels()->SetMaxEngineTorque(GetTorque() * EngineHealth * (bBoosting ? 1.75f : 1.0f));
+	GiveTorque();
 }
 
 void ARANDVehicle::Look(const FInputActionValue& Value)
@@ -970,13 +1026,15 @@ void ARANDVehicle::ApplyMechanicalDamage()
 	UChaosWheeledVehicleMovementComponent* Move = Wheels();
 	const float Radiator = Crash->GetDisplacement(FVector(215.0f, 0.0f, 50.0f)).Size();
 	EngineHealth = 1.0f - FMath::Clamp((Radiator - 15.0f - 8.0f * Work.Cage) / 45.0f, 0.0f, 1.0f);
-	Move->SetMaxEngineTorque(GetTorque() * EngineHealth);
+	FullTorque = RANDTune::Of(Model, Work, EngineStage).Torque;
 	bBoosting = false;
+	Given = -1.0f;
+	GiveTorque();
 	for (int32 i = 0; i < 4 && i < Move->Wheels.Num(); ++i)
 	{
 		const UChaosVehicleWheel* Was = Move->Wheels[i] ? Move->Wheels[i]->GetClass()->GetDefaultObject<UChaosVehicleWheel>() : nullptr;
 		if (!Was) continue;
-		Move->SetWheelMaxBrakeTorque(i, Was->MaxBrakeTorque * (1.0f + 0.18f * Work.Brakes));
+		Move->SetWheelMaxBrakeTorque(i, Was->MaxBrakeTorque * (i < 2 ? FrontBrake : RearBrake) * (1.0f + 0.18f * Work.Brakes) / (1.0f + 0.18f * BrakesAt));
 	}
 
 	for (int32 i = 0; i < 4; ++i)
@@ -1015,7 +1073,8 @@ bool ARANDVehicle::IsBent() const { return Crash->GetMaxCrush() > 1.5f || Engine
 
 float ARANDVehicle::GetRepairCost() const
 {
-	return 1500.0f + Crash->GetMaxCrush() * 100.0f + (EngineHealth <= 0.0f ? 10000.0f : 0.0f);
+	const URANDEveryday* Days = URANDEveryday::Get(this);
+	return (1500.0f + Crash->GetMaxCrush() * 100.0f + (EngineHealth <= 0.0f ? 10000.0f : 0.0f)) * (bKept && Days && Days->IsInsured() ? 0.3f : 1.0f);
 }
 
 bool ARANDVehicle::FindRoomFor(FVector& OutLocation, int32 Tries, bool bWholeCars) const

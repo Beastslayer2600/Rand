@@ -42,7 +42,13 @@ ARANDWaypoint* ARANDWaypoint::Place(const UObject* WorldContext, FName Where, co
 	if (!World || !Player) return nullptr;
 	FTransform At(FRotator::ZeroRotator, Player->GetActorLocation() + Player->GetActorForwardVector() * 2500.0f);
 	if (const AActor* Spot = URANDMissionManager::FindPlace(WorldContext, Where)) At = FTransform(Spot->GetActorRotation(), Spot->GetActorLocation());
+	return PlaceAt(WorldContext, At, Prompt, Color);
+}
 
+ARANDWaypoint* ARANDWaypoint::PlaceAt(const UObject* WorldContext, FTransform At, const FString& Prompt, const FLinearColor& Color)
+{
+	UWorld* World = WorldContext->GetWorld();
+	if (!World) return nullptr;
 	FHitResult Ground;
 	if (World->LineTraceSingleByObjectType(Ground, At.GetLocation() + FVector(0, 0, 50), At.GetLocation() - FVector(0, 0, 800), FCollisionObjectQueryParams(ECC_WorldStatic)))
 	{
