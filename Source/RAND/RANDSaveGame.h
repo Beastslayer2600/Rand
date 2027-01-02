@@ -50,6 +50,8 @@ public:
 	UPROPERTY() FGuid Run;
 	UPROPERTY() bool bEndingShown = false;
 	UPROPERTY() int32 Dirt = 0;
+	UPROPERTY() TArray<FName> Facts;
+	UPROPERTY() TArray<FRANDEvidence> Evidence;
 	UPROPERTY() int32 DarkUntilDay = 0;
 	UPROPERTY() int32 DarkUntilHour = 0;
 	UPROPERTY() bool bFiledThisWeek = false;

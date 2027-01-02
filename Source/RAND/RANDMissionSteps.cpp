@@ -1,6 +1,7 @@
 // Copyright Fortitudo Studio. All Rights Reserved.
 
 #include "RANDMissionSteps.h"
+#include "RANDWeatherComponent.h"
 #include "DialogueComponent.h"
 #include "HealthComponent.h"
 #include "RANDAct3Director.h"
@@ -10,6 +11,9 @@
 #include "RANDGameMode.h"
 #include "RANDHUD.h"
 #include "RANDMissionManager.h"
+#include "RANDNPCAIController.h"
+#include "RANDVehicle.h"
+#include "RANDWantedResponseComponent.h"
 #include "RANDPhoneWidget.h"
 #include "RANDUIStyle.h"
 #include "RANDWaypoint.h"
@@ -39,10 +43,18 @@ FRANDStep FRANDStep::Hide(const FString& Who, const FString& CaughtText)
 	FRANDStep S; S.Kind = LoseHeat; S.Text = TEXT("Lose the police: get out of their sight and stay out"); S.Who = Who; S.LateText = CaughtText; return S;
 }
 
+FRANDStep FRANDStep::Meet(const FString& Text, const FString& Who, FName Place, TArray<FRANDSaid> Scene, TFunction<void(FName)> OnAnswer)
+{
+	FRANDStep S; S.Kind = Talk; S.Text = Text; S.Who = Who; S.Place = Place; S.Scene = MoveTemp(Scene); S.OnAnswer = MoveTemp(OnAnswer); return S;
+}
+FRANDStep FRANDStep::Till(const FString& Text, TFunction<bool()> Done, TFunction<FString()> Failed, TFunction<AActor*()> Marker, TFunction<FString()> Note)
+{
+	FRANDStep S; S.Kind = Until; S.Text = Text; S.Done = MoveTemp(Done); S.Failed = MoveTemp(Failed); S.Marker = MoveTemp(Marker); S.Note = MoveTemp(Note); return S;
+}
+
 URANDMissionSteps::URANDMissionSteps()
 {
 	PrimaryComponentTick.bCanEverTick = true;
-	PrimaryComponentTick.TickGroup = TG_PrePhysics; // it may remove cars and people: never while the physics is using them
 	PrimaryComponentTick.TickInterval = 0.1f;
 }
 
@@ -61,7 +73,8 @@ void URANDMissionSteps::Begin(FName MissionID, const FString& Name, TArray<FRAND
 	Mission = MissionID;
 	Steps = MoveTemp(InSteps);
 	Current = 0;
-	TimesLate = TimesCaught = 0;
+	TimesLate = TimesCaught = TimesFailed = 0;
+	bHelped = false;
 
 	FRANDMission M;
 	M.MissionID = MissionID;
@@ -84,11 +97,23 @@ void URANDMissionSteps::Append(const FRANDStep& Step)
 	if (URANDMissionManager* Missions = URANDMissionManager::Get(this)) Missions->AddObjective(Mission, FText::FromString(Step.Text));
 }
 
+bool URANDMissionSteps::Pass()
+{
+	if (bRetrying || StepAge < 2.0f || !Steps.IsValidIndex(Current) || Steps[Current].Kind != FRANDStep::Until || (!Steps[Current].Marker && !Steps[Current].Failed)) return false;
+	FinishStep();
+	return true;
+}
+
 void URANDMissionSteps::Cancel()
 {
 	GetWorld()->GetTimerManager().ClearTimer(NextTimer);
 	if (URANDMissionManager* Missions = URANDMissionManager::Get(this)) Missions->SetPending(NAME_None);
+	GetWorld()->GetTimerManager().ClearTimer(RetryTimer);
+	bRetrying = false;
+	if (const ARANDGameMode* GM = GetWorld()->GetAuthGameMode<ARANDGameMode>(); GM && GM->GetWeatherComponent()) GM->GetWeatherComponent()->HoldPower(INDEX_NONE);
+	StopClock();
 	ClearProps();
+	DropCast(INDEX_NONE);
 	Current = INDEX_NONE;
 	Mission = NAME_None;
 	Steps.Reset();
@@ -99,6 +124,7 @@ void URANDMissionSteps::ClearProps()
 	TimeLeft = -1.0f;
 	StepAge = 0.0f;
 	bCaught = false;
+	Note.Reset();
 	if (IsValid(Speaker))
 	{
 		// Said their piece: they go about their day.
@@ -112,6 +138,67 @@ void URANDMissionSteps::ClearProps()
 	Speaker = nullptr;
 	if (IsValid(Point)) Point->Destroy();
 	Point = nullptr;
+}
+
+void URANDMissionSteps::Keep(AActor* Thing)
+{
+	if (!Thing) return;
+	Props.Add(Thing);
+	PropStep.Add(Current);
+}
+
+void URANDMissionSteps::LetGo(AActor* Thing)
+{
+	const int32 i = Props.IndexOfByKey(Thing);
+	if (i != INDEX_NONE)
+	{
+		Props.RemoveAt(i);
+		PropStep.RemoveAt(i);
+	}
+	if (ARANDCharacter_NPC* One = Cast<ARANDCharacter_NPC>(Thing)) { One->CalmDown(); One->WalkOff(); }
+	else if (Thing) Thing->SetLifeSpan(Thing->WasRecentlyRendered(1.0f) ? 45.0f : 2.0f);
+}
+
+void URANDMissionSteps::DropCast(int32 FromStep)
+{
+	const ARANDCharacter* Player = ARANDCharacter::Get(this);
+	for (int32 i = Props.Num() - 1; i >= 0; --i)
+	{
+		if (PropStep[i] < FromStep) continue;
+		AActor* Thing = Props[i].Get();
+		Props.RemoveAt(i);
+		PropStep.RemoveAt(i);
+		// Never the seat from under him.
+		if (Thing && !(Player && Player->GetVehicle() == Thing)) Thing->Destroy();
+	}
+}
+
+TArray<TWeakObjectPtr<ARANDCharacter_NPC>> URANDMissionSteps::PlaceCrew(const FTransform& Where, TConstArrayView<FVector> Posts, TConstArrayView<ERANDGun> Guns, const TCHAR* Name, float Leash, bool bMen)
+{
+	TArray<TWeakObjectPtr<ARANDCharacter_NPC>> Out;
+	for (int32 i = 0; i < Posts.Num(); ++i)
+	{
+		FActorSpawnParameters Params;
+		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn;
+		const FVector Spot = Where.TransformPosition(Posts[i]);
+		ARANDCharacter_NPC* Man = GetWorld()->SpawnActor<ARANDCharacter_NPC>(ARANDCharacter_NPC::StaticClass(), FVector(Spot.X, Spot.Y, 114.0), FRotator(0.0f, FMath::FRandRange(0.0f, 360.0f), 0.0f), Params);
+		if (!Man) continue;
+		Man->AssignLanguageFromDistrict(EDistrict::ParkStation);
+		Man->SetIdentity(Name, ENPCType::Criminal, !bMen);
+		if (Guns.Num() > 0) Man->Carries = Guns[i % Guns.Num()];
+		Man->Leash = Leash;
+		if (ARANDNPCAIController* AI = Cast<ARANDNPCAIController>(Man->GetController())) AI->PatrolRadius = 260.0f;
+		Keep(Man);
+		Out.Add(Man);
+	}
+	return Out;
+}
+
+int32 URANDMissionSteps::CountStanding(const TArray<TWeakObjectPtr<ARANDCharacter_NPC>>& Crew)
+{
+	int32 Out = 0;
+	for (const TWeakObjectPtr<ARANDCharacter_NPC>& One : Crew) Out += One.IsValid() && !One->GetHealthComponent()->IsDead();
+	return Out;
 }
 
 void URANDMissionSteps::StartStep()
@@ -149,7 +236,30 @@ void URANDMissionSteps::StartStep()
 		Step.Line.ParseIntoArray(Lines, TEXT("|"));
 		URANDDialogueComponent* Dialogue = Speaker->GetDialogueComponent();
 		Dialogue->DialogueLines.Reset();
-		for (int32 i = 0; i < Lines.Num(); ++i)
+		for (int32 i = 0; i < Step.Scene.Num(); ++i)
+		{
+			const FRANDSaid& Said = Step.Scene[i];
+			FRANDDialogueLine L;
+			L.Speaker = Said.Who.IsEmpty() ? Step.Who : Said.Who;
+			L.Line = FText::FromString(Said.Line);
+			for (const FRANDSaid::FAnswer& Answer : Said.Answers)
+			{
+				FRANDDialogueChoice Choice;
+				Choice.ChoiceText = FText::FromString(Answer.Words);
+				Choice.NextLineIndex = Answer.Next;
+				Choice.ActionId = Answer.Id;
+				L.Choices.Add(Choice);
+			}
+			if (Said.Answers.IsEmpty() && i + 1 < Step.Scene.Num())
+			{
+				FRANDDialogueChoice Next;
+				Next.ChoiceText = NSLOCTEXT("RANDMission", "GoOn", "Go on.");
+				Next.NextLineIndex = i + 1;
+				L.Choices.Add(Next);
+			}
+			Dialogue->DialogueLines.Add(L);
+		}
+		for (int32 i = 0; Step.Scene.IsEmpty() && i < Lines.Num(); ++i)
 		{
 			FRANDDialogueLine L;
 			L.Speaker = Step.Who;
@@ -164,6 +274,7 @@ void URANDMissionSteps::StartStep()
 			Dialogue->DialogueLines.Add(L);
 		}
 		Dialogue->OnDialogueEnded.AddUniqueDynamic(this, &URANDMissionSteps::HandleTalkEnded);
+		Dialogue->OnChoice.AddUniqueDynamic(this, &URANDMissionSteps::HandleAnswer);
 		Missions->SetObjectiveTarget(Speaker);
 	}
 	else if (Step.Kind == FRANDStep::GoTo || Step.Kind == FRANDStep::PickUp)
@@ -173,14 +284,57 @@ void URANDMissionSteps::StartStep()
 		if (Step.Seconds > 0.0f) TimeLeft = Step.Seconds;
 		Missions->SetObjectiveTarget(Point);
 	}
-	else
+	if (Step.OnStart) Step.OnStart();
+	if (Step.Kind == FRANDStep::LoseHeat)
 	{
-		if (Step.OnStart) Step.OnStart();
-		if (Step.Kind == FRANDStep::LoseHeat) ARANDHUD::Banner(this, TEXT("They saw you"), TEXT("Get out of their sight and stay out"), RANDUI::Bad);
+		ARANDHUD::Banner(this, TEXT("They saw you"), TEXT("Get out of their sight and stay out"), RANDUI::Bad);
+		if (const ARANDGameMode* GM = World->GetAuthGameMode<ARANDGameMode>()) GM->GetWantedResponse()->Hurry(4.0f);
 	}
 }
 
-bool URANDMissionSteps::IsUrgent() const { return TimeLeft > 0.0f || (Steps.IsValidIndex(Current) && Steps[Current].Kind == FRANDStep::LoseHeat); }
+bool URANDMissionSteps::IsUrgent() const
+{
+	return GetTimeLeft() > 0.0f || bRetrying || (Steps.IsValidIndex(Current) && (Steps[Current].Kind == FRANDStep::LoseHeat || Steps[Current].Kind == FRANDStep::Until));
+}
+
+void URANDMissionSteps::Fail(const FString& Why)
+{
+	URANDMissionManager* Missions = URANDMissionManager::Get(this);
+	if (bRetrying || !Missions || !Steps.IsValidIndex(Current)) return;
+	StopClock();
+	UE_LOG(LogTemp, Display, TEXT("RAND: lost '%s' (%d): %s"), *Steps[Current].Text, TimesFailed + 1, *Why);
+	if (++TimesFailed >= 3)
+	{
+		// The story does not stop on one bad corner. It does cost him.
+		bHelped = true;
+		TimesFailed = 0;
+		ARANDHUD::Banner(this, TEXT("Lost it"), TEXT("Somebody else sorts it out. It comes off your share."), RANDUI::Bad);
+		FinishStep();
+		return;
+	}
+	ARANDHUD::Banner(this, TEXT("Lost it"), Why, RANDUI::Bad);
+	const int32 Back = FMath::Clamp(Steps[Current].RetryFrom == INDEX_NONE ? Current : Steps[Current].RetryFrom, 0, Current);
+	bRetrying = true;
+	Missions->SetObjectiveTarget(nullptr);
+	GetWorld()->GetTimerManager().SetTimer(RetryTimer, FTimerDelegate::CreateWeakLambda(this, [this, Back]()
+	{
+		bRetrying = false;
+		URANDMissionManager* Book = URANDMissionManager::Get(this);
+		if (!Book || !Steps.IsValidIndex(Current)) return;
+		ClearProps();
+		DropCast(Back);
+		while (Current > Back) Book->ReopenObjective(Mission, --Current);
+		StartStep();
+		if (ARANDHUD* HUD = ARANDHUD::Get(this)) HUD->AnnounceMission();
+	}), 3.2f, false);
+}
+
+void URANDMissionSteps::HandleAnswer(FName Id)
+{
+	if (Id.IsNone() || !Steps.IsValidIndex(Current) || !Steps[Current].OnAnswer) return;
+	const TFunction<void(FName)> Tell = Steps[Current].OnAnswer; // it may append, and that moves the steps
+	Tell(Id);
+}
 
 void URANDMissionSteps::SayPart(const FRANDStep& Step, int32 Part) const
 {
@@ -218,19 +372,49 @@ void URANDMissionSteps::FinishStep()
 	if (!Missions || !Steps.IsValidIndex(Current)) return;
 	const int32 Done = Current;
 	const FName ID = Mission;
+	if (const TFunction<void()> After = Steps[Done].OnDone) After();
+	if (Mission != ID || Current != Done) return; // it went on to something else by itself
 	Point = nullptr; // hides and removes itself
 	ClearProps();
 	if (Steps.IsValidIndex(Done + 1)) { Current = Done + 1; Missions->CompleteObjective(ID, Done); StartStep(); return; }
 	Current = INDEX_NONE;
+	StopClock();
+	// The cast goes home on its own feet.
+	for (int32 i = Props.Num() - 1; i >= 0; --i) if (AActor* Thing = Props[i].Get()) LetGo(Thing);
+	Props.Reset();
+	PropStep.Reset();
 	Missions->CompleteObjective(ID, Done); // finishes the mission, which may queue the next
 }
 
 void URANDMissionSteps::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
 {
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
-	if (!Steps.IsValidIndex(Current)) return;
+	if (!Steps.IsValidIndex(Current) || bRetrying) return;
 	StepAge += DeltaTime;
-	const FRANDStep& Step = Steps[Current];
+	const ARANDHUD* HUD = ARANDHUD::Get(this);
+	if (Clock > 0.0f && !(HUD && HUD->IsInDialogue()))
+	{
+		Clock -= DeltaTime;
+		if (Clock <= 0.0f) { Clock = -1.0f; bClockOut = true; }
+	}
+	const FRANDStep Step = Steps[Current]; // by value: what it asks for may move the steps
+	if (Step.Kind == FRANDStep::Until || Step.Failed)
+	{
+		if (const FString Why = Step.Failed ? Step.Failed() : FString(); !Why.IsEmpty()) { Fail(Why); return; }
+		if (Step.Kind == FRANDStep::Until)
+		{
+			const ARANDCharacter* Him = ARANDCharacter::Get(this);
+			if (bCaught)
+			{
+				// Down, or in cuffs. He wakes up somewhere else: from the top.
+				if (Him && !Him->GetHealthComponent()->IsDead()) Fail(TEXT("They had you. Again."));
+				return;
+			}
+			if (Step.Marker) if (URANDMissionManager* Missions = URANDMissionManager::Get(this)) Missions->SetObjectiveTarget(Step.Marker());
+			Note = Step.Note ? Step.Note() : FString();
+			if (Step.Done && Step.Done()) { FinishStep(); return; }
+		}
+	}
 	if (Step.Kind == FRANDStep::LoseHeat)
 	{
 		const ARANDCharacter* Player = ARANDCharacter::Get(this);

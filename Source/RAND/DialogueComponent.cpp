@@ -56,6 +56,9 @@ void URANDDialogueComponent::AdvanceDialogue(int32 ChoiceIndex)
 	}
 
 	const int32 NextIndex = Current.Choices[ChoiceIndex].NextLineIndex;
+	const FName Answer = Current.Choices[ChoiceIndex].ActionId;
+	if (!Answer.IsNone()) OnChoice.Broadcast(Answer);
+	if (!DialogueLines.IsValidIndex(CurrentLineIndex)) return; // whoever heard it ended the conversation
 	if (!DialogueLines.IsValidIndex(NextIndex))
 	{
 		// -1 or any invalid target ends the dialogue.

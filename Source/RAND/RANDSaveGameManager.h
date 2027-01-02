@@ -22,6 +22,12 @@ public:
 
 	bool LoadGame(const FString& Slot);
 
+	/** The story from its first morning, with everything he owns. The game as it was is kept under another name. */
+	bool StoryAgain(FString& Said);
+	static FString BeforeSlot();
+	/** The title screen: his other game, the one he kept, changes places with the one he is playing. Names the slot to load. */
+	static FString SwapLives();
+
 	/** The level was reopened to load something: true once, for the title screen to step aside. */
 	static bool TakeLoadOnArrival(FString& OutSlot);
 

@@ -52,6 +52,7 @@ public:
 	class URANDEveryday* GetEveryday() const { return Everyday; }
 	class URANDOpenWorld* GetOpenWorld() const { return OpenWorld; }
 	class URANDStreetLife* GetStreetLife() const { return StreetLife; }
+	class URANDCinema* GetCinema() const { return Cinema; }
 	UFUNCTION(BlueprintPure, Category = "Ambience") URANDAmbientSoundManager* GetAmbientSound() const { return AmbientSound; }
 
 private:
@@ -76,6 +77,7 @@ private:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "World", meta = (AllowPrivateAccess = "true")) TObjectPtr<class URANDEveryday> Everyday;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "World", meta = (AllowPrivateAccess = "true")) TObjectPtr<class URANDOpenWorld> OpenWorld;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "World", meta = (AllowPrivateAccess = "true")) TObjectPtr<class URANDStreetLife> StreetLife;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "World", meta = (AllowPrivateAccess = "true")) TObjectPtr<class URANDCinema> Cinema;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "News", meta = (AllowPrivateAccess = "true")) TObjectPtr<URANDNewsTicker> NewsTicker;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Ambience", meta = (AllowPrivateAccess = "true")) TObjectPtr<URANDAmbientSoundManager> AmbientSound;
 };

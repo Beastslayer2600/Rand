@@ -43,8 +43,13 @@ public:
 	/** A save has been loaded: whoever was after him belongs to the life he just left. */
 	void Reset();
 
+	/** They were round the corner anyway: the first car is there in this many seconds. */
+	void Hurry(float Seconds);
+
 	/** The other rank sends this many people, with guns to match how much they mind. */
 	void SendEnforcers(EHeatLevel Level);
+	/** The same men, without a word on the phone, coming from round a corner near there. */
+	TArray<TWeakObjectPtr<ARANDCharacter_NPC>> SendCrew(EHeatLevel Level, const FVector& Around, float Seconds);
 
 	/** An officer who got out of his car: from now on he is sent home with the rest. */
 	void Adopt(ARANDCharacter_NPC* One);

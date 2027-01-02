@@ -1,6 +1,8 @@
 // Copyright Fortitudo Studio. All Rights Reserved.
 
 #include "RANDCharacter.h"
+#include "RANDMissionManager.h"
+#include "RANDCinema.h"
 #include "RANDCharacter_NPC.h"
 
 #include "Camera/CameraComponent.h"
@@ -284,7 +286,15 @@ void ARANDCharacter::Tick(float DeltaSeconds)
 	SqueezePast(DeltaSeconds);
 
 	// Fell out of the world: put him back rather than ending the session.
-	if (!DrivenVehicle && GetActorLocation().Z < -1000.0f) Respawn();
+	if (!DrivenVehicle && GetActorLocation().Z < -1000.0f && !IsInHall()) Respawn();
+}
+
+bool ARANDCharacter::IsInHall() const
+{
+	if (GetActorLocation().Z > -1000.0f) return false;
+	const AActor* Seat = URANDMissionManager::FindPlace(this, TEXT("Place_Witness"));
+	const FVector Off = Seat ? GetActorLocation() - Seat->GetActorLocation() : FVector(1.0e6);
+	return Off.Size2D() < 2500.0 && FMath::Abs(Off.Z) < 250.0;
 }
 
 void ARANDCharacter::StayDown()
@@ -639,6 +649,11 @@ void ARANDCharacter::StartSprint(const FInputActionValue&) { bSprinting = true; 
 void ARANDCharacter::StopSprint(const FInputActionValue&) { bSprinting = false; }
 void ARANDCharacter::HandleInteract(const FInputActionValue&) 
 {
+	if (URANDCinema* Film = URANDCinema::Get(this); Film && Film->IsPlaying())
+	{
+		Film->Skip();
+		return;
+	}
 	if (InteractionComponent && !(HealthComponent && HealthComponent->IsDead())) InteractionComponent->TryInteract();
 }
 

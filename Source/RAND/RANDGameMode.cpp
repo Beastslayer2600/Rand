@@ -23,6 +23,7 @@
 #include "RANDOpenWorld.h"
 #include "RANDCrowd.h"
 #include "RANDHome.h"
+#include "RANDCinema.h"
 #include "RANDStreetLife.h"
 #include "RANDNewsTicker.h"
 #include "RANDAmbientSoundManager.h"
@@ -52,6 +53,7 @@ ARANDGameMode::ARANDGameMode()
 	Everyday         = CreateDefaultSubobject<URANDEveryday>(TEXT("Everyday"));
 	OpenWorld        = CreateDefaultSubobject<URANDOpenWorld>(TEXT("OpenWorld"));
 	StreetLife       = CreateDefaultSubobject<URANDStreetLife>(TEXT("StreetLife"));
+	Cinema           = CreateDefaultSubobject<URANDCinema>(TEXT("Cinema"));
 	NewsTicker       = CreateDefaultSubobject<URANDNewsTicker>(TEXT("NewsTicker"));
 	AmbientSound     = CreateDefaultSubobject<URANDAmbientSoundManager>(TEXT("AmbientSound"));
 }

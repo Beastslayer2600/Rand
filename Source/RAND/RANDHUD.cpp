@@ -1,6 +1,7 @@
 // Copyright Fortitudo Studio. All Rights Reserved.
 
 #include "RANDHUD.h"
+#include "RANDCinema.h"
 #include "RANDCharacter.h"
 #include "RANDDialogueWidget.h"
 #include "RANDHUDWidget.h"
@@ -78,7 +79,12 @@ void ARANDHUD::HitFrom(const FVector& Where) { if (HUDWidget) HUDWidget->HitFrom
 bool ARANDHUD::BlocksActions() const
 {
 	return IsInDialogue() || (PhoneWidget && PhoneWidget->IsOpen()) || (MapWidget && MapWidget->IsOpen()) || (ShopWidget && ShopWidget->IsOpen()) || (BuildWidget && BuildWidget->IsOpen())
-		|| (MenuWidget && MenuWidget->GetMenu() != ERANDMenu::Closed);
+		|| (MenuWidget && MenuWidget->GetMenu() != ERANDMenu::Closed) || (URANDCinema::Get(this) && URANDCinema::Get(this)->IsPlaying());
+}
+
+void ARANDHUD::SetCinema(bool bOn)
+{
+	if (HUDWidget) HUDWidget->SetRenderOpacity(bOn ? 0.0f : 1.0f);
 }
 
 FString ARANDHUD::Rand(float Amount)
@@ -142,6 +148,12 @@ void ARANDHUD::OpenTitle()
 	FString Slot;
 	if (URANDSaveGameManager::TakeLoadOnArrival(Slot))
 	{
+		// It may have been asked for from a page that had the keyboard to itself.
+		if (APlayerController* PC = GetOwningPlayerController())
+		{
+			PC->SetInputMode(FInputModeGameOnly());
+			PC->SetShowMouseCursor(false);
+		}
 		HandleMenuClosed(true);
 		if (const ARANDGameMode* GM = GetWorld()->GetAuthGameMode<ARANDGameMode>()) GM->GetSaveManager()->LoadWhenReady(Slot);
 		return;
@@ -252,6 +264,11 @@ void ARANDHUD::FileTaxes()
 
 void ARANDHUD::Back()
 {
+	if (URANDCinema* Film = URANDCinema::Get(this); Film && Film->IsPlaying())
+	{
+		Film->Skip();
+		return;
+	}
 	if (PhoneWidget && PhoneWidget->IsOpen()) PhoneWidget->ClosePhone();
 	else if (MenuWidget) MenuWidget->Open(ERANDMenu::Pause);
 }

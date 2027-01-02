@@ -35,7 +35,9 @@ namespace RANDStory
 	/** The phone only offers what he can afford, so this normally succeeds. */
 	inline bool Pay(const ARANDCharacter* Player, float Amount, const TCHAR* What)
 	{
-		return Player->GetEconomyComponent()->DeductFunds(Amount, What);
+		if (!Player->GetEconomyComponent()->DeductFunds(Amount, What)) return false;
+		Player->GetCareerComponent()->Record(What, Amount);
+		return true;
 	}
 
 	inline bool Owns(const ARANDCharacter* Player, const TCHAR* Business)

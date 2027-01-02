@@ -1,6 +1,11 @@
 // Copyright Fortitudo Studio. All Rights Reserved.
 
 #include "RANDCampaignDirector.h"
+#include "HealthComponent.h"
+#include "RANDVehicle.h"
+#include "RANDCinema.h"
+#include "RANDSetPieces.h"
+#include "TimeComponent.h"
 #include "RANDAct3Director.h"
 #include "RANDCombatComponent.h"
 #include "RANDHUD.h"
@@ -125,7 +130,12 @@ void URANDCampaignDirector::HandleMissionComplete(FName MissionID)
 	if (!Player || !Steps) return;
 	URANDReputationComponent* Rep = Player->GetReputationComponent();
 	const URANDSARSComponent* SARS = URANDSARSComponent::Get(this);
-	auto Earn = [&](float Amount, const TCHAR* Source) { Player->GetEconomyComponent()->AddFunds(SARS ? SARS->Adjust(Amount) : Amount, Source); };
+	auto Earn = [&](float Amount, const TCHAR* Source)
+	{
+		const float Paid = SARS ? SARS->Adjust(Amount) : Amount;
+		Player->GetEconomyComponent()->AddFunds(Paid, Source);
+		if (Player->bAcceptedBribe) Player->GetCareerComponent()->Record(Source, Paid);
+	};
 
 	if (MissionID == ARANDMission_Consultation::MissionID)
 	{
@@ -134,29 +144,33 @@ void URANDCampaignDirector::HandleMissionComplete(FName MissionID)
 	}
 	else if (MissionID == Mission2ID)
 	{
-		if (Player->bAcceptedBribe) Earn(180000.0f, TEXT("Tender: Tshwane clinic upgrade"));
-		else Earn(33600.0f, TEXT("Facilitation fee: Tshwane roads"));
+		if (Player->bAcceptedBribe) Earn(460000.0f, TEXT("Tender: Tshwane clinic upgrade"));
+		else Earn(88000.0f, TEXT("Facilitation fee: Tshwane roads"));
 		Rep->AddStanding(Player->bAcceptedBribe ? ERANDContact::Thandi : ERANDContact::Sipho, 8.0f);
-		Steps->Then(Mission3ID);
+		Later(TEXT("Three weeks later"), TEXT("The municipality pays on day nineteen. Nobody can remember that happening before."), 21, 9, Mission3ID);
 	}
-	else if (MissionID == Mission3ID) Steps->Then(Mission4ID);
+	else if (MissionID == Mission3ID) Later(TEXT("Sunday"), TEXT("Even the taxis drive slower."), 3, 13, Mission4ID);
 	else if (MissionID == Mission4ID)
 	{
 		Rep->AddStanding(ERANDContact::Sipho, 28.0f);
-		Steps->Then(Mission5ID);
+		Later(TEXT("Tuesday"), TEXT("Somebody at the DPCI has learnt to spell your name."), 2, 8, Mission5ID);
 	}
 	else if (MissionID == Mission5ID) FinishAct1();
-	else if (MissionID == Mission6ID) Steps->Then(Mission7ID);
+	else if (MissionID == Mission6ID) Later(TEXT("Winter"), TEXT("Four months. The office gets a fern and a receptionist."), 120, 14, Mission7ID);
 	else if (MissionID == Mission7ID)
 	{
-		Earn((Player->bAcceptedBribe ? 320000.0f : 64000.0f) * (Steps->WasLate() ? 0.75f : 1.0f), Steps->WasLate() ? TEXT("Municipal fleet, less a quarter for the late stamp") : TEXT("Municipal fleet facilitation"));
+		{
+			// Second in the box, or helped along: a quarter goes to whoever had to stir the pile.
+			const bool bLess = Steps->WasLate() || Player->GetCareerComponent()->Knows(TEXT("BoxSecond"));
+			Earn((Player->bAcceptedBribe ? 520000.0f : 140000.0f) * (bLess ? 0.75f : 1.0f), bLess ? TEXT("Municipal fleet, less a quarter for the late stamp") : TEXT("Municipal fleet facilitation"));
+		}
 		if (Player->bAcceptedBribe)
 		{
 			Hawks(Player, 14.0f);
 			Player->GetCareerComponent()->AddDirt(1);
 		}
 		Rep->AddStanding(ERANDContact::Thandi, 12.0f);
-		Steps->Then(Mission8ID);
+		Later(TEXT("Six weeks later"), TEXT("Pretoria starts asking for paper."), 42, 10, Mission8ID);
 	}
 	else if (MissionID == Mission8ID)
 	{
@@ -181,16 +195,18 @@ void URANDCampaignDirector::StartMission2()
 		Send(this, TEXT("Thandi Mokoena"), TEXT("Don't go yet. The next one is a R12m clinic upgrade. I can write the spec around your boy's plant."));
 		URANDMissionSteps::Get(this)->Begin(Mission2ID, TEXT("Spec Writing"), {
 			FRANDStep::TalkTo(TEXT("Talk to Thandi again, outside the office"), TEXT("Thandi Mokoena"), TEXT("Place_Office"),
-				TEXT("Page nine. It asks for a crusher that only one yard in Gauteng owns.|Take the draft to City Deep and let them read it before anyone else does. And don't text this number from your real SIM.")),
-			FRANDStep::Go(TEXT("Take the draft spec to the yard in City Deep"), TEXT("Place_CityDeep")) });
+				TEXT("Page nine. It asks for a crusher that only one yard in Gauteng owns.|But the chairman of my committee read page nine to somebody last week, before I had finished typing it. He drives a grey SUV and he leaves at half past, every day.|Stay behind him. I want to know whose gate he turns in at. And don't text this number from your real SIM.")) });
+		for (const FRANDStep& Next : RANDSetPieces::Tail(this, 1)) URANDMissionSteps::Get(this)->Append(Next);
+		URANDMissionSteps::Get(this)->Append(FRANDStep::Go(TEXT("Take the draft spec to the depot in City Deep"), TEXT("Place_CityDeep")));
 	}
 	else
 	{
 		Send(this, TEXT("Sipho Dlamini"), TEXT("There's another road package in Tshwane. Same 8%. No funny business. I'm one block up, outside the advocates."));
 		URANDMissionSteps::Get(this)->Begin(Mission2ID, TEXT("Clean Work"), {
 			FRANDStep::TalkTo(TEXT("Meet Sipho outside the advocates' chambers"), TEXT("Sipho Dlamini"), TEXT("Place_Court"),
-				TEXT("You said no to her. I heard. Everybody heard.|Good. Here's a file with nothing hidden in it. Get it signed and stamped, west side. We stay clean, we stay small.")),
-			FRANDStep::Go(TEXT("Get the file stamped on the west side"), TEXT("Place_Drop1")) });
+				TEXT("You said no to her. I heard. Everybody heard.|Good. Here's a file with nothing hidden in it. It wants a stamp in Fordsburg and a signature in Maboneng, on the same day, because that is how they keep honest people busy. We stay clean, we stay small.")),
+			FRANDStep::Pick(TEXT("Have the file stamped in Fordsburg"), TEXT("Place_Drop1"), TEXT("Have the file stamped")),
+			FRANDStep::Pick(TEXT("Have it signed in Maboneng"), TEXT("Place_Drop2"), TEXT("Have the file signed")) });
 	}
 }
 
@@ -202,7 +218,7 @@ TArray<FRANDStep> URANDCampaignDirector::FirstParcel()
 		if (ARANDCharacter* Andre = ARANDCharacter::Get(this)) Andre->GetWantedComponent()->SetHeat(EAgency::SAPS, 45.0f);
 		Send(this, TEXT("Bra Mike"), TEXT("Somebody phoned it in. Get off the street. They get bored."));
 	};
-	return { FRANDStep::Pick(TEXT("Fetch the first parcel on the east side"), TEXT("Place_Drop2"), TEXT("Take the parcel")), Lose };
+	return { FRANDStep::Pick(TEXT("Fetch the first parcel in Maboneng"), TEXT("Place_Drop2"), TEXT("Take the parcel")), Lose };
 }
 
 void URANDCampaignDirector::StartMission3()
@@ -210,6 +226,12 @@ void URANDCampaignDirector::StartMission3()
 	const ARANDCharacter* Player = ARANDCharacter::Get(this);
 	if (Owns(Player, Corridor)) // paid, then reloaded: they have met
 	{
+		if (!Player->GetCareerComponent()->Knows(TEXT("HeldTheRank")))
+		{
+			URANDMissionSteps::Get(this)->Begin(Mission3ID, TEXT("Park Station"), RANDSetPieces::HoldTheRank(this, 0));
+			for (const FRANDStep& Next : FirstParcel()) URANDMissionSteps::Get(this)->Append(Next);
+			return;
+		}
 		Send(this, TEXT("Bra Mike"), TEXT("The first parcel is still waiting. Fetch it yourself, so the boys see your face."));
 		URANDMissionSteps::Get(this)->Begin(Mission3ID, TEXT("Park Station"), FirstParcel());
 		return;
@@ -245,9 +267,37 @@ void URANDCampaignDirector::StartMission5()
 			TEXT("Meneer Venter. A file has a number before it has evidence. Yours has a number.|I can make it slow. I can't make it go away. I'll send you what slow costs.")),
 		FRANDStep::Ask(TEXT("Answer Advocate Naidoo on your phone  [Tab]"), [this]()
 		{
+			const ARANDCharacter* Andre = ARANDCharacter::Get(this);
+			const bool bGate = Andre && Andre->GetCareerComponent()->Knows(TEXT("NaidooGate"));
 			Ask(this, TEXT("Advocate Naidoo"), TEXT("The DPCI opened a file. R120k and it waits for the recess. Or burn the number and disappear for a while. Or sit tight and hope."),
-				{ Reply(TEXT("Pay R120,000 to stall it"), TEXT("M5_Lawyer"), 120000.0f), Reply(TEXT("Go dark, R25,000"), TEXT("M5_Dark"), 25000.0f), Reply(TEXT("Sit tight"), TEXT("M5_Sit")) });
+				{ bGate ? Reply(TEXT("I know who visits your gate. R60,000."), TEXT("M5_Gate"), 60000.0f) : Reply(TEXT("Pay R120,000 to stall it"), TEXT("M5_Lawyer"), 120000.0f),
+				  Reply(TEXT("Go dark, R25,000"), TEXT("M5_Dark"), 25000.0f), Reply(TEXT("Sit tight"), TEXT("M5_Sit")) });
 		}) });
+}
+
+void URANDCampaignDirector::CancelLater() { GetWorld()->GetTimerManager().ClearTimer(LaterTimer); }
+
+void URANDCampaignDirector::Later(const FString& Title, const FString& Detail, int32 Days, int32 Hour, FName Next)
+{
+	if (URANDMissionManager* Missions = URANDMissionManager::Get(this)) Missions->SetPending(Next); // a save in between knows where the story is
+	GetWorld()->GetTimerManager().SetTimer(LaterTimer, FTimerDelegate::CreateWeakLambda(this, [this, Title, Detail, Days, Hour, Next]()
+	{
+		const ARANDCharacter* Him = ARANDCharacter::Get(this);
+		URANDCinema* Film = URANDCinema::Get(this);
+		// Not in the middle of something: with the police behind him, on the ground or shopping, it waits.
+		const ARANDHUD* HUD = ARANDHUD::Get(this);
+		if (!Him || !Film || !HUD) return;
+		if (Him->GetHealthComponent()->IsDead() || Him->GetWantedComponent()->GetHeatLevel(EAgency::SAPS) >= EHeatLevel::Wanted || HUD->BlocksActions() || (Him->GetVehicle() && Him->GetVehicle()->GetSpeedKmh() > 25.0f))
+		{
+			Later(Title, Detail, Days, Hour, Next);
+			return;
+		}
+		Film->Card(Title, Detail, [this, Days, Hour]()
+		{
+			if (URANDTimeComponent* Clock = URANDTimeComponent::Get(this)) Clock->SkipTo(Days, Hour);
+			if (const ARANDCharacter* Andre = ARANDCharacter::Get(this)) Andre->GetWantedComponent()->SetHeat(EAgency::SAPS, 0.0f);
+		}, [this, Next]() { URANDMissionSteps::Get(this)->Then(Next, 0.6f); });
+	}), 4.0f, false);
 }
 
 void URANDCampaignDirector::FinishAct1()
@@ -272,8 +322,7 @@ void URANDCampaignDirector::FinishAct1()
 			? TEXT("You didn't take the short road. The money is smaller. You still sleep.")
 			: TEXT("You're in it now, my friend. Not deep. But your shoes are wet."));
 	}
-	ARANDHUD::Banner(this, TEXT("Act two"), TEXT("The warehouse"), RANDUI::Paper);
-	URANDMissionSteps::Get(this)->Then(Mission6ID, 7.0f);
+	Later(TEXT("Act two"), TEXT("The warehouse"), 30, 18, Mission6ID);
 }
 
 // --- Act 2 ------------------------------------------------------------------
@@ -285,7 +334,10 @@ void URANDCampaignDirector::StartMission6()
 		? TEXT("New number, same Mike. There's a unit in City Deep you should see with your own eyes. Come quietly.")
 		: TEXT("City Deep. There's a unit you should see with your own eyes. I'm outside."));
 	TArray<FRANDStep> Steps = { FRANDStep::TalkTo(TEXT("Meet Bra Mike at the unit in City Deep"), TEXT("Bra Mike"), TEXT("Place_CityDeep"),
-		TEXT("Bonded store. Customs sealed it, then customs forgot it.|Whoever holds the key decides what's in the boxes. I'll send the price. It doesn't move.")) };
+		TEXT("Bonded store. Customs sealed it, then customs forgot it.|Before you pay for a box you look inside a box. Three of them. The old owner still has four men walking about in there, and they are not paid to ask questions.|The lights go at eight. Load shedding, on time for once. Be inside when they do.")) };
+	// Loaded after he had settled the beds: they are settled.
+	const URANDCareerComponent* Ledger = Player ? Player->GetCareerComponent() : nullptr;
+	if (!Ledger || (!Ledger->Knows(TEXT("SoldBeds")) && !Ledger->Knows(TEXT("SentBeds")))) for (const FRANDStep& Next : RANDSetPieces::StockTake(this, 1)) Steps.Add(Next);
 	if (!Owns(Player, Yard))
 	{
 		Steps.Add(FRANDStep::Ask(TEXT("Decide on the warehouse on your phone  [Tab]"), [this]()
@@ -306,10 +358,9 @@ void URANDCampaignDirector::StartMission7()
 		: TEXT("Tshwane is replacing eighty bakkies. An honest bid needs an honest facilitator. I laughed too. Come."));
 	URANDMissionSteps::Get(this)->Begin(Mission7ID, TEXT("Municipal Fleet"), {
 		FRANDStep::TalkTo(TEXT("Talk to Thandi about the fleet tender"), TEXT("Thandi Mokoena"), TEXT("Place_Office"), bGrey
-			? TEXT("The fleet is yours if the paper looks boring. Boring is expensive.|The box closes now-now, and the box is on the west side. If the bid isn't in it, none of this happened.")
-			: TEXT("I put your bid at the bottom of the pile where nobody will be offended by it.|It still has to be in the box, and the box closes now-now. West side. Run, Meneer Venter.")),
-		FRANDStep::Go(TEXT("Get the bid into the box before it closes"), TEXT("Place_Drop1"), 45.0f, TEXT("Thandi Mokoena"),
-			TEXT("They closed the box. I had them open it again for a minute. Move.|It's closed. I'll walk it in myself when you get there. The late stamp costs you a quarter.")) });
+			? TEXT("The fleet is yours if the paper looks boring. Boring is expensive.|Yours is missing two pages. A tax clearance, that's Braamfontein. A certified copy, that's Fordsburg. Then the box, round the corner from here, and the box closes at four.|The orange bakkie that just left is the other bidder. He is missing the same two pages.")
+			: TEXT("Your bid is honest and it is two pages short, which is how we lose the honest ones.|Tax clearance, Braamfontein. Certified copy, Fordsburg. Then the box, round the corner from here. It closes at four.|The orange bakkie that just left is the other bidder. He is short the same two pages. Run, Meneer Venter.")) });
+	for (const FRANDStep& Next : RANDSetPieces::BoxCloses(this, 1)) URANDMissionSteps::Get(this)->Append(Next);
 }
 
 void URANDCampaignDirector::StartMission8()
@@ -347,8 +398,7 @@ void URANDCampaignDirector::FinishAct2()
 		Send(this, TEXT("Thandi Mokoena"), TEXT("You don't bid anymore. You decide who bids."));
 	}
 	else Send(this, TEXT("Sipho Dlamini"), TEXT("Still standing. Still small enough to leave. That's not nothing."));
-	ARANDHUD::Banner(this, TEXT("Act three"), TEXT("The view from the top"), RANDUI::Paper);
-	URANDMissionSteps::Get(this)->Then(URANDAct3Director::Mission9ID, 7.0f);
+	Later(TEXT("Act three"), TEXT("The view from the top"), 60, 17, URANDAct3Director::Mission9ID);
 }
 
 // --- Answers ----------------------------------------------------------------
@@ -369,7 +419,9 @@ void URANDCampaignDirector::HandlePhoneOption(FName ActionId)
 		Player->GetReputationComponent()->AddStanding(ERANDContact::RankMarshal, 40.0f);
 		Player->GetWantedComponent()->AddHeat(EAgency::Rivals, 12.0f);
 		Career->AddDirt(1);
-		Send(this, TEXT("Bra Mike"), TEXT("You're on the board. There's a piece in the cubby if the corridor gets ugly. First parcel is waiting. Fetch it yourself, so the boys see your face."));
+		Send(this, TEXT("Bra Mike"), TEXT("You're on the board. There's a piece in the cubby if the corridor gets ugly. It gets ugly today: Highveld Long Distance heard I sold a seat, and they want the whole bench."));
+		const int32 First = Steps->GetCurrent() + 1;
+		for (const FRANDStep& Next : RANDSetPieces::HoldTheRank(this, First)) Steps->Append(Next);
 		for (const FRANDStep& Next : FirstParcel()) Steps->Append(Next);
 		Steps->Answered(Mission3ID);
 	}
@@ -384,6 +436,14 @@ void URANDCampaignDirector::HandlePhoneOption(FName ActionId)
 		Career->AddDirt(1);
 		Player->GetReputationComponent()->AddStanding(ERANDContact::Lawyer, 25.0f);
 		Send(this, TEXT("Advocate Naidoo"), TEXT("The docket will sit on a desk in Pretoria until after the recess."));
+		Steps->Answered(Mission5ID);
+	}
+	else if (ActionId == TEXT("M5_Gate") && Pay(Player, 60000.0f, TEXT("Advocate Naidoo, stall the NPA")))
+	{
+		Hawks(Player, -35.0f);
+		Career->AddDirt(1);
+		Player->GetReputationComponent()->AddStanding(ERANDContact::Lawyer, 10.0f);
+		Send(this, TEXT("Advocate Naidoo"), TEXT("A grey SUV. You have good eyes, Meneer Venter, and a bad habit of using them. Half, then. We will not speak of my gate again."));
 		Steps->Answered(Mission5ID);
 	}
 	else if (ActionId == TEXT("M5_Dark"))
@@ -406,6 +466,24 @@ void URANDCampaignDirector::HandlePhoneOption(FName ActionId)
 		Send(this, TEXT("Bra Mike"), TEXT("Keys are in the lockbox. Don't keep a book."));
 		Steps->Answered(Mission6ID);
 	}
+	else if (ActionId == TEXT("M6_SellBeds"))
+	{
+		Player->GetEconomyComponent()->AddFunds(90000.0f, TEXT("Clinic beds"));
+		Career->Record(TEXT("Clinic beds"), 90000.0f);
+		Career->AddDirt(2);
+		Career->Learn(TEXT("SoldBeds"));
+		Player->GetReputationComponent()->AddStanding(ERANDContact::RankMarshal, 10.0f);
+		Send(this, TEXT("Bra Mike"), TEXT("He'll fetch them before the sun is up. Don't drive past the clinic for a while. It looks at you."));
+		Steps->Answered(Mission6ID);
+	}
+	else if (ActionId == TEXT("M6_SendBeds"))
+	{
+		Career->Learn(TEXT("SentBeds"));
+		Player->GetReputationComponent()->AddStanding(ERANDContact::Sipho, 15.0f);
+		Player->GetReputationComponent()->AddStanding(ERANDContact::RankMarshal, -10.0f);
+		Send(this, TEXT("Bra Mike"), TEXT("A truck for free. My mother will be proud and my accountant will cry. Fine."));
+		Steps->Answered(Mission6ID);
+	}
 	else if (ActionId == TEXT("M6_Skip"))
 	{
 		Send(this, TEXT("Bra Mike"), TEXT("Passenger it is."));
@@ -421,7 +499,7 @@ void URANDCampaignDirector::HandlePhoneOption(FName ActionId)
 	else if (ActionId == TEXT("M8_Fight"))
 	{
 		bFoughtDocket = true;
-		Send(this, TEXT("Advocate Naidoo"), TEXT("Then we fight it in open court, and they will use your name. The blue file is on the east side. The man guarding it is on a smoke break. I paid for the cigarettes."));
+		Send(this, TEXT("Advocate Naidoo"), TEXT("Then we fight it in open court, and they will use your name. The blue file is in Maboneng. The man guarding it is on a smoke break. I paid for the cigarettes."));
 		Steps->Append(FRANDStep::Pick(TEXT("Get the blue file before they seal it"), TEXT("Place_Drop2"), TEXT("Take the blue file")));
 		FRANDStep Lose = FRANDStep::Hide(TEXT("Advocate Naidoo"), TEXT("They put it back where you found it, with a new guard and the same habits. Go again.|Leave it. A clerk owes me a copy. I didn't want to use that favour."));
 		Lose.OnStart = [this]()

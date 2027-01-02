@@ -104,6 +104,7 @@ private:
 	void VeldLab();
 	void TuneLab();
 	void DaysLab();
+	void AgainLab();
 	void WorldLab();
 	int32 LabHits = 0;
 	void NewLook();
@@ -142,7 +143,7 @@ private:
 	TArray<FVector> Way;
 	FVector DriveGoal = FVector::ZeroVector, PathGoal = FVector::ZeroVector, StuckFrom = FVector::ZeroVector, WedgedAt = FVector::ZeroVector, FleeTo = FVector::ZeroVector;
 	float RouteAt = 0.0f, Blocked = 0.0f, Wedged = 0.0f, BackFor = 0.0f, PathAt = 0.0f, StuckAt = 0.0f, SideStep = 0.0f, ReadUntil = 0.0f, BuzzAt = 0.0f, FleeUntil = 0.0f, FlowSnapAt = 0.0f;
-	float LastHealth = 100.0f, LastHeat = 0.0f;
+	float LastHealth = 100.0f, LastHeat = 0.0f, ShootAt = 0.0f;
 	int32 WayAt = 0, MessagesSeen = 0, MessagesRead = 0, StuckHere = 0;
 	bool bStepLeft = false, bNoCar = false, bCarWanted = false, bParked = false, bRescued = false;
 	FString Reading;

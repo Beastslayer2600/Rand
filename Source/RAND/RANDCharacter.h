@@ -60,6 +60,8 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "Career")
 	URANDCareerComponent* GetCareerComponent() const { return CareerComponent; }
+	/** In the Commission's hall, which lies under the city. */
+	bool IsInHall() const;
 
 	UFUNCTION(BlueprintPure, Category = "Reputation")
 	URANDReputationComponent* GetReputationComponent() const { return ReputationComponent; }

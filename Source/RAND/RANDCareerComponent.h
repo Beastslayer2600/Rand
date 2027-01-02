@@ -30,6 +30,17 @@ enum class ERANDEnding : uint8
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnCareerStageChanged, ERANDCareerStage, OldStage, ERANDCareerStage, NewStage);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnCampaignEnded, ERANDEnding, Ending);
 
+/** A payment somebody may read out one day. */
+USTRUCT()
+struct FRANDEvidence
+{
+	GENERATED_BODY()
+
+	UPROPERTY() FString Source;
+	UPROPERTY() float Amount = 0.0f;
+	UPROPERTY() int32 Day = 1;
+};
+
 UCLASS(ClassGroup = "RAND", meta = (BlueprintSpawnableComponent))
 class RAND_API URANDCareerComponent : public UActorComponent
 {
@@ -86,6 +97,15 @@ public:
 	int32 GetDirt() const { return Dirt; }
 	void AddDirt(int32 Amount) { Dirt += Amount; }
 
+	/** Things that happened, or that he found out: whoever talks to him later may ask. */
+	void Learn(FName What) { Facts.AddUnique(What); }
+	bool Knows(FName What) const { return Facts.Contains(What); }
+	const TArray<FName>& GetFacts() const { return Facts; }
+	/** The payments the story is about. The ledger forgets, this does not. */
+	void Record(const FString& Source, float Amount);
+	const TArray<FRANDEvidence>& GetEvidence() const { return Evidence; }
+	void LoadMemory(const TArray<FName>& InFacts, const TArray<FRANDEvidence>& InEvidence) { Facts = InFacts; Evidence = InEvidence; }
+
 	/** Off the grid until this day and hour; day 0 when he is not. For saves. */
 	void GetDark(int32& OutDay, int32& OutHour) const { OutDay = bIsDark ? DarkUntilDay : 0; OutHour = DarkUntilHour; }
 	void LoadLedger(int32 InDirt, int32 DarkDay, int32 DarkHour) { Dirt = InDirt; bIsDark = DarkDay > 0; DarkUntilDay = DarkDay; DarkUntilHour = DarkHour; }
@@ -100,6 +120,8 @@ private:
 	UPROPERTY()
 	ERANDEnding Ending = ERANDEnding::None;
 
+	TArray<FName> Facts;
+	TArray<FRANDEvidence> Evidence;
 	int32 Dirt = 0;
 	bool bIsDark = false;
 	int32 DarkUntilDay = 0;

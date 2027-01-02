@@ -17,7 +17,7 @@ namespace RANDGarage
 	/** Under one of his own roofs, or in front of a workshop. */
 	RAND_API bool CanWorkHere(const ARANDVehicle& Car);
 	/** Opens the list for this car. */
-	RAND_API void Open(ARANDVehicle& Car);
+	RAND_API void Open(ARANDVehicle& Car, int32 First = 0);
 
 	/** The pages of the list. */
 	enum { Front, Paint, Trim, Wheels, Bonnet, Driveline, Setup, Num };

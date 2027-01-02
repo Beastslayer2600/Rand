@@ -447,12 +447,61 @@ for a in range(4):
 place("Place_Braai", (gx - 60, gy + 260, 120), 90)
 
 # Where the missions and side jobs send him.
-for tag, px, py in [("Place_CityDeep", 7700, 4650), ("Place_Court", 500, 4650), ("Place_Drop1", -6600, 2550),
-                    ("Place_Drop2", 6700, -2550), ("Place_Ponte", 9750, 500), ("Place_Kiosk", -7900, 5700)]:
-    place(tag, (px, py, 120), -90)
-for x, text in ((7815, "CITY DEEP  BONDED STORE"), (615, "ADV. NAIDOO SC  CHAMBERS")):  # over two shopfronts' own boards
-    box(x, 4994, KERB + 328, 1040, 12, 92, M["dark"], collide=False)
-    sign(text, (x, 4986, KERB + 373), -90, 52, (240, 225, 190))
+for tag, px, py, yaw_ in [("Place_CityDeep", -22400, 27440, -90),                   # in the north gate of the depot
+                          ("Place_Court", 8340, -11860, 90), ("Place_Revenue", 1140, -11860, 90),      # Braamfontein
+                          ("Place_Drop1", -22740, 4660, -90),                                     # Fordsburg: the print shop
+                          ("Place_Drop2", 20460, 11860, -90),                                     # Maboneng
+                          ("Place_Ponte", 26260, 300, 180), ("Place_Kiosk", -7900, 5700, -90), ("Place_TenderBox", 500, 4650, -90)]:
+    place(tag, (px, py, 120), yaw_)
+# Over the shopfronts' own boards: x and y of the front, the way it looks, and what it says.
+for x, y, yaw_, text in ((615, 4994, -90, "MUNICIPAL TENDERS  -  CLOSING 16:00"), (8340, -12194, 90, "ADV. P. NAIDOO SC  CHAMBERS"), (1140, -12194, 90, "REVENUE SERVICE  TAX CLEARANCE"),
+                         (-22740, 4994, -90, "FORDSBURG PRINT & STAMP"), (20460, 12194, -90, "MOKGATLE & SONS  COMMISSIONER OF OATHS")):
+    out_ = 1 if yaw_ == 90 else -1
+    box(x, y, KERB + 328, 1040, 12, 92, M["dark"], collide=False)
+    sign(text, (x, y + 8 * out_, KERB + 373), yaw_, 46, (240, 225, 190))
+for x in (-23050, -21750):                                      # and a board over the depot's gate
+    box(x, 27560, KERB, 26, 26, 520, M["dark"], label="GatePost")
+box(-22400, 27560, KERB + 430, 1300, 16, 100, M["dark"], collide=False)
+sign("CITY DEEP  BONDED STORE  GATE 2", (-22400, 27548, KERB + 480), -90, 56, (240, 225, 190))
+
+# The Commission of Inquiry sits in a hall of its own, where nobody walks in by accident: under the ground.
+HALL = -3000
+wood, plaster, cloth = (unreal.load_asset(CITY + "/Materials/MI_House_" + n) for n in ("Timber", "Inside", "Rug"))
+for x, y, z, sx, sy, sz, m_ in (
+        (0, 0, -20, 1900, 1240, 20, cloth), (0, 0, 420, 1900, 1240, 20, plaster),                     # floor, ceiling
+        (-940, 0, 0, 20, 1240, 420, wood), (940, 0, 0, 20, 1240, 420, plaster), (0, -610, 0, 1860, 20, 420, plaster), (0, 610, 0, 1860, 20, 420, plaster),
+        (-760, 0, 0, 340, 900, 40, wood), (-625, 0, 40, 46, 860, 92, wood), (-650, 0, 132, 100, 880, 6, wood),      # the bench, a step up
+        (-800, 0, 40, 60, 74, 130, M["dark"]),                                                        # the chair behind it
+        (-110, 0, 0, 74, 190, 72, wood), (-110, 0, 72, 90, 210, 5, wood),                             # the witness table
+        (-430, -330, 0, 56, 66, 104, wood),                                                          # the evidence leader's lectern
+        (-430, 330, 0, 60, 170, 74, wood),                                                           # the registrar
+        (-932, 0, 262, 6, 240, 96, M["dark"])):
+    box(x, y, HALL + z, sx, sy, sz, m_, label="Hall")
+for row in range(3):                                            # benches for whoever came to listen
+    for y in (-300, 300):
+        box(260 + 160 * row, y, HALL, 54, 430, 44, wood, label="HallBench")
+        box(284 + 160 * row, y, HALL + 44, 8, 430, 44, wood, label="HallBench")
+for y in (-40, 40):                                             # two microphones on his table
+    shape("Cylinder", (-128, y, HALL + 96), (2.4, 2.4, 40), M["dark"], collide=False)
+    shape("Sphere", (-128, y, HALL + 118), (6, 6, 9), M["dark"], collide=False)
+sign("COMMISSION OF INQUIRY\nINTO PUBLIC PROCUREMENT", (-926, 0, HALL + 310), 0, 30, (240, 225, 190))
+for x in (-520, 180, 640):
+    for y in (-300, 300):
+        box(x, y, HALL + 414, 220, 60, 6, M["white"], collide=False)
+        light_ = spawn(unreal.RectLight, (x, y, HALL + 404), 0, "HallLight")
+        light_.set_actor_rotation(unreal.Rotator(roll=0, pitch=-90, yaw=0), False)
+        lc_ = light_.rect_light_component
+        lc_.set_editor_property("mobility", unreal.ComponentMobility.MOVABLE)
+        lc_.set_editor_property("intensity_units", unreal.LightUnits.CANDELAS)
+        lc_.set_editor_property("intensity", 34.0)
+        lc_.set_editor_property("source_width", 200.0)
+        lc_.set_editor_property("source_height", 50.0)
+        lc_.set_editor_property("attenuation_radius", 1100.0)
+        lc_.set_editor_property("light_color", unreal.Color(255, 236, 208, 255))
+        lc_.set_editor_property("cast_shadows", False)
+        lc_.set_editor_property("max_draw_distance", 3000.0)
+place("Place_Witness", (0, 0, HALL + 100), 180)
+place("Place_Hearing", (-430, -430, HALL + 100), 42)
 
 # Billboards.
 for x, y, yaw, text in [(-2500, -3900, -90, "SIYAKHA CIVILS\nBuilding tomorrow.\nInvoicing today."),

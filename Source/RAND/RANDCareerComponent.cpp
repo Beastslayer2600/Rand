@@ -23,6 +23,14 @@ void URANDCareerComponent::BeginPlay()
 	}
 }
 
+void URANDCareerComponent::Record(const FString& Source, float Amount)
+{
+	FRANDEvidence& Page = Evidence.AddDefaulted_GetRef();
+	Page.Source = Source;
+	Page.Amount = Amount;
+	if (const URANDTimeComponent* Clock = URANDTimeComponent::Get(this)) Page.Day = Clock->GetCurrentDay();
+}
+
 void URANDCareerComponent::SetStage(ERANDCareerStage NewStage)
 {
 	if (NewStage == Stage)

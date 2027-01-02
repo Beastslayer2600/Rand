@@ -1,6 +1,8 @@
 // Copyright Fortitudo Studio. All Rights Reserved.
 
 #include "RANDSaveGameManager.h"
+#include "RANDCinema.h"
+#include "RANDStory.h"
 #include "RANDSaveGame.h"
 #include "RANDCharacter.h"
 #include "EconomyComponent.h"
@@ -160,7 +162,8 @@ void URANDSaveGameManager::HandleHourPassed(int32, int32)
 bool URANDSaveGameManager::IsReady() const
 {
 	const ARANDGameMode* GM = GetWorld()->GetAuthGameMode<ARANDGameMode>();
-	return !bLoadPending && GM && GM->GetCampaignDirector()->IsReady();
+	const ARANDCharacter* Him = ARANDCharacter::Get(this);
+	return !bLoadPending && GM && GM->GetCampaignDirector()->IsReady() && !(Him && Him->IsInHall()); // nobody wakes up under the city
 }
 
 bool URANDSaveGameManager::SaveGame(bool bAuto)
@@ -204,6 +207,8 @@ bool URANDSaveGameManager::SaveGame(bool bAuto)
 			Save->Ending = Career->GetEnding();
 			Save->bEndingShown = Career->bEndingShown;
 			Save->Dirt = Career->GetDirt();
+			Save->Facts = Career->GetFacts();
+			Save->Evidence = Career->GetEvidence();
 			Career->GetDark(Save->DarkUntilDay, Save->DarkUntilHour);
 		}
 		if (URANDReputationComponent* Rep = Player->GetReputationComponent()) Rep->CopyStandings(Save->ContactStandings);
@@ -261,6 +266,54 @@ bool URANDSaveGameManager::SaveGame(bool bAuto)
 	return UGameplayStatics::SaveGameToSlot(Save, URANDSaveGame::GetSlotName(bAuto), 0);
 }
 
+FString URANDSaveGameManager::BeforeSlot() { return URANDSaveGame::GetSlotName(false) + TEXT("_BeforeStory"); }
+
+FString URANDSaveGameManager::SwapLives()
+{
+	const FString Auto = URANDSaveGame::GetSlotName(true), Newest = URANDSaveGame::GetNewestSlot();
+	URANDSaveGame* Kept = Cast<URANDSaveGame>(UGameplayStatics::LoadGameFromSlot(BeforeSlot(), 0));
+	URANDSaveGame* Now = Newest.IsEmpty() ? nullptr : Cast<URANDSaveGame>(UGameplayStatics::LoadGameFromSlot(Newest, 0));
+	// By way of a third slot, so that both are on the disk at every moment.
+	const FString Between = BeforeSlot() + TEXT("_Swap");
+	if (!Kept || !Now || !UGameplayStatics::SaveGameToSlot(Now, Between, 0)) return FString();
+	Kept->SavedAt = FDateTime::UtcNow();
+	if (!UGameplayStatics::SaveGameToSlot(Kept, Auto, 0)) return FString();
+	UGameplayStatics::SaveGameToSlot(Now, BeforeSlot(), 0);
+	return Auto;
+}
+
+bool URANDSaveGameManager::StoryAgain(FString& Said)
+{
+	const ARANDCharacter* Him = ARANDCharacter::Get(this);
+	if (!Him || Him->GetWantedComponent()->IsChased() || AreRivalsAfterHim() || !SaveGame(true)) { Said = TEXT("Not now. Get clear first."); return false; }
+	const FString Slot = URANDSaveGame::GetSlotName(true);
+	URANDSaveGame* Save = Cast<URANDSaveGame>(UGameplayStatics::LoadGameFromSlot(Slot, 0));
+	if (!Save || !UGameplayStatics::SaveGameToSlot(Save, BeforeSlot(), 0)) { Said = TEXT("Your game could not be kept, so nothing was changed."); return false; }
+	Save->ActiveMission = ARANDMission_Consultation::MissionID;
+	Save->CareerStage = ERANDCareerStage::Consultant;
+	Save->Ending = ERANDEnding::None;
+	Save->bEndingShown = Save->bAcceptedBribe = Save->bSideCarrying = false;
+	Save->SideJob = -1;
+	Save->Dirt = Save->DarkUntilDay = Save->DarkUntilHour = 0;
+	Save->HeatSAPS = Save->HeatHawks = Save->HeatRivals = 0.0f;
+	Save->bSARSInvestigation = false;
+	// The three deals the story itself sells him are still to be made.
+	Save->OwnedBusinesses.RemoveAll([](const FRANDBusiness& One) { return One.BusinessName == RANDStory::Corridor || One.BusinessName == RANDStory::Yard || One.BusinessName == RANDStory::PonteFloor; });
+	Save->Inventory.Remove(ERANDItem::BurnerPhone);
+	Save->Inventory.Remove(ERANDItem::WarehouseKey);
+	Save->ContactStandings.Reset();
+	Save->Facts = URANDSaveGame::StaticClass()->GetDefaultObject<URANDSaveGame>()->Facts;
+	Save->Evidence = URANDSaveGame::StaticClass()->GetDefaultObject<URANDSaveGame>()->Evidence;
+	Save->SavedAt = FDateTime::UtcNow();
+	Save->Run = FGuid::NewGuid();
+	if (!UGameplayStatics::SaveGameToSlot(Save, Slot, 0)) { Said = TEXT("It could not be written."); return false; }
+	Said = TEXT("The first morning again.");
+	LoadOnArrival = Slot;
+	UGameplayStatics::SetGamePaused(this, false);
+	UGameplayStatics::OpenLevel(this, FName(*UGameplayStatics::GetCurrentLevelName(this)));
+	return true;
+}
+
 bool URANDSaveGameManager::LoadGame(const FString& Slot)
 {
 	bLoadPending = false;
@@ -309,6 +362,7 @@ bool URANDSaveGameManager::LoadGame(const FString& Slot)
 			Career->LoadState(Save->CareerStage, Save->Ending);
 			Career->bEndingShown = Save->bEndingShown;
 			Career->LoadLedger(Save->Dirt, Save->DarkUntilDay, Save->DarkUntilHour);
+			Career->LoadMemory(Save->Facts, Save->Evidence);
 		}
 		if (URANDReputationComponent* Rep = Player->GetReputationComponent()) Rep->LoadStandings(Save->ContactStandings);
 		if (URANDCombatComponent* Combat = Player->GetCombatComponent())
@@ -372,6 +426,8 @@ void URANDSaveGameManager::RestoreCampaign(FName MissionID)
 	URANDMissionManager* Missions = URANDMissionManager::Get(this);
 	ARANDGameMode* GM = GetWorld()->GetAuthGameMode<ARANDGameMode>();
 	if (!Missions || !GM) return;
+	GM->GetCampaignDirector()->CancelLater();
+	if (URANDCinema* Film = GM->GetCinema()) Film->Stop();
 	GM->GetSideHustle()->ResetOffer();
 	if (URANDPhoneWidget* Phone = URANDPhoneWidget::GetPhone(this)) Phone->ClearPendingChoices();
 	// Mission 1 restarts from its first step, which is where a new session already is.

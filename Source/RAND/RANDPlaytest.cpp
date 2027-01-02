@@ -1,6 +1,9 @@
 // Copyright Fortitudo Studio. All Rights Reserved.
 
 #include "RANDPlaytest.h"
+#include "IInteractable.h"
+#include "InteractionComponent.h"
+#include "RANDMissionSteps.h"
 #include "Engine/OverlapResult.h"
 #include "RANDCharacter.h"
 #include "RANDCharacter_NPC.h"
@@ -118,6 +121,7 @@ void URANDPlaytest::ChooseMode()
 	if (IsMode(TEXT("veld"))) Step = 55;
 	if (IsMode(TEXT("tune"))) Step = 57;
 	if (IsMode(TEXT("days"))) Step = 58;
+	if (IsMode(TEXT("again"))) Step = 59;
 	if (IsMode(TEXT("world"))) Step = 56;
 	if (IsMode(TEXT("sound")))
 	{
@@ -244,6 +248,8 @@ void URANDPlaytest::Tick(float DeltaTime)
 	{
 	case 0: // title screen, then Enter through the real UI focus path
 		if (StepTime < 2.0f) break;
+		static int32 Starts;
+		if (++Starts > 1 && IsMode(TEXT("again"))) { Next(); break; } // straight into the game, without a title
 		Check(HUD->GetMenuWidget()->GetMenu() == ERANDMenu::Title && UGameplayStatics::IsGamePaused(this), TEXT("title screen is up and the game is paused"));
 		Snap(TEXT("title"));
 		Next();
@@ -261,7 +267,8 @@ void URANDPlaytest::Tick(float DeltaTime)
 			ChooseMode();
 			break;
 		}
-		if (!IsMode(TEXT("resume")))
+		static int32 Cleared; // "again" opens the level a second time, and wants to find what it left
+		if (!IsMode(TEXT("resume")) && (Cleared++ == 0 || !IsMode(TEXT("again"))))
 		{
 			UGameplayStatics::DeleteGameInSlot(URANDSaveGame::GetSlotName(), 0);
 			UGameplayStatics::DeleteGameInSlot(URANDSaveGame::GetSlotName(true), 0);
@@ -505,6 +512,9 @@ void URANDPlaytest::Tick(float DeltaTime)
 		break;
 	case 58:
 		if (StepTime > 2.0f) DaysLab();
+		break;
+	case 59:
+		if (StepTime > 4.0f) AgainLab();
 		break;
 	case 56:
 		if (StepTime > 2.0f) WorldLab();
@@ -1365,7 +1375,23 @@ void URANDPlaytest::PlayCampaign()
 		Next();
 		return;
 	}
-	if (StepTime > 330.0f)
+	FRANDMission Running;
+	FString Objective;
+	if (Missions->GetActiveMission(Running)) for (const FRANDObjective& One : Running.Objectives) if (!One.bIsComplete) { Objective = One.ObjectiveText.ToString(); break; }
+	static FString Before;
+	static float Since;
+	if (Objective != Before) { Before = Objective; Since = Total; }
+	if (Total - Since > 90.0f && !Objective.IsEmpty())
+	{
+		Since = Total + 1000.0f;
+		const AActor* To = Missions->GetObjectiveTarget();
+		UE_LOG(LogRANDPlaytest, Display, TEXT("PLAYTEST ....  90 s on '%s': talking %d, phone %d, dead %d, wanted %d, under fire %d, step age %.0f, target %s at %.0f cm, side target %s"), *Objective, HUD->IsInDialogue(), Phone->IsOpen(), Andre->GetHealthComponent()->IsDead(),
+			static_cast<int32>(Andre->GetWantedComponent()->GetHeatLevel(EAgency::SAPS)), Andre->IsUnderRivalFire(), URANDMissionSteps::Get(this)->GetStepAge(), *GetNameSafe(To), To ? FVector::Dist(To->GetActorLocation(), Andre->GetActorLocation()) : 0.0, *GetNameSafe(Missions->GetSideTarget()));
+		const AActor* Reach = Andre->GetInteractionComponent()->GetCurrentTarget();
+		UE_LOG(LogRANDPlaytest, Display, TEXT("PLAYTEST ....  in reach of E: %s at %.0f cm, can he be talked to %d, screen open %d, in a car %d, paused %d"), *GetNameSafe(Reach), Reach ? FVector::Dist(Reach->GetActorLocation(), Andre->GetActorLocation()) : 0.0,
+			To && To->Implements<UInteractable>() && IInteractable::Execute_CanInteract(To, Andre), HUD->BlocksActions(), !Andre->GetController(), UGameplayStatics::IsGamePaused(this));
+	}
+	if (StepTime > 800.0f)
 	{
 		Check(false, FString::Printf(TEXT("campaign stuck on %s"), *Missions->GetActiveMissionID().ToString()));
 		Next();
@@ -1380,6 +1406,11 @@ void URANDPlaytest::PlayCampaign()
 	}
 	if (Total < NextTap) return;
 	NextTap = Total + 0.6f;
+	// The parts that are played are for "flow": this one is about the thread between them.
+	if (URANDMissionSteps* Steps = URANDMissionSteps::Get(this); Steps && !HUD->IsInDialogue() && Steps->Pass()) return;
+
+	// The tail puts him behind a wheel; from there E is the car's.
+	if (ARANDVehicle* Seat = Andre->GetVehicle()) { Seat->ExitVehicle(); return; }
 
 	// Quick save and load, once, in the middle of the campaign.
 	if (Mission == TEXT("M4_Braai") && SaveTest < 4)
@@ -1399,7 +1430,8 @@ void URANDPlaytest::PlayCampaign()
 	if (HUD->IsInDialogue())
 	{
 		if (Shot < 14) Snap(TEXT("dialogue"));
-		Tap(EKeys::E);
+		static bool bPick;
+		Tap((bPick = !bPick) ? EKeys::E : EKeys::One); // where there are answers to choose from, E does not
 	}
 	else if (AActor* Target = Missions->GetSideTarget() ? Missions->GetSideTarget() : Missions->GetObjectiveTarget())
 	{
@@ -1424,6 +1456,7 @@ void URANDPlaytest::PlayCampaign()
 		const FKey Keys[] = { EKeys::One, EKeys::Two, EKeys::Three };
 		Tap(Keys[(Pick + (IsMode(TEXT("clean")) ? 1 : 0)) % 3]);
 	}
+	else if (Phone->IsOpen()) Tap(EKeys::Tab); // the story waits for him to put it away
 }
 
 void URANDPlaytest::Finish()

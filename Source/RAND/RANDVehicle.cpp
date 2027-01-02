@@ -823,6 +823,7 @@ void ARANDVehicle::ExitVehicle()
 	ARANDCharacter* Driver = DriverCharacter;
 	RadioComponent->SetPlaying(false);
 	URANDAudio::Play(this, ERANDSound::Door);
+	bHeld = false;
 	SetParkedState(true);
 	if (UEnhancedInputLocalPlayerSubsystem* Input = PC ? ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(PC->GetLocalPlayer()) : nullptr)
 	{
@@ -875,11 +876,20 @@ void ARANDVehicle::SetupPlayerInputComponent(UInputComponent* PlayerInputCompone
 	}
 }
 
-void ARANDVehicle::Throttle(const FInputActionValue& Value) { Wheels()->SetThrottleInput(Value.Get<float>()); }
-void ARANDVehicle::Brake(const FInputActionValue& Value) { Wheels()->SetBrakeInput(Value.Get<float>()); }
-void ARANDVehicle::Steer(const FInputActionValue& Value) { SteerInput = Value.Get<float>(); }
+void ARANDVehicle::Throttle(const FInputActionValue& Value) { Wheels()->SetThrottleInput(bHeld ? 0.0f : Value.Get<float>()); }
+void ARANDVehicle::Brake(const FInputActionValue& Value) { Wheels()->SetBrakeInput(bHeld ? 0.0f : Value.Get<float>()); }
+void ARANDVehicle::Steer(const FInputActionValue& Value) { SteerInput = bHeld ? 0.0f : Value.Get<float>(); }
 void ARANDVehicle::HandbrakeOn(const FInputActionValue&) { SetHandbrake(true); }
-void ARANDVehicle::HandbrakeOff(const FInputActionValue&) { SetHandbrake(false); }
+void ARANDVehicle::HandbrakeOff(const FInputActionValue&) { SetHandbrake(bHeld); }
+
+void ARANDVehicle::SetHeld(bool bOn)
+{
+	bHeld = bOn;
+	Wheels()->SetThrottleInput(0.0f);
+	Wheels()->SetBrakeInput(0.0f);
+	SteerInput = 0.0f;
+	SetHandbrake(bOn);
+}
 void ARANDVehicle::HandleRepair(const FInputActionValue&)
 {
 	URANDEconomyComponent* Econ = DriverCharacter ? DriverCharacter->GetEconomyComponent() : nullptr;

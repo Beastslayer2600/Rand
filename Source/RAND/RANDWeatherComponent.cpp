@@ -96,17 +96,23 @@ bool URANDWeatherComponent::IsOutageAt(int32 Day, int32 Hour) const
 void URANDWeatherComponent::UpdatePower(int32 Day, int32 Hour)
 {
 	URANDPhoneWidget* Phone = URANDPhoneWidget::GetPhone(this);
-	const bool bOut = IsOutageAt(Day, Hour);
+	const bool bOut = Held == INDEX_NONE ? IsOutageAt(Day, Hour) : Held == 0;
 	if (bOut != bPowerOut)
 	{
 		bPowerOut = bOut;
 		OnLoadSheddingChanged.Broadcast(EskomStage);
 		ARANDHUD::Notify(this, bOut ? TEXT("The power is off. So are the cameras.") : TEXT("The power is back."), bOut ? RANDUI::Gold : RANDUI::Paper);
 	}
-	else if (!bOut && Phone && Hour % 2 == 1 && Hour != 23 && IsOutageAt(Day, Hour + 1))
+	else if (!bOut && Held == INDEX_NONE && Phone && Hour % 2 == 1 && Hour != 23 && IsOutageAt(Day, Hour + 1))
 	{
 		Phone->ReceiveMessage(TEXT("City Power"), FText::FromString(FString::Printf(TEXT("Stage %d load shedding. Marshalltown is off from %02d:00 to %02d:00."), EskomStage, (Hour + 1) % 24, (Hour + 3) % 24)));
 	}
+}
+
+void URANDWeatherComponent::HoldPower(int32 How)
+{
+	Held = How;
+	if (const URANDTimeComponent* Clock = URANDTimeComponent::Get(this)) UpdatePower(Clock->GetCurrentDay(), Clock->GetCurrentHour());
 }
 
 EWeatherState URANDWeatherComponent::DecayedState(EWeatherState State)

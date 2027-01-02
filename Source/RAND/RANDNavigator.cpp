@@ -329,7 +329,7 @@ bool URANDNavigatorComponent::CanLeave(FString& OutWhy) const
 	const URANDMissionSteps* Steps = URANDMissionSteps::Get(this);
 	if (!Him) return false;
 	OutWhy.Reset();
-	if (Him->GetHealthComponent()->IsDead() || (HUD && HUD->IsInDialogue())) OutWhy = TEXT("Not now.");
+	if (Him->GetHealthComponent()->IsDead() || Him->IsInHall() || (HUD && HUD->IsInDialogue())) OutWhy = TEXT("Not now.");
 	else if (Him->GetWantedComponent()->GetHeatLevel(EAgency::SAPS) >= EHeatLevel::Wanted) OutWhy = TEXT("Not with the police behind you. Lose them first.");
 	else if (const URANDOpenWorld* Life = URANDOpenWorld::Get(this); Life && Life->GetStage() > 0 && (Life->GetNow() == ERANDHappening::Race || Life->GetNow() == ERANDHappening::Lift)) OutWhy = TEXT("Finish what you started first.");
 	else if (Steps && Steps->IsUrgent()) OutWhy = TEXT("Not while the clock is running on this job.");

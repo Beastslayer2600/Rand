@@ -61,6 +61,7 @@ protected:
 	/** Over his health, while he is wearing any. */
 	UPROPERTY() TObjectPtr<UProgressBar> ArmourBar;
 	UPROPERTY() TObjectPtr<UVerticalBox> MissionBox;
+	UPROPERTY() TObjectPtr<UTextBlock> MissionNote;
 	UPROPERTY() TObjectPtr<UTextBlock> PhoneNotificationText;
 	UPROPERTY() TObjectPtr<URANDMinimapWidget> Minimap;
 	UPROPERTY() TObjectPtr<UImage> MarkerIcon;

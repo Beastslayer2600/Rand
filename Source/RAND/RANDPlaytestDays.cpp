@@ -10,6 +10,12 @@
 #include "RANDCharacter.h"
 #include "RANDCharacter_NPC.h"
 #include "RANDEveryday.h"
+#include "RANDSaveGame.h"
+#include "Engine/GameViewportClient.h"
+#include "RANDCareerComponent.h"
+#include "RANDEmpire.h"
+#include "RANDMissionManager.h"
+#include "RANDMission_Consultation.h"
 #include "RANDGameMode.h"
 #include "RANDNavigator.h"
 #include "RANDSaveGame.h"
@@ -20,6 +26,47 @@
 #include "Kismet/GameplayStatics.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Misc/App.h"
+
+/** "again": a finished game begins its story anew and loses nothing else. The level is opened again half way. */
+void URANDPlaytest::AgainLab()
+{
+	static int32 Part = 0;
+	static float Had = 0.0f;
+	ARANDCharacter* Andre = ARANDCharacter::Get(this);
+	URANDSaveGameManager* Saves = GetWorld()->GetAuthGameMode<ARANDGameMode>()->GetSaveManager();
+	if (Part == 0)
+	{
+		Part = 1;
+		Andre->GetEconomyComponent()->AddFunds(777000.0f, TEXT("Test"));
+		Andre->GetCareerComponent()->LoadState(ERANDCareerStage::TheCityIsYours, ERANDEnding::StateCapture);
+		ARANDVehicle* Mine = ARANDVehicle::Create(GetWorld(), RANDCars::Coupe, FLinearColor::Green, FTransform(FVector(0.0, -9750.0, 70.0)));
+		Mine->bOwned = Mine->bKept = true;
+		FRANDEmpireState City = URANDEmpire::Get(this)->GetState();
+		City.Owner[3] = 0;
+		URANDEmpire::Get(this)->Load(City);
+		Had = Andre->GetEconomyComponent()->GetBalance();
+		// As it is asked for: from a page that has the keyboard to itself.
+		if (APlayerController* PC = GetWorld()->GetFirstPlayerController()) PC->SetInputMode(FInputModeUIOnly());
+		FString Said;
+		if (!Saves->StoryAgain(Said)) { Check(false, Said); Step = 11; }
+		return;
+	}
+	FRANDMission Now;
+	const URANDMissionManager* Missions = URANDMissionManager::Get(this);
+	const bool bFirst = Missions && Missions->GetActiveMission(Now) && Now.MissionID == ARANDMission_Consultation::MissionID;
+	int32 Green = 0;
+	for (TActorIterator<ARANDVehicle> It(GetWorld()); It; ++It) Green += It->bKept && It->PaintColor.Equals(FLinearColor::Green, 0.05f);
+	Check(bFirst && Andre->GetCareerComponent()->GetEnding() == ERANDEnding::None, FString::Printf(TEXT("the story starts again, with %s"), *Now.MissionID.ToString()));
+	Check(FMath::Abs(Andre->GetEconomyComponent()->GetBalance() - Had) < 5000.0f && Green == 1 && URANDEmpire::Get(this)->GetState().Owner[3] == 0, FString::Printf(TEXT("he keeps R%.0f of R%.0f, his car and his corner"), Andre->GetEconomyComponent()->GetBalance(), Had));
+	Check(UGameplayStatics::DoesSaveGameExist(URANDSaveGameManager::BeforeSlot(), 0), TEXT("and the finished game is kept beside it"));
+	Check(GetWorld()->GetGameViewport() && !GetWorld()->GetGameViewport()->IgnoreInput(), TEXT("the keyboard is his again"));
+	const auto Ends = [](const FString& Slot) { const URANDSaveGame* One = Cast<URANDSaveGame>(UGameplayStatics::LoadGameFromSlot(Slot, 0)); return One ? One->Ending : ERANDEnding::Destroyed; };
+	const FString Back = URANDSaveGameManager::SwapLives();
+	Say(FString::Printf(TEXT("swapped: %s ends %d, kept one ends %d, newest %s"), *Back, static_cast<int32>(Ends(Back)), static_cast<int32>(Ends(URANDSaveGameManager::BeforeSlot())), *URANDSaveGame::GetNewestSlot()));
+	Check(!Back.IsEmpty() && Ends(Back) == ERANDEnding::StateCapture && Ends(URANDSaveGameManager::BeforeSlot()) == ERANDEnding::None && URANDSaveGame::GetNewestSlot() == Back, TEXT("the title screen swaps the two games and keeps both"));
+	Step = 11;
+	StepTime = 0.0f;
+}
 
 void URANDPlaytest::DaysLab()
 {

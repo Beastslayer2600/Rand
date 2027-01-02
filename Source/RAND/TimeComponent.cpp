@@ -1,6 +1,8 @@
 ﻿// Copyright Fortitudo Studio. All Rights Reserved.
 
 #include "TimeComponent.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 
 #include "Engine/World.h"
 #include "GameFramework/GameModeBase.h"
@@ -92,6 +94,17 @@ void URANDTimeComponent::SetTime(int32 Day, int32 Hour, int32 Minute)
 	CurrentHour = FMath::Clamp(Hour, 0, 23);
 	CurrentMinute = FMath::Clamp(Minute, 0, 59);
 	OnMinutePassed.Broadcast(CurrentDay, CurrentHour, CurrentMinute);
+}
+
+void URANDTimeComponent::SkipTo(int32 Days, int32 Hour, int32 Minute)
+{
+	for (int32 i = 0; i < Days; ++i)
+	{
+		++CurrentDay;
+		CurrentHour = CurrentMinute = 0;
+		OnDayPassed.Broadcast(CurrentDay);
+	}
+	SetTime(CurrentDay, Hour, Minute);
 }
 
 void URANDTimeComponent::SetPaused(bool bNewPaused)

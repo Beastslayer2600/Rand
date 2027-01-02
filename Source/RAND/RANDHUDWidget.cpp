@@ -493,6 +493,12 @@ void URANDHUDWidget::UpdateObjectiveMarker()
 	{
 		const int32 Left = FMath::CeilToInt(Steps->GetTimeLeft());
 		if (Left > 0) Clock = FString::Printf(TEXT("   %d:%02d"), Left / 60, Left % 60);
+		if (MissionNote)
+		{
+			const FString Note = Left > 0 ? (Steps->GetNote().IsEmpty() ? FString() : Steps->GetNote() + TEXT("     ")) + FString::Printf(TEXT("%d:%02d"), Left / 60, Left % 60) : Steps->GetNote();
+			MissionNote->SetText(FText::FromString(Note));
+			MissionNote->SetVisibility(Note.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
+		}
 	}
 	MarkersPlaced.Reset();
 	const AActor* Story = Missions->GetObjectiveTarget();
@@ -913,4 +919,8 @@ void URANDHUDWidget::UpdateMissionDisplay()
 	UTextBlock* Line = RANDUI::Text(WidgetTree, Mission.Objectives[Now].ObjectiveText.ToString(), 14.0f, RANDUI::Paper);
 	Line->SetJustification(ETextJustify::Right);
 	MissionBox->AddChildToVerticalBox(Line);
+	MissionNote = RANDUI::Text(WidgetTree, TEXT(""), 14.0f, RANDUI::Gold, true);
+	MissionNote->SetJustification(ETextJustify::Right);
+	MissionNote->SetVisibility(ESlateVisibility::Collapsed);
+	MissionBox->AddChildToVerticalBox(MissionNote);
 }

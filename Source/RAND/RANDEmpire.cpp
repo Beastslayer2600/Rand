@@ -9,6 +9,8 @@
 #include "RANDCity.h"
 #include "RANDCombatComponent.h"
 #include "RANDEveryday.h"
+#include "RANDCareerComponent.h"
+#include "RANDSaveGameManager.h"
 #include "RANDGameMode.h"
 #include "RANDHome.h"
 #include "RANDHUD.h"
@@ -555,6 +557,17 @@ void URANDEmpire::Fill(TArray<FRANDOffer>& Out)
 		const bool bComing = State.RaidOn == i;
 		Row(NameOf(i) + TEXT(" >"), FString::Printf(TEXT("%s, %d men, %s a day%s"), CrewName(State.Owner[i]), State.Men[i], *ARANDHUD::Rand(Turfs[i].Income), bComing ? *FString::Printf(TEXT(". THEY COME AT %02d:00"), State.RaidAt % 24) : TEXT("")), 0.0f, FString(),
 			[Turn, i](FString&) { *Turn = i; return true; });
+	}
+	if (const ARANDCharacter* Andre = Him(); Andre && Andre->GetCareerComponent()->GetEnding() != ERANDEnding::None)
+	{
+		Row(TEXT("Live the story again"), TEXT("From the first morning, with the new missions. Your money, cars, houses, guns and city stay yours; the rank, the depot and Ponte are still to be won. The game as it is now is kept: the title screen takes you back to it."), 0.0f, FString(), [Me](FString& Said)
+		{
+			ARANDHUD* HUD = ARANDHUD::Get(Me.Get());
+			if (!Me.IsValid() || !HUD) return false;
+			if (!HUD->Confirm(TEXT("StoryAgain"), TEXT("Once more to begin the story again."))) { Said = TEXT("Once more to begin the story again."); return false; }
+			const ARANDGameMode* GM = Me->GetWorld()->GetAuthGameMode<ARANDGameMode>();
+			return GM && GM->GetSaveManager()->StoryAgain(Said);
+		});
 	}
 	for (TActorIterator<ARANDProperty> It(GetWorld()); It; ++It)
 	{

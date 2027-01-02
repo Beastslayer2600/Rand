@@ -80,6 +80,9 @@ public:
 	/** Whether the district is due to be off at this hour. */
 	bool IsOutageAt(int32 Day, int32 Hour) const;
 
+	/** For the story: 0 keeps it off, 1 keeps it on, INDEX_NONE gives it back to the timetable. */
+	void HoldPower(int32 How);
+
 	UPROPERTY(BlueprintAssignable, Category = "Weather|LoadShedding")
 	FOnLoadSheddingChanged OnLoadSheddingChanged;
 
@@ -91,6 +94,7 @@ private:
 	EWeatherState CurrentWeather = EWeatherState::Clear;
 	int32 EskomStage = 0;
 	bool bPowerOut = false;
+	int32 Held = INDEX_NONE;
 
 	UFUNCTION()
 	void HandleHourPassed(int32 Day, int32 Hour);

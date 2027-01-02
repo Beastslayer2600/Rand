@@ -60,12 +60,12 @@ bool RANDGarage::CanWorkHere(const ARANDVehicle& Car)
 	return (Home && Home->InGarage(Car.GetActorLocation())) || WorkshopNear(Car);
 }
 
-void RANDGarage::Open(ARANDVehicle& Car)
+void RANDGarage::Open(ARANDVehicle& Car, int32 First)
 {
 	const URANDHomeComponent* Home = URANDHomeComponent::Get(&Car);
 	const bool bHome = Home && Home->InGarage(Car.GetActorLocation());
 	URANDShopWidget::Show(&Car, FString::Printf(TEXT("%s: %s"), Car.GetInfo().Title, *RANDTune::Sheet(Car)), bHome && Home->Has(ERANDUpgrade::Workshop) ? TEXT("Your own workshop: a quarter off everything.") : TEXT("Engine, handling and looks. Look at the car while you choose."),
-		[Which = TWeakObjectPtr<ARANDVehicle>(&Car), Page = MakeShared<int32>(Front)](TArray<FRANDOffer>& Out) { if (Which.IsValid()) Fill(*Which, Page, Out); });
+		[Which = TWeakObjectPtr<ARANDVehicle>(&Car), Page = MakeShared<int32>(First)](TArray<FRANDOffer>& Out) { if (Which.IsValid()) Fill(*Which, Page, Out); });
 }
 
 void RANDGarage::DressEgoli(ARANDVehicle& Car)

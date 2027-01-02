@@ -136,6 +136,7 @@ void URANDMenuWidget::Open(ERANDMenu InMenu, ERANDEnding Ending)
 		if (!URANDSaveGame::GetNewestSlot().IsEmpty())
 		{
 			AddButton(TEXT("Continue"))->OnClicked.AddDynamic(this, &URANDMenuWidget::HandleContinueSave);
+			if (UGameplayStatics::DoesSaveGameExist(URANDSaveGameManager::BeforeSlot(), 0)) AddButton(TEXT("Switch to your other game  (this one is kept)"))->OnClicked.AddDynamic(this, &URANDMenuWidget::HandleOtherLife);
 			AddButton(bConfirmNew ? TEXT("New game: press again, the autosave will be replaced") : TEXT("New game"))->OnClicked.AddDynamic(this, &URANDMenuWidget::HandleFreshStart);
 		}
 		else
@@ -277,6 +278,12 @@ void URANDMenuWidget::HandleResume()
 	Close();
 	// The first mission begins before there is a screen to put its name on.
 	if (ARANDHUD* HUD = ARANDHUD::Get(this); HUD && bNewGame) HUD->AnnounceMission();
+}
+
+void URANDMenuWidget::HandleOtherLife()
+{
+	if (URANDSaveGameManager::SwapLives().IsEmpty()) { Open(ERANDMenu::Title); return; }
+	HandleContinueSave();
 }
 
 void URANDMenuWidget::HandleFreshStart()

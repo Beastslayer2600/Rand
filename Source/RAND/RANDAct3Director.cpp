@@ -4,6 +4,8 @@
 #include "RANDCampaignDirector.h"
 #include "RANDMissionManager.h"
 #include "RANDMissionSteps.h"
+#include "RANDGameMode.h"
+#include "RANDSetPieces.h"
 #include "RANDStory.h"
 #include "Engine/World.h"
 #include "TimerManager.h"
@@ -40,8 +42,10 @@ void URANDAct3Director::Bind()
 
 void URANDAct3Director::HandleMissionComplete(FName MissionID)
 {
-	if (MissionID == Mission9ID) URANDMissionSteps::Get(this)->Then(Mission10ID);
-	else if (MissionID == Mission10ID) URANDMissionSteps::Get(this)->Then(Mission11ID);
+	const ARANDGameMode* GM = GetWorld()->GetAuthGameMode<ARANDGameMode>();
+	URANDCampaignDirector* First = GM ? GM->GetCampaignDirector() : nullptr;
+	if (MissionID == Mission9ID && First) First->Later(TEXT("Spring"), TEXT("The jacarandas come out. So does a letter from Lyon."), 45, 9, Mission10ID);
+	else if (MissionID == Mission10ID) URANDMissionSteps::Get(this)->Then(Mission11ID, 6.0f);
 	else if (MissionID == Mission11ID) Finish();
 }
 
@@ -57,9 +61,9 @@ bool URANDAct3Director::ResumeMission(FName MissionID)
 void URANDAct3Director::StartMission9()
 {
 	const ARANDCharacter* Player = ARANDCharacter::Get(this);
-	Send(this, TEXT("Unknown number"), TEXT("You should see your city from above once. East side, under Ponte. My agent has an umbrella."));
-	TArray<FRANDStep> Steps = { FRANDStep::TalkTo(TEXT("Meet the agent on the east side, below Ponte"), TEXT("The agent"), TEXT("Place_Ponte"),
-		TEXT("Fifty-four floors. The middle is a hole, so they say everyone in it is living around something.|One whole floor. No name on the bell. You see the CBD from the window and nobody sees you.")) };
+	Send(this, TEXT("Unknown number"), TEXT("You should see your city from above once. The square under Ponte. My agent has an umbrella."));
+	TArray<FRANDStep> Steps = { FRANDStep::TalkTo(TEXT("Meet the agent on the square below Ponte"), TEXT("The agent"), TEXT("Place_Ponte"),
+		TEXT("Fifty-four floors. The middle is a hole, so they say everyone in it is living around something.|One whole floor. No name on the bell. Come up. It sells itself.")), RANDSetPieces::FromTheRoof(this) };
 	if (!Owns(Player, PonteFloor))
 	{
 		Steps.Add(FRANDStep::Ask(TEXT("Take or refuse the Berea floor on your phone  [Tab]"), [this]()
@@ -75,7 +79,7 @@ void URANDAct3Director::StartMission10()
 {
 	Send(this, TEXT("Advocate Naidoo"), TEXT("Lyon asked Pretoria for a file. A copy fell off a desk. It is lying where I can't be seen picking it up."));
 	URANDMissionSteps::Get(this)->Begin(Mission10ID, TEXT("Red Notice"), {
-		FRANDStep::Pick(TEXT("Collect Naidoo's envelope on the west side"), TEXT("Place_Drop1"), TEXT("Take the envelope")),
+		FRANDStep::Pick(TEXT("Collect Naidoo's envelope in Fordsburg"), TEXT("Place_Drop1"), TEXT("Take the envelope")),
 		FRANDStep::TalkTo(TEXT("Bring it to Naidoo at chambers"), TEXT("Advocate Naidoo"), TEXT("Place_Court"),
 			TEXT("They spelled your name right. That is how you know it's serious.|I'll send you the figure. Read the second option twice.")),
 		FRANDStep::Ask(TEXT("Answer Advocate Naidoo on your phone  [Tab]"), [this]()
@@ -90,8 +94,9 @@ void URANDAct3Director::StartMission11()
 	bTold = false;
 	const ARANDCharacter* Player = ARANDCharacter::Get(this);
 	const bool bInvited = Player && (Player->GetCareerComponent()->GetDirt() >= 2 || Owns(Player, Yard));
-	Send(this, TEXT("Thandi Mokoena"), TEXT("Come to the office one more time. Use the front door."));
-	URANDMissionSteps::Get(this)->Begin(Mission11ID, TEXT("Cabinet"), {
+	TArray<FRANDStep> Steps;
+	if (!Player || !Player->GetCareerComponent()->Knows(TEXT("Heard"))) Steps = RANDSetPieces::Hearing(this, 0);
+	Steps.Append({
 		FRANDStep::TalkTo(TEXT("Meet Thandi at the office"), TEXT("Thandi Mokoena"), TEXT("Place_Office"), bInvited
 			? TEXT("There is a seat on the procurement council. You don't apply. You are appointed.|Think about who you were when you walked in here the first time. Then answer me on the phone, where I can't see your face.")
 			: TEXT("There was a seat on the procurement council. They asked me about you. I told them you don't owe anybody anything.|They said that's a problem. I think it's the nicest thing I've ever said in this building.")),
@@ -108,6 +113,7 @@ void URANDAct3Director::StartMission11()
 					{ Reply(TEXT("Give it all to the Public Protector"), TEXT("M11_Tell")), Reply(TEXT("Go home"), TEXT("M11_Home")) });
 			}
 		}) });
+	URANDMissionSteps::Get(this)->Begin(Mission11ID, TEXT("Cabinet"), Steps);
 }
 
 void URANDAct3Director::Finish()

@@ -6,6 +6,10 @@
 // kind of car; "newlook" photographs the lot.
 
 #include "RANDPlaytest.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "RANDMissionManager.h"
+#include "RANDEmpire.h"
+#include "RANDEveryday.h"
 #include "RANDBuildWidget.h"
 #include "RANDCars.h"
 #include "RANDCharacter.h"
@@ -688,7 +692,7 @@ void URANDPlaytest::NewLook()
 	ARANDHomePlot* Plot = ARANDHomePlot::Get(this);
 	const FVector Est(3600.0, 19000.0, 0.0), Lot = Plot ? Plot->GetActorLocation() : FVector::ZeroVector;
 	struct FView { FString Name; FVector Stand, At, Look; float Wide = 75.0f; int32 Do = 0; };
-	enum { None, OwnHouse, AllUpgrades, OwnPlot, OpenShop, OpenBoard, Suit, ShowCars, OpenMapNow, PoliceCars, EgoliFront, EgoliTuned, EgoliList };
+	enum { None, OwnHouse, AllUpgrades, OwnPlot, OpenShop, OpenBoard, Suit, ShowCars, OpenMapNow, PoliceCars, EgoliFront, EgoliTuned, EgoliList, EgoliBonnet, CityBook };
 	static TArray<FView> Views;
 	if (Views.Num() == 0)
 	{
@@ -769,6 +773,12 @@ void URANDPlaytest::NewLook()
 		Add(TEXT("egoli_back"), Est + FVector(-900, -2300, 110), Est + FVector(1000, -3080, 190), Est + FVector(1500, -2600, 75), 75.0f);
 		Add(TEXT("egoli_tuned"), Est + FVector(-900, -2300, 110), Est + FVector(1000, -3080, 190), Est + FVector(1500, -2600, 75), 75.0f, EgoliTuned);
 		Add(TEXT("egoli_list"), Est + FVector(-900, -2300, 110), Est + FVector(1000, -3080, 190), Est + FVector(1500, -2600, 75), 75.0f, EgoliList);
+		Add(TEXT("egoli_bonnet"), Est + FVector(-900, -2300, 110), Est + FVector(1000, -3080, 190), Est + FVector(1500, -2600, 75), 75.0f, EgoliBonnet);
+		// The city war, the pumps and the hall under the town.
+		Add(TEXT("war_book"), FVector(-700, -1700, 112), FVector::ZeroVector, FVector::ZeroVector, 75.0f, CityBook);
+		if (const URANDEmpire* War = URANDEmpire::Get(World)) for (const int32 i : { 3, 4, 1 }) Add(FString::Printf(TEXT("war_corner%d"), i), War->GetCorner(i) + FVector(-1500, -900, 110), War->GetCorner(i) + FVector(-1150, -650, 260), War->GetCorner(i) + FVector(0, 0, 90), 75.0f);
+		if (const URANDEveryday* Days = URANDEveryday::Get(World); Days && Days->GetPumps().Num() > 0) Add(TEXT("war_pump"), Days->GetPumps()[0] + FVector(-900, -700, 110), Days->GetPumps()[0] + FVector(-800, -600, 260), Days->GetPumps()[0] + FVector(0, 0, 90), 75.0f);
+		if (const AActor* Seat = URANDMissionManager::FindPlace(World, TEXT("Place_Witness"))) Add(TEXT("war_hall"), Seat->GetActorLocation() + FVector(0, 0, 20), Seat->GetActorLocation() + FVector(420, 380, 150), Seat->GetActorLocation() + FVector(-500, -60, 20), 85.0f);
 		for (TActorIterator<ARANDShop> It(World); It; ++It)
 		{
 			const FVector In = (It->GetActorLocation() - It->GetDoor()).GetSafeNormal2D(), Side(-In.Y, In.X, 0.0);
@@ -841,11 +851,14 @@ void URANDPlaytest::NewLook()
 			for (TActorIterator<ARANDVehicle> It(World); It; ++It) if (It->Model == RANDCars::Egoli) { It->Destroy(); break; }
 			if (ARANDVehicle* One = ARANDVehicle::Create(World, RANDCars::Egoli, FLinearColor::Black, FTransform(FRotator(0.0f, 20.0f, 0.0f), Est + FVector(1500, -2600, 60)))) { One->bOwned = true; RANDGarage::DressEgoli(*One); }
 			break;
+		case CityBook: Tap(EKeys::J); break;
 		case EgoliTuned:
+		case EgoliBonnet:
 		case EgoliList:
 			for (TActorIterator<ARANDVehicle> It(World); It; ++It)
 			{
 				if (It->Model != RANDCars::Egoli) continue;
+				if (Views[Lab].Do == EgoliBonnet) { RANDGarage::Open(**It, RANDGarage::Bonnet); break; }
 				if (Views[Lab].Do == EgoliList) { RANDGarage::Open(**It); break; }
 				It->Work.Wing = 2;
 				It->Work.bKit = It->Work.bScoop = true;

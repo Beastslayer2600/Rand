@@ -49,6 +49,9 @@ public:
 	/** While true, changes in money are bookkeeping and not announced. */
 	void SetQuiet(bool bQuiet);
 
+	/** The camera is telling something: everything else off the glass. */
+	void SetCinema(bool bOn);
+
 	/** A save has just been put in place: show what it says, not what was there before. */
 	void HandleLoaded();
 	void ShowEnding(ERANDEnding Ending);

@@ -74,6 +74,7 @@ private:
 	UFUNCTION() void HandleFreshStart();
 	UFUNCTION() void HandleResume();
 	UFUNCTION() void HandleContinueSave();
+	UFUNCTION() void HandleOtherLife();
 	UFUNCTION() void HandleNewGame();
 	UFUNCTION() void HandleQuit();
 };

@@ -24,6 +24,10 @@ struct FRANDDialogueChoice
 	/** Index of the line this choice leads to. -1 (or any invalid index) ends the dialogue. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dialogue")
 	int32 NextLineIndex = -1;
+
+	/** What this answer is called, for whoever has to act on it. None: only words. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dialogue")
+	FName ActionId;
 };
 
 /**
@@ -50,6 +54,7 @@ struct FRANDDialogueLine
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnDialogueStarted, const FRANDDialogueLine&, Line);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnDialogueAdvanced, const FRANDDialogueLine&, Line);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnDialogueEnded);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnDialogueChoice, FName, ActionId);
 
 /**
  * URANDDialogueComponent — drives a branching conversation authored as a flat
@@ -118,6 +123,10 @@ public:
 
 	UPROPERTY(BlueprintAssignable, Category = "Dialogue")
 	FOnDialogueEnded OnDialogueEnded;
+
+	/** An answer with a name was given. */
+	UPROPERTY(BlueprintAssignable, Category = "Dialogue")
+	FOnDialogueChoice OnChoice;
 
 protected:
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;

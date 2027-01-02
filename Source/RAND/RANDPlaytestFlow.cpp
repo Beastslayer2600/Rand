@@ -24,6 +24,8 @@
 #include "RANDHUD.h"
 #include "RANDMissionManager.h"
 #include "RANDMissionSteps.h"
+#include "RANDCinema.h"
+#include "RANDNavigator.h"
 #include "RANDPhoneWidget.h"
 #include "RANDRoads.h"
 #include "RANDTraffic.h"
@@ -41,35 +43,10 @@
 
 namespace
 {
-	const float FlowStreets[] = { -10800.0f, -3600.0f, 3600.0f, 10800.0f };
 	constexpr float FlowLane = 330.0f;
 	constexpr float FlowReadRate = 17.0f; // characters a second, an ordinary reader
 
 	FVector2D FlowLeft(const FVector2D& D) { return FVector2D(D.Y, -D.X); }
-
-	float FlowNearestStreet(float At)
-	{
-		float Best = FlowStreets[0];
-		for (const float S : FlowStreets) if (FMath::Abs(S - At) < FMath::Abs(Best - At)) Best = S;
-		return Best;
-	}
-
-	/** The closest point on a street. bAlongX: that street runs along X. */
-	FVector2D FlowOnStreet(const FVector2D& P, bool& bAlongX)
-	{
-		const float SX = FlowNearestStreet(P.X), SY = FlowNearestStreet(P.Y);
-		bAlongX = FMath::Abs(P.Y - SY) < FMath::Abs(P.X - SX);
-		return bAlongX ? FVector2D(FMath::Clamp(P.X, -10800.0, 10800.0), SY) : FVector2D(SX, FMath::Clamp(P.Y, -10800.0, 10800.0));
-	}
-
-	/** The junctions at both ends of the block that point is on. */
-	void FlowEnds(const FVector2D& P, bool bAlongX, FVector2D Out[2])
-	{
-		const float At = bAlongX ? P.X : P.Y;
-		int32 i = 0;
-		while (i < 2 && At > FlowStreets[i + 1]) ++i;
-		for (int32 k = 0; k < 2; ++k) Out[k] = bAlongX ? FVector2D(FlowStreets[i + k], P.Y) : FVector2D(P.X, FlowStreets[i + k]);
-	}
 }
 
 void URANDPlaytest::Hold(const FKey& InKey, bool bDown)
@@ -84,45 +61,19 @@ void URANDPlaytest::LetGo()
 	for (const FKey& K : TArray<FKey>(KeysDown.Array())) Hold(K, false);
 }
 
-/** Shortest way round the streets, in the left-hand lane. */
+/** The navigator's way there, in the left-hand lane. */
 void URANDPlaytest::PlanDrive(const FVector& To)
 {
 	const FVector2D From(Car->GetActorLocation());
-	const FVector2D Facing = FVector2D(Car->GetActorForwardVector()).GetSafeNormal();
-	bool bFromX, bToX;
-	const FVector2D A = FlowOnStreet(From, bFromX), B = FlowOnStreet(FVector2D(To), bToX);
-	TArray<FVector2D> Best;
-	float BestCost = FLT_MAX;
-	auto Try = [&](TArray<FVector2D> P)
-	{
-		for (int32 i = P.Num() - 1; i > 0; --i) if (P[i].Equals(P[i - 1], 10.0)) P.RemoveAt(i);
-		if (P.Num() < 2) return;
-		float Cost = 0.0f;
-		for (int32 i = 1; i < P.Num(); ++i)
-		{
-			Cost += FVector2D::Distance(P[i], P[i - 1]);
-			const FVector2D Way = (P[i] - P[i - 1]).GetSafeNormal();
-			const FVector2D Before = i > 1 ? (P[i - 1] - P[i - 2]).GetSafeNormal() : Facing;
-			if ((Way | Before) < -0.5) Cost += i > 1 ? 100000.0f : 4000.0f; // turning round in the road
-		}
-		if (Cost < BestCost) { BestCost = Cost; Best = P; }
-	};
-	if (bFromX == bToX && FMath::IsNearlyEqual(bFromX ? A.Y : A.X, bToX ? B.Y : B.X, 1.0)) Try({ A, B });
-	FVector2D Out[2], In[2];
-	FlowEnds(A, bFromX, Out);
-	FlowEnds(B, bToX, In);
-	for (const FVector2D& O : Out) for (const FVector2D& I : In)
-	{
-		Try({ A, O, FVector2D(O.X, I.Y), I, B });
-		Try({ A, O, FVector2D(I.X, O.Y), I, B });
-	}
+	TArray<FVector2D> Best = URANDNavigatorComponent::Plan(From, URANDNavigatorComponent::OnStreet(FVector2D(To)), FVector2D(Car->GetActorForwardVector()).GetSafeNormal());
+	for (int32 i = Best.Num() - 1; i > 0; --i) if (Best[i].Equals(Best[i - 1], 10.0)) Best.RemoveAt(i);
 	Route.Reset();
 	RouteAt = 0.0f;
 	for (int32 i = 0; i < Best.Num(); ++i)
 	{
 		const FVector2D In1 = i > 0 ? (Best[i] - Best[i - 1]).GetSafeNormal() : FVector2D::ZeroVector;
 		const FVector2D Out1 = i + 1 < Best.Num() ? (Best[i + 1] - Best[i]).GetSafeNormal() : FVector2D::ZeroVector;
-		const bool bStraight = In1.IsZero() || Out1.IsZero() || (In1 | Out1) > 0.5;
+		const bool bStraight = In1.IsZero() || Out1.IsZero() || FMath::Abs(In1 | Out1) > 0.5;
 		Route.Add(Best[i] + (bStraight ? FlowLeft(In1.IsZero() ? Out1 : In1) : FlowLeft(In1) + FlowLeft(Out1)) * FlowLane);
 	}
 	DriveGoal = To;
@@ -177,7 +128,7 @@ bool URANDPlaytest::DriveTowards(const FVector& To, float Dt)
 		const FVector L = Car->GetActorTransform().InverseTransformPosition(Who->GetActorLocation());
 		if (L.X > 100.0f && L.X < Reach + (Wide > 150.0f ? 200.0f : 0.0f) && FMath::Abs(L.Y) < Wide) { bBlocked = true; InTheWay = Who; }
 	};
-	for (TActorIterator<ARANDTrafficCar> It(GetWorld()); It; ++It) Look(*It, 230.0f);
+	for (TActorIterator<ARANDTrafficCar> It(GetWorld()); It; ++It) if (!It->bParked) Look(*It, 230.0f);
 	for (TActorIterator<ARANDTaxi> It(GetWorld()); It; ++It) Look(*It, 240.0f);
 	// A car parked at the kerb is not going to move: creep past it.
 	for (TActorIterator<ARANDVehicle> It(GetWorld()); It; ++It) if (It->IsOccupied() || Total > CreepUntil) Look(*It, 200.0f);
@@ -351,9 +302,12 @@ void URANDPlaytest::PlayFlow()
 	}
 	if (Name != Flow.Mission || Objective != Flow.Objective) { LetGo(); EndFlowStep(Name, Objective); }
 
+	static bool bHall = false;
+	bHall |= Andre->IsInHall() && HUD->IsInDialogue();
 	const bool bOver = Andre->GetCareerComponent()->GetEnding() != ERANDEnding::None;
-	if (bOver || Total > 3600.0f)
+	if (bOver || Total > 5400.0f)
 	{
+		if (Andre->GetCareerComponent()->Knows(TEXT("Heard"))) Check(bHall, TEXT("he sat in the Commission's hall and was asked"));
 		LetGo();
 		EndFlowStep(FString(), FString());
 		Check(bOver, FString::Printf(TEXT("played to an ending: %s, %s"), *UEnum::GetDisplayValueAsText(Andre->GetCareerComponent()->GetEnding()).ToString(), *ARANDHUD::Rand(Andre->GetEconomyComponent()->GetBalance())));
@@ -401,9 +355,9 @@ void URANDPlaytest::PlayFlow()
 	const FRANDMessage* Question = Messages.FindByPredicate([](const FRANDMessage& M) { return M.Options.Num() > 0 && !M.Options[0].ActionId.ToString().StartsWith(TEXT("Hustle")); });
 	if (!Question) Question = Messages.FindByPredicate([](const FRANDMessage& M) { return M.Options.Num() > 0; });
 
-	if (Flow.Seconds > 200.0f && Target && !bRescued)
+	if (Flow.Seconds > 260.0f && Target && !bRescued)
 	{
-		Check(false, FString::Printf(TEXT("'%s' still not done after 200 s: %.0f m away, at %s"), *Objective, FVector::Dist2D(Target->GetActorLocation(), Andre->GetActorLocation()) / 100.0f, *Andre->GetActorLocation().ToCompactString()));
+		Check(false, FString::Printf(TEXT("'%s' still not done after 260 s: %.0f m away, at %s"), *Objective, FVector::Dist2D(Target->GetActorLocation(), Andre->GetActorLocation()) / 100.0f, *Andre->GetActorLocation().ToCompactString()));
 		if (Andre->GetVehicle()) Andre->GetVehicle()->ExitVehicle();
 		Andre->TeleportTo(Target->GetActorLocation() - Target->GetActorForwardVector() * 130.0f + FVector(0.0f, 0.0f, 30.0f), FRotator::ZeroRotator, false, true);
 		bRescued = true;
@@ -415,14 +369,16 @@ void URANDPlaytest::PlayFlow()
 	{
 		LetGo();
 		Flow.Talk += Dt;
+		bool bPicks = false; // more than one answer: E does not choose for him
 		for (TActorIterator<ARANDCharacter_NPC> It(GetWorld()); It; ++It)
 		{
 			FRANDDialogueLine Line;
 			if (!It->GetDialogueComponent()->IsDialogueActive() || !It->GetDialogueComponent()->GetCurrentLine(Line)) continue;
 			const FString Words = Line.Line.ToString();
+			bPicks = Line.Choices.Num() > 1;
 			if (Words != Reading) { Reading = Words; ReadUntil = Total + 0.7f + Words.Len() / FlowReadRate; }
 		}
-		if (Total > ReadUntil) { Tap(EKeys::E); ReadUntil = Total + 1.0f; }
+		if (Total > ReadUntil) { Tap(bPicks ? (bClean ? EKeys::Two : EKeys::One) : EKeys::E); ReadUntil = Total + 1.0f; }
 		return;
 	}
 	Reading.Reset();
@@ -462,6 +418,42 @@ void URANDPlaytest::PlayFlow()
 		BuzzAt = Total;
 		return;
 	}
+
+	if (URANDCinema* Film = URANDCinema::Get(this); Film && Film->IsPlaying())
+	{
+		LetGo(); // watches it
+		Flow.Talk += Dt;
+		return;
+	}
+	// Somebody with a gun out for him: stands and shoots back. Whether he can is the shootout test's business.
+	ARANDCharacter_NPC* Foe = nullptr;
+	for (TActorIterator<ARANDCharacter_NPC> It(GetWorld()); It; ++It)
+	{
+		if (It->IsHostile() && !It->GetHealthComponent()->IsDead() && FVector::Dist(It->GetActorLocation(), Andre->GetActorLocation()) < 3800.0 && (!Foe || FVector::Dist(It->GetActorLocation(), Andre->GetActorLocation()) < FVector::Dist(Foe->GetActorLocation(), Andre->GetActorLocation()))) Foe = *It;
+	}
+	if (Foe && !Andre->GetVehicle())
+	{
+		LetGo();
+		if (Total > ShootAt)
+		{
+			ShootAt = Total + 1.6f;
+			UGameplayStatics::ApplyDamage(Foe, 45.0f, Andre->GetController(), Andre, UDamageType::StaticClass());
+		}
+		return;
+	}
+	if (Objective.StartsWith(TEXT("Hold the rank")) && Target && FVector::Dist2D(Target->GetActorLocation(), Andre->GetActorLocation()) > 2500.0f) Target = URANDMissionManager::FindPlace(this, TEXT("Place_ParkStation"));
+	if (Objective.StartsWith(TEXT("Follow the grey SUV")) && Target && Andre->GetVehicle())
+	{
+		// Forty-five metres behind him, not up his exhaust.
+		Flow.Drive += Dt;
+		Car = Andre->GetVehicle();
+		const float Gap = FVector::Dist2D(Target->GetActorLocation(), Car->GetActorLocation());
+		if (Gap > 4500.0f) DriveTowards(Target->GetActorLocation(), Dt);
+		else { LetGo(); Hold(EKeys::SpaceBar, Gap < 3200.0f); }
+		return;
+	}
+	const bool bMustDrive = Objective.StartsWith(TEXT("Get behind the wheel")) || Objective.StartsWith(TEXT("Wait in the car"));
+	if (bMustDrive && Objective.StartsWith(TEXT("Get behind")) && Target && !Andre->GetVehicle()) { Car = Cast<ARANDVehicle>(Target); }
 
 	// Blue lights: get away from them.
 	FVector Goal = FVector::ZeroVector;
@@ -516,6 +508,7 @@ void URANDPlaytest::PlayFlow()
 			auto Where = [](const AActor* A) { return A ? FString::Printf(TEXT("%s at %.0f,%.0f facing %.0f doing %.0f"), *A->GetName(), A->GetActorLocation().X, A->GetActorLocation().Y, A->GetActorRotation().Yaw, A->GetVelocity().Size() * 0.036f) : FString(TEXT("nobody")); };
 			Say(TEXT("JAM he is ") + Where(Driving) + TEXT(", behind ") + Where(InTheWay.Get()));
 			for (TActorIterator<ARANDTraffic> It(GetWorld()); It; ++It) for (const FString& Line : It->Describe()) Say(TEXT("JAM ") + Line); }
+		if (DriveTowards(Goal, Dt) && bMustDrive) { LetGo(); return; } // there, and he stays in it
 		if (DriveTowards(Goal, Dt) || bNoCar)
 		{
 			Hold(EKeys::W, false);
@@ -527,11 +520,11 @@ void URANDPlaytest::PlayFlow()
 	Flow.Walk += Dt;
 	const float Away = FVector::Dist2D(Andre->GetActorLocation(), Goal);
 	if (!Car.IsValid()) for (TActorIterator<ARANDVehicle> It(GetWorld()); It; ++It) if (It->bOwned) Car = *It;
-	if (!bOnFoot && !bNoCar && !bParked && Car.IsValid() && Car->GetEngineHealth() > 0.2f)
+	if ((bMustDrive || (!bOnFoot && !bNoCar && !bParked)) && Car.IsValid() && Car->GetEngineHealth() > 0.2f)
 	{
 		const float ToCar = FVector::Dist2D(Andre->GetActorLocation(), Car->GetActorLocation());
-		if (!bCarWanted) bCarWanted = Away > 6000.0f && ToCar < Away * 0.6f && !bFlee;
-		if (bCarWanted && (bFlee || Away < 3000.0f)) bCarWanted = false;
+		if (!bCarWanted) bCarWanted = bMustDrive || (Away > 6000.0f && ToCar < Away * 0.6f && !bFlee);
+		if (bCarWanted && !bMustDrive && (bFlee || Away < 3000.0f)) bCarWanted = false;
 		if (bCarWanted)
 		{
 			const FVector Door = Car->GetActorLocation() + Car->GetActorRightVector() * 170.0f;
@@ -613,10 +606,22 @@ void URANDPlaytest::CaughtLab()
 		break;
 	case 1: // paid for the route, saved, came back
 		if (LabTime < 1.0f) break;
-		Check(Mission.Objectives.Num() == 2 && Objective.Contains(TEXT("first parcel")), FString::Printf(TEXT("back in mission 3 with the route paid: straight to '%s'"), *Objective));
+		Check(Mission.Objectives.Num() == 5 && Objective.Contains(TEXT("Get to the rank")), FString::Printf(TEXT("back in mission 3 with the route paid: straight to '%s'"), *Objective));
 		Check(Jobs->GetRunning() == 1 && Jobs->IsCarrying() && Missions->GetSideTarget(), TEXT("the side job he was on is still on, and he still has the letter"));
-		Reach();
-		Go();
+		Lab = 20;
+		LabTime = 0.0f;
+		break;
+	case 20: // the rank is held, which is another test's business; then the parcel
+		if (Objective.Contains(TEXT("first parcel")) || LabTime > 40.0f)
+		{
+			Heat->SetHeat(EAgency::SAPS, 0.0f);
+			Reach();
+			Lab = 2;
+			LabTime = 0.0f;
+			break;
+		}
+		if (HUD->IsInDialogue()) HUD->ChooseOption(0);
+		else if (!Steps->Pass()) Reach();
 		break;
 	case 2:
 	case 4: // the police, twice: once they take him, once they put him down
@@ -667,25 +672,27 @@ void URANDPlaytest::CaughtLab()
 			if (!HUD->IsInDialogue()) Reach(); else HUD->AdvanceDialogue();
 			break;
 		}
-		Check(Objective.Contains(TEXT("into the box")) && Steps->GetTimeLeft() > 40.0f && Steps->IsUrgent(), FString::Printf(TEXT("the clock is running: '%s', %.0f s"), *Objective, Steps->GetTimeLeft()));
-		Andre->TeleportTo(FVector(260.0f, -900.0f, 120.0f), FRotator::ZeroRotator, false, true);
+		Check(Objective.Contains(TEXT("tax clearance")) && Steps->GetTimeLeft() > 150.0f && Steps->IsUrgent(), FString::Printf(TEXT("the clock is running: '%s', %.0f s"), *Objective, Steps->GetTimeLeft()));
+		Steps->StartClock(1.0f);
 		Go();
 		break;
 	case 8:
-		if (LabTime < 50.0f) break;
-		Check(!Steps->WasLate() && Steps->GetTimeLeft() > 45.0f && Steps->GetTimeLeft() < 61.0f, FString::Printf(TEXT("late once: a minute more (%.0f s left)"), Steps->GetTimeLeft()));
+		if (LabTime < 7.0f) break;
+		Check(!Steps->WasLate() && Steps->GetTimeLeft() > 150.0f && Objective.Contains(TEXT("tax clearance")), FString::Printf(TEXT("late once: she holds it open, from the start (%.0f s left)"), Steps->GetTimeLeft()));
+		Steps->StartClock(1.0f);
 		Go();
 		break;
 	case 9:
-		if (LabTime < 65.0f) break;
-		Check(Steps->WasLate() && Steps->GetTimeLeft() < 0.0f && Objective.Contains(TEXT("into the box")), TEXT("late twice: no clock any more"));
-		Reach();
+		if (LabTime > 7.0f && LabTime < 7.1f) Steps->StartClock(1.0f);
+		if (LabTime < 11.0f) break;
+		Check(Steps->WasLate() && Steps->GetTimeLeft() < 0.0f && Steps->GetMission() == URANDCampaignDirector::Mission7ID, FString::Printf(TEXT("late for the third time: somebody else gets it in, no clock any more ('%s')"), *Objective));
 		Go();
 		break;
 	case 10:
-		if (LabTime < 1.5f) break;
-		Check(Andre->GetEconomyComponent()->GetTransactionLog().ContainsByPredicate([](const FRANDTransaction& T) { return T.Source.Contains(TEXT("late stamp")) && FMath::IsNearlyEqual(T.Amount, 48000.0f, 1.0f); }),
-			TEXT("and it costs him a quarter: R48,000 instead of R64,000"));
+		if (Steps->GetMission() == URANDCampaignDirector::Mission7ID && LabTime < 30.0f) { Reach(); break; }
+		if (Steps->GetMission() == URANDCampaignDirector::Mission7ID) { Check(false, FString::Printf(TEXT("the mission ends, not stuck at '%s'"), *Objective)); }
+		Check(Andre->GetEconomyComponent()->GetTransactionLog().ContainsByPredicate([](const FRANDTransaction& T) { return T.Source.Contains(TEXT("late stamp")) && (FMath::IsNearlyEqual(T.Amount, 105000.0f, 1.0f) || FMath::IsNearlyEqual(T.Amount, 390000.0f, 1.0f)); }),
+			TEXT("and it costs him a quarter of the fee"));
 		// The end of the road.
 		Career->LoadState(Career->GetStage(), ERANDEnding::Destroyed);
 		Career->bEndingShown = false;

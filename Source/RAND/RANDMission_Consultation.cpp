@@ -234,8 +234,9 @@ void ARANDMission_Consultation::OfferBribe()
 	Phone->OnMessageOptionSelected.AddUniqueDynamic(this, &ARANDMission_Consultation::HandlePhoneOption);
 
 	FRANDMessageOption Accept;
-	Accept.Label = NSLOCTEXT("RANDMission", "Bribe_Accept", "Accept (R85,000)");
+	Accept.Label = NSLOCTEXT("RANDMission", "Bribe_Accept", "Pay her R85,000");
 	Accept.ActionId = FName(TEXT("bribe_accept"));
+	Accept.Cost = 85000.0f;
 
 	FRANDMessageOption Decline;
 	Decline.Label = NSLOCTEXT("RANDMission", "Bribe_Decline", "Decline");
@@ -243,7 +244,7 @@ void ARANDMission_Consultation::OfferBribe()
 
 	Phone->ReceiveMessageWithOptions(TEXT("Thandi Mokoena"),
 		NSLOCTEXT("RANDMission", "Bribe_Offer",
-			"Push this tender through and there's R85,000 in it for you. We never had this chat."),
+			"Eleven bids in the box and the winner is already typed. R85,000 and the name on it is yours. We never had this chat."),
 		{ Accept, Decline });
 }
 
@@ -272,7 +273,12 @@ void ARANDMission_Consultation::AcceptBribe()
 		Player->bAcceptedBribe = true;
 		if (URANDEconomyComponent* Econ = Player->GetEconomyComponent())
 		{
-			Econ->AddFunds(85000.0f, TEXT("Tender Bribe"));
+			if (!Econ->DeductFunds(85000.0f, TEXT("Tender Bribe")))
+			{
+				bResolved = false;
+				return;
+			}
+			Player->GetCareerComponent()->Record(TEXT("Tender Bribe"), 85000.0f);
 		}
 		if (UWantedComponent* Wanted = Player->GetWantedComponent())
 		{

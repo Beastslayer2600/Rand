@@ -35,6 +35,11 @@ public:
 	/** Starts one of ours by name, fresh or from a save. False if it is not one of ours. */
 	bool ResumeMission(FName MissionID);
 
+	/** "Three weeks later": a black card, days that go by, and then the next mission. */
+	/** A save is being loaded: the next chapter that was on its way is not this life's. */
+	void CancelLater();
+	void Later(const FString& Title, const FString& Detail, int32 Days, int32 Hour, FName Next);
+
 	/** The opening beat has run (money seeded, phone bound), so a save can be applied over it. */
 	bool IsReady() const { return bSeeded; }
 
@@ -47,6 +52,7 @@ private:
 	bool bFoughtDocket = false;
 	FTimerHandle KickTimer;
 	FTimerHandle MessageTimer;
+	FTimerHandle LaterTimer;
 
 	UFUNCTION() void Kickoff();
 	UFUNCTION() void HandleMissionComplete(FName MissionID);

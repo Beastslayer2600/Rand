@@ -123,6 +123,8 @@ public:
 	void DriveBy(float InThrottle, float InBrake, float InStick, bool bInHandbrake);
 	/** Degrees the front wheels turn at full stick, at this speed. */
 	float GetSteerLimit() const;
+	/** The film camera has the picture: his keys do nothing and the car stops. */
+	void SetHeld(bool bOn);
 	/** Blue lights. The noise is made by URANDAudio, from the nearest of them. */
 	void SetSiren(bool bOn);
 	bool IsSirenOn() const { return bSiren; }
@@ -249,7 +251,7 @@ private:
 	/** Degrees the front wheels have turned themselves toward the slide. */
 	float Castor = 0.0f;
 	bool bHandbrake = false;
-	bool bDriven = false, bSiren = false;
+	bool bDriven = false, bSiren = false, bHeld = false;
 	UPROPERTY() TObjectPtr<class UPointLightComponent> Beacon;
 	UPROPERTY() TArray<TObjectPtr<class UTextRenderComponent>> Lettering;
 	FVector WheelShift[4] = { FVector::ZeroVector, FVector::ZeroVector, FVector::ZeroVector, FVector::ZeroVector };

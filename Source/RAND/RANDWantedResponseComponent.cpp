@@ -111,6 +111,11 @@ void URANDWantedResponseComponent::HandleHeatChanged(EAgency Agency, EHeatLevel 
 	Pulse();
 }
 
+void URANDWantedResponseComponent::Hurry(float Seconds)
+{
+	NextCar = GetWorld()->GetTimeSeconds() + Seconds;
+}
+
 void URANDWantedResponseComponent::HandleEscaped()
 {
 	Radio(TEXT("All cars, stand down. He's gone."), true);
@@ -506,25 +511,33 @@ void URANDWantedResponseComponent::HandleHourPassed(int32, int32)
 	}
 }
 
-void URANDWantedResponseComponent::SendEnforcers(EHeatLevel Level)
+TArray<TWeakObjectPtr<ARANDCharacter_NPC>> URANDWantedResponseComponent::SendCrew(EHeatLevel Level, const FVector& Around, float Seconds)
 {
-	const ARANDCharacter* Player = ARANDCharacter::Get(this);
-	if (!Player) return;
+	TArray<TWeakObjectPtr<ARANDCharacter_NPC>> Out;
 	static const ERANDGun Two[] = { ERANDGun::Pistol, ERANDGun::Pistol };
 	static const ERANDGun Three[] = { ERANDGun::SMG, ERANDGun::Pistol, ERANDGun::Pistol };
 	static const ERANDGun Four[] = { ERANDGun::Rifle, ERANDGun::SMG, ERANDGun::Shotgun, ERANDGun::Pistol };
 	const TConstArrayView<ERANDGun> Guns = Level >= EHeatLevel::Burned ? TConstArrayView<ERANDGun>(Four) : Level == EHeatLevel::Manhunt ? TConstArrayView<ERANDGun>(Three) : TConstArrayView<ERANDGun>(Two);
 	for (const ERANDGun Gun : Guns)
 	{
-		if (ARANDCharacter_NPC* Man = SpawnUnit(Player->GetActorLocation(), 2000.0f))
+		if (ARANDCharacter_NPC* Man = SpawnUnit(Around, 2000.0f))
 		{
 			Man->SetIdentity(TEXT("Rank enforcer"), ENPCType::Criminal, false);
 			Man->bHunter = true;
-			Man->HuntUntil = GetWorld()->GetTimeSeconds() + 75.0;
+			Man->HuntUntil = GetWorld()->GetTimeSeconds() + Seconds;
 			Man->Carries = Gun;
+			Out.Add(Man);
 		}
 	}
-	const TCHAR* const Count = Guns.Num() == 2 ? TEXT("Two") : Guns.Num() == 3 ? TEXT("Three") : TEXT("Four");
+	return Out;
+}
+
+void URANDWantedResponseComponent::SendEnforcers(EHeatLevel Level)
+{
+	const ARANDCharacter* Player = ARANDCharacter::Get(this);
+	if (!Player) return;
+	const int32 Came = SendCrew(Level, Player->GetActorLocation(), 75.0f).Num();
+	const TCHAR* const Count = Came <= 2 ? TEXT("Two") : Came == 3 ? TEXT("Three") : TEXT("Four");
 	if (URANDPhoneWidget* Phone = URANDPhoneWidget::GetPhone(this))
 	{
 		Phone->ReceiveMessage(TEXT("Bra Mike"), FText::FromString(FString::Printf(TEXT("%s boys from the other rank just asked where you are. They have guns under those jackets. I said I don't know you."), Count)));
