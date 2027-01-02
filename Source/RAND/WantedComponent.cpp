@@ -70,7 +70,12 @@ float UWantedComponent::GetHideNeeded() const
 	{
 	case EHeatLevel::Burned: return 60.0f;
 	case EHeatLevel::Manhunt: return 45.0f;
-	default: return 30.0f;
+	default:
+	{
+		// One glimpse from the far end of a street starts the count again, and on foot nobody gets far between two of them.
+		const ARANDCharacter* Him = Cast<ARANDCharacter>(GetOwner());
+		return Him && !Him->GetVehicle() ? 20.0f : 30.0f;
+	}
 	}
 }
 

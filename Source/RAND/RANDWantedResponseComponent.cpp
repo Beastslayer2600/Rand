@@ -168,12 +168,16 @@ void URANDWantedResponseComponent::Dispatch(const ARANDCharacter& Him, EHeatLeve
 		NextCar = Now + ResponseSeconds(URANDCity::AreaAt(FVector2D(BodyAt(Him)))) * (Level >= EHeatLevel::Manhunt ? 0.6f : 1.0f);
 		NextBlock = Now + 40.0;
 		FailedSince = 0.0;
+		CarsSent = 0;
 		Radio(FString::Printf(TEXT("%s, %s%s. Any car."), *Him.GetWantedComponent()->Describe(), *StreetOf(BodyAt(Him)), HeadingOf(BodySpeed(Him))), true);
 	}
 
 	const int32 Desired = Level >= EHeatLevel::Manhunt ? CarsAtManhunt : CarsAtWanted;
 	int32 Chasing = 0;
 	for (const TWeakObjectPtr<URANDPursuitDriver>& Car : Cars) Chasing += !Car->IsLeaving() && !Car->IsStanding() && Car->IsInAction();
+	if (Chasing >= Desired) FullAt = Now;
+	// A man on foot who has shaken off a crew has earned a start: without it the next one steps out in front of him.
+	const bool bMore = Level >= EHeatLevel::Manhunt || Him.GetVehicle() || CarsSent < Desired || Now - FullAt > 40.0;
 	// What the last lot left behind goes first, or the street fills up with empty cars.
 	if (Chasing < Desired && Cars.Num() >= MostCars)
 	{
@@ -184,13 +188,14 @@ void URANDWantedResponseComponent::Dispatch(const ARANDCharacter& Him, EHeatLeve
 			break;
 		}
 	}
-	if (Chasing < Desired && Cars.Num() < MostCars && Now >= NextCar)
+	if (bMore && Chasing < Desired && Cars.Num() < MostCars && Now >= NextCar)
 	{
 		FTransform At;
 		URANDPursuitDriver* Car = FindRoad(Him, 6500.0f, 12500.0f, Level >= EHeatLevel::Manhunt, At) ? URANDPursuitDriver::Send(GetWorld(), At, 900.0f) : nullptr;
 		if (Car)
 		{
 			Cars.Add(Car);
+			++CarsSent;
 			NextCar = Now + (Chasing + 1 < Desired ? 6.0 : 14.0);
 			FailedSince = 0.0;
 		}

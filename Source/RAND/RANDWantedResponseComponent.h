@@ -66,6 +66,9 @@ private:
 
 	TArray<TWeakObjectPtr<URANDPursuitDriver>> Cars;
 	double NextCar = 0.0, NextBlock = 0.0, NextRadio = 0.0, FailedSince = 0.0;
+	/** When there were last as many cars on him as there should be, and how many this chase has had. */
+	double FullAt = 0.0;
+	int32 CarsSent = 0;
 	int32 Roadblocks = 0;
 	bool bCalledOut = false, bHadHim = false;
 
