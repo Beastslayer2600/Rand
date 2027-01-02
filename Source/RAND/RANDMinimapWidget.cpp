@@ -31,7 +31,7 @@ namespace
 		ParkColor(0.022f, 0.045f, 0.018f), LawnColor(0.024f, 0.040f, 0.018f), PersonColor(0.55f, 0.53f, 0.48f), PoliceColor(0.12f, 0.35f, 1.0f), DangerColor(1.0f, 0.06f, 0.04f),
 		GuardColor(0.75f, 0.10f, 0.70f), TrafficColor(0.24f, 0.23f, 0.21f), HimColor(0.95f, 0.93f, 0.88f), ShopColor(0.30f, 0.62f, 0.85f);
 
-	const FBox2D City = URANDCity::Bounds().ExpandBy(RANDStreets::RoadWidth * 0.5);
+	const FBox2D WholeCity = URANDCity::Bounds().ExpandBy(RANDStreets::RoadWidth * 0.5);
 	const FBox2D Estate(FVector2D(-2400.0, 14700.0), FVector2D(9600.0, 25000.0));
 	/** As close as the big map goes, and how close it has to be before every place gets its name. Centimetres to a pixel. */
 	constexpr float ClosestZoom = 13.0f, NamesFrom = 62.0f;
@@ -245,7 +245,7 @@ void URANDMinimapWidget::Survey() const
 		const bool bBox = Name == TEXT("Cube") && Size.Z > 180.0 && Box.Min.Z < 60.0 && FMath::Min(Size.X, Size.Y) > 150.0 && FMath::Max(Size.X, Size.Y) < 2000.0; // a container
 		if (!bBuilding && !bHouse && !bBox) continue;
 		const FBox2D Flat(FVector2D(Box.Min), FVector2D(Box.Max));
-		if (!City.IsInside(Flat.GetCenter())) continue;
+		if (!WholeCity.IsInside(Flat.GetCenter())) continue;
 		Footprints.Add({ Flat, bHouse });
 	}
 }
@@ -272,7 +272,7 @@ void URANDMinimapWidget::KeepInside()
 {
 	Scale = FMath::Clamp(Scale, ClosestZoom, FitScale() * 7.0f);
 	const FVector2D Half = Extent * 0.5 * Scale;
-	FBox2D All = City.ExpandBy(750.0);
+	FBox2D All = WholeCity.ExpandBy(750.0);
 	for (const ERANDTown Town : { ERANDTown::Sandton, ERANDTown::Centurion }) { All += FRANDRoads::Middle(Town) - FRANDRoads::Reach(Town); All += FRANDRoads::Middle(Town) + FRANDRoads::Reach(Town); }
 	for (int32 i = 0; i < 2; ++i)
 	{
@@ -353,7 +353,7 @@ int32 URANDMinimapWidget::NativePaint(const FPaintArgs& Args, const FGeometry& A
 	// The ground.
 	Ink.Opacity = bFull ? 1.0f : 0.88f;
 	Ink.Fill(TArray<FVector2D, TInlineAllocator<48>>(Edge), VeldColor);
-	Ground(City, StreetColor);
+	Ground(WholeCity, StreetColor);
 	// Anything within the round map or the window; the ink cuts it to shape.
 	const double Reach = Extent.Size() * 0.5 * Scale;
 	static const TArray<FVector4> Blocks = URANDCity::Blocks();
