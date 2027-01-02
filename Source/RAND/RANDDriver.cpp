@@ -7,6 +7,7 @@
 #include "RANDVehicle.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/World.h"
+#include "Kismet/GameplayStatics.h"
 
 namespace
 {
@@ -102,6 +103,12 @@ float URANDDriver::FindWayRound(const FVector2D& Way, float Reach, const AActor*
 		if (Free >= Reach) break;
 	}
 	return Best;
+}
+
+FString URANDDriver::Tell() const
+{
+	return FString::Printf(TEXT("%s yaw %.0f, %.0f km/h, goal %s, %d points, next %s, aside %.0f, stick %.1f, backing %.1f, stuck %d times"), *FVector2D(Car->GetActorLocation()).ToString(), Car->GetActorRotation().Yaw,
+		Car->GetVelocity().Size2D() * 0.036, *PathGoal.ToString(), Path.Num(), Path.Num() > 1 ? *Path[1].ToString() : TEXT("-"), Aside, LastStick, Backing, TimesStuck);
 }
 
 void URANDDriver::Steer(const FVector2D& At, float Speed, float DeltaTime, const AActor* Quarry)
@@ -207,18 +214,42 @@ void URANDTrip::Abandon()
 	Car->SetDriven(false);
 }
 
+void URANDTrip::GetPast()
+{
+	HeldFor = 0.0f;
+	FVector2D At = Stops[Stop].At;
+	double Left = 1600.0;
+	FVector2D From(Car->GetActorLocation()), Way(Car->GetActorForwardVector());
+	for (int32 i = 1; i < Path.Num(); ++i)
+	{
+		const double Long = FVector2D::Distance(From, Path[i]);
+		if (Long > 1.0) Way = (Path[i] - From) / Long;
+		if (Long >= Left) { At = From + Way * Left + FVector2D(Way.Y, -Way.X) * Lane; break; }
+		Left -= Long;
+		From = Path[i];
+	}
+	UE_LOG(LogTemp, Display, TEXT("RAND: a trip stuck at %s goes on from %s"), *Car->GetActorLocation().ToCompactString(), *At.ToString());
+	Car->PlaceAt(FVector(At, Car->GetActorLocation().Z + 15.0), static_cast<float>(FMath::RadiansToDegrees(FMath::Atan2(Way.Y, Way.X))));
+	Replan();
+}
+
 void URANDTrip::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
 {
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
 	if (!Car || bBeaten) return;
 	const float Speed = static_cast<float>(Car->GetVelocity().Size2D());
 	OverFor = Car->GetActorUpVector().Z < 0.35 ? OverFor + DeltaTime : 0.0f;
-	HeldFor = !IsThere() && WaitFor <= 0.0f && Speed < 60.0f ? HeldFor + DeltaTime : FMath::Max(0.0f, HeldFor - DeltaTime * 2.0f);
-	if (OverFor > 1.6f || Car->GetEngineHealth() < 0.05f || HeldFor > 9.0f)
+	HeldFor = !IsThere() && WaitFor <= 0.0f && Pace > 100.0f && Speed < 60.0f ? HeldFor + DeltaTime : FMath::Max(0.0f, HeldFor - DeltaTime * 2.0f);
+	// Only somebody right up against it has stopped it. A taxi loading in front of it has not: then it finds a way past,
+	// sooner when nobody is near enough to see how.
+	const APawn* Him = UGameplayStatics::GetPlayerPawn(this, 0);
+	const double Off = Him ? FVector::Dist2D(Him->GetActorLocation(), Car->GetActorLocation()) : 1.0e7;
+	if (OverFor > 1.6f || Car->GetEngineHealth() < 0.05f || (HeldFor > 9.0f && Off < 750.0))
 	{
 		Abandon();
 		return;
 	}
+	if (HeldFor > (Off > 3500.0 ? 5.0f : 10.0f)) GetPast();
 	if (IsThere() || WaitFor > 0.0f)
 	{
 		Car->DriveBy(0.0f, Speed > 40.0f ? 0.6f : 0.0f, 0.0f, true);

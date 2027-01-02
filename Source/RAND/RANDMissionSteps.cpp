@@ -303,6 +303,7 @@ void URANDMissionSteps::Fail(const FString& Why)
 	if (bRetrying || !Missions || !Steps.IsValidIndex(Current)) return;
 	StopClock();
 	UE_LOG(LogTemp, Display, TEXT("RAND: lost '%s' (%d): %s"), *Steps[Current].Text, TimesFailed + 1, *Why);
+	++Losses;
 	if (++TimesFailed >= 3)
 	{
 		// The story does not stop on one bad corner. It does cost him.

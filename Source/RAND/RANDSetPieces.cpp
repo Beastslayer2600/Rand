@@ -97,10 +97,12 @@ TArray<FRANDStep> RANDSetPieces::Tail(const UObject* InCtx, int32 First)
 			if (!Him || !Trip || !Trip->GetCar()) return TEXT("He is gone.");
 			if (Trip->IsBeaten()) return TEXT("He is not going anywhere interesting now.");
 			const double Away = FVector::Dist2D(BodyOfHim(*Him), Trip->GetCar()->GetActorLocation());
-			T->Trip->SetPace(Away > 7000.0 ? 25.0f : 41.0f, false); // nobody hurries home to a lunch he is early for
-			T->Far = Away > 13500.0 ? T->Far + AskEvery : FMath::Max(0.0f, T->Far - AskEvery * 2.0f);
-			T->Close = Away < 1250.0 && !Trip->IsWaiting() ? T->Close + AskEvery : FMath::Max(0.0f, T->Close - AskEvery * 0.5f);
-			if (T->Far > 14.0f) return TEXT("He got away. Stay within a hundred metres of him.");
+			T->Trip->SetPace(Away > 8500.0 ? 12.0f : Away > 6500.0 ? 24.0f : 41.0f, false); // nobody hurries home to a lunch he is early for
+			T->Far = Away > 17000.0 ? T->Far + AskEvery : FMath::Max(0.0f, T->Far - AskEvery * 2.0f);
+			// In his mirror, that is: meeting him when he comes back the other way is nobody following him.
+			const bool bBehind = ((BodyOfHim(*Him) - Trip->GetCar()->GetActorLocation()).GetSafeNormal2D() | Trip->GetCar()->GetActorForwardVector()) < -0.3;
+			T->Close = Away < 1250.0 && !Trip->IsWaiting() && !Trip->IsHeld() && Trip->GetCar()->GetSpeedKmh() > 8.0f && bBehind ? T->Close + AskEvery : FMath::Max(0.0f, T->Close - AskEvery * 0.5f);
+			if (T->Far > 20.0f) return TEXT("He got away. Stay closer to him.");
 			if (T->Close > 4.5f) return TEXT("He saw you in his mirror. Give him room.");
 			return FString();
 		},
@@ -136,7 +138,7 @@ TArray<FRANDStep> RANDSetPieces::Tail(const UObject* InCtx, int32 First)
 		if (const ARANDCharacter* Him = HimIn(Ctx)) Him->GetCareerComponent()->Learn(TEXT("NaidooGate"));
 		ARANDHUD::Banner(Ctx.Get(), TEXT("P. Naidoo SC"), TEXT("That is what the brass plate at the gate says. He never drove this way before the tender."), RANDUI::Gold);
 	};
-	Follow.RetryFrom = First + 1;
+	Follow.RetryFrom = First; // he may be on foot by then
 	Out.Add(Follow);
 	return Out;
 }
@@ -149,6 +151,7 @@ TArray<FRANDStep> RANDSetPieces::HoldTheRank(const UObject* InCtx, int32 First)
 	{
 		int32 Wave = 0;
 		float Next = 6.0f, Away = 0.0f;
+		bool bWon = false;
 		TArray<TWeakObjectPtr<ARANDCharacter_NPC>> Men;
 	};
 	const FContext Ctx = InCtx;
@@ -157,24 +160,27 @@ TArray<FRANDStep> RANDSetPieces::HoldTheRank(const UObject* InCtx, int32 First)
 
 	TArray<FRANDStep> Out;
 	Out.Add(FRANDStep::Go(TEXT("Get to the rank before they do"), TEXT("Place_ParkStation")));
+	const TSharedRef<int32> Tries = MakeShared<int32>(0); // every time they get him, fewer of them come back
 	FRANDStep Stand = FRANDStep::Till(TEXT("Hold the rank"),
-		[R, Ctx]()
+		[R, Tries, Ctx]()
 		{
 			const int32 Up = URANDMissionSteps::CountStanding(R->Men);
 			// Mike pays the station commander on Fridays: nobody hears a shot at the rank today.
 			if (const ARANDCharacter* Him = HimIn(Ctx); Him && Him->GetWantedComponent()->GetRawHeat(EAgency::SAPS) > 36.0f) Him->GetWantedComponent()->SetHeat(EAgency::SAPS, 36.0f);
 			if (Up > 0) return false;
-			if (R->Wave >= Waves) return true;
+			if (R->Wave >= Waves) { R->bWon = true; return true; }
 			R->Next -= AskEvery;
 			if (R->Next > 0.0f) return false;
 			const ARANDGameMode* GM = Ctx->GetWorld()->GetAuthGameMode<ARANDGameMode>();
 			URANDMissionSteps* Steps = URANDMissionSteps::Get(Ctx.Get());
 			static const EHeatLevel Sizes[] = { EHeatLevel::Wanted, EHeatLevel::Manhunt, EHeatLevel::Burned };
 			if (!GM || !Steps) return false;
-			R->Men = GM->GetWantedResponse()->SendCrew(Sizes[R->Wave], PlaceAt(Ctx, TEXT("Place_ParkStation")), 240.0f);
+			R->Men = GM->GetWantedResponse()->SendCrew(Sizes[FMath::Clamp(R->Wave + 1 - *Tries, 0, 2)], PlaceAt(Ctx, TEXT("Place_ParkStation")), 240.0f);
 			for (const TWeakObjectPtr<ARANDCharacter_NPC>& One : R->Men) Steps->Keep(One.Get());
 			++R->Wave;
 			R->Next = 9.0f;
+			// Mike keeps them coming: every wave is a fresh start for him, not for them.
+			if (ARANDCharacter* Him = HimIn(Ctx)) { Him->Kits = ARANDCharacter::MaxKits; Him->GetCombatComponent()->Restock(); }
 			ARANDHUD::Banner(Ctx.Get(), FString::Printf(TEXT("Wave %d of %d"), R->Wave, Waves), R->Wave == 1 ? TEXT("Get behind something and let them come") : R->Wave == 2 ? TEXT("These ones brought more than pistols") : TEXT("The last of them"), RANDUI::Bad);
 			return false;
 		},
@@ -202,19 +208,22 @@ TArray<FRANDStep> RANDSetPieces::HoldTheRank(const UObject* InCtx, int32 First)
 			if (Up > 0) return FString::Printf(TEXT("Wave %d of %d, %d left"), R->Wave, Waves, Up);
 			return R->Wave == 0 ? TEXT("They are coming") : R->Wave < Waves ? FString::Printf(TEXT("More in %d"), FMath::Max(1, FMath::CeilToInt32(R->Next))) : FString();
 		});
-	Stand.OnStart = [R, Ctx]()
+	Stand.OnStart = [R, Tries, Ctx]()
 	{
 		*R = FRank();
+		++*Tries;
 		if (ARANDCharacter* Him = HimIn(Ctx))
 		{
-			if (Him->Kits < 1) Him->Kits = 1;
+			Him->Kits = ARANDCharacter::MaxKits;
 			Him->GetCombatComponent()->Restock();
 		}
-		Send(Ctx.Get(), TEXT("Bra Mike"), TEXT("They want my queue. There's a kit under the counter, G puts it on you. Stand behind the pillars and don't let them count my seats."));
+		Send(Ctx.Get(), TEXT("Bra Mike"), TEXT("They want my queue. There are three kits under the counter, G puts one on you. Stand behind the pillars and don't let them count my seats."));
 	};
-	Stand.OnDone = [Ctx]()
+	Stand.OnDone = [R, Ctx]()
 	{
-		if (const ARANDCharacter* Him = HimIn(Ctx))
+		const ARANDCharacter* Him = HimIn(Ctx);
+		if (Him) Him->GetCareerComponent()->Learn(TEXT("RankOver")); // also when the story moved on without him
+		if (Him && R->bWon)
 		{
 			Him->GetReputationComponent()->AddStanding(ERANDContact::RankMarshal, 15.0f);
 			Him->GetCareerComponent()->Learn(TEXT("HeldTheRank"));

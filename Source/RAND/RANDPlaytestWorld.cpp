@@ -31,6 +31,7 @@
 
 void URANDPlaytest::WorldLab()
 {
+	static double Ran = 0.0;
 	UWorld* World = GetWorld();
 	ARANDCharacter* Andre = ARANDCharacter::Get(this);
 	URANDOpenWorld* Life = URANDOpenWorld::Get(this);
@@ -220,13 +221,17 @@ void URANDPlaytest::WorldLab()
 			if (From.IsZero())
 			{
 				From = Other->GetCar()->GetActorLocation();
+				Ran = 0.0;
 				First = LabTime;
 				if (ARANDVehicle* Mine = Andre->GetVehicle()) Mine->PlaceAt(Mine->GetActorLocation() - Mine->GetActorForwardVector() * 3000.0, static_cast<float>(Mine->GetActorRotation().Yaw)); // out of his way
 			}
+			static float Told = 0.0f;
+			if (FMath::Abs(LabTime - Told) > 1.0f) { Told = LabTime; Say(FString::Printf(TEXT("RIVAL %.0f s: %s"), LabTime - First, *Other->Tell())); }
+			Ran += Other->GetCar()->GetVelocity().Size2D() * FApp::GetDeltaTime(); // along the road: he may have turned a corner
 			if (LabTime - First < 14.0f) break;
 			if (Andre->GetVehicle() && LabTime - First < 14.1f)
 			{
-				Check(FVector::Dist2D(From, Other->GetCar()->GetActorLocation()) > 8000.0, FString::Printf(TEXT("the other one races: %.0f m in 14 s, %.0f m to go"), FVector::Dist2D(From, Other->GetCar()->GetActorLocation()) / 100.0, Other->GetLeft()));
+				Check(Ran > 10000.0, FString::Printf(TEXT("the other one races: %.0f m in 14 s, %.0f m to go"), Ran / 100.0, Other->GetLeft()));
 				Andre->GetVehicle()->PlaceAt(FVector(Life->GetGoal().X, Life->GetGoal().Y, 60.0), 0.0f);
 				break;
 			}

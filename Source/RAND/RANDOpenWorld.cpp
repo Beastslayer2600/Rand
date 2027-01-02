@@ -399,6 +399,7 @@ bool URANDOpenWorld::Start(ERANDHappening What)
 	// Somewhere ahead of him rather than behind his back.
 	const FVector Ahead = At + (Him->GetVehicle() ? Him->GetVehicle()->GetActorForwardVector() : Him->GetActorForwardVector()) * (bOpen ? 12000.0 : 4500.0);
 	if (!FindKerb(Ahead, bOpen ? 3000.0 : 1500.0, bOpen ? 16000.0 : 8000.0, bOpen, Kerb, Lane) || FVector::Dist2D(Kerb, At) < 2500.0) return false;
+	if (What == ERANDHappening::Snatch && FVector::Dist2D(Kerb, At) > 5500.0) return false; // near enough to be run down
 	Spot = Kerb;
 	Goal = FVector::ZeroVector;
 	Stage = 0;
@@ -429,6 +430,13 @@ bool URANDOpenWorld::Start(ERANDHappening What)
 		break;
 	case ERANDHappening::Race:
 	{
+		// He pulls away from here in a hurry: not with a parked car or a tree in front of his nose.
+		FCollisionObjectQueryParams Solid(ECC_WorldStatic);
+		Solid.AddObjectTypesToQuery(ECC_Vehicle);
+		Solid.AddObjectTypesToQuery(ECC_WorldDynamic);
+		TArray<FOverlapResult> Before;
+		GetWorld()->OverlapMultiByObjectType(Before, Lane.TransformPosition(FVector(1150.0, 0.0, 90.0)), Lane.GetRotation(), Solid, FCollisionShape::MakeBox(FVector(800.0, 130.0, 60.0)));
+		for (const FOverlapResult& One : Before) if (One.GetComponent() && One.GetComponent()->GetCollisionResponseToChannel(ECC_Vehicle) == ECR_Block) return false;
 		// A kilometre or two off, by road.
 		const FRANDRoads& Net = FRANDRoads::Get();
 		for (int32 Try = 0; Try < 60 && Goal.IsZero(); ++Try)

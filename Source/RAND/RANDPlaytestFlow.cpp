@@ -292,6 +292,37 @@ void URANDPlaytest::PlayFlow()
 	URANDPhoneWidget* Phone = URANDPhoneWidget::GetPhone(this);
 	const bool bClean = IsMode(TEXT("flowclean")), bOnFoot = IsMode(TEXT("flowfoot"));
 
+	// One of the played parts by itself: in by way of a save, out when it is over.
+	if (const bool bRank = IsMode(TEXT("rank")); bRank || IsMode(TEXT("tail")))
+	{
+		static bool bIn = false;
+		if (!bIn)
+		{
+			URANDSaveGameManager* Saves = GetWorld()->GetAuthGameMode<ARANDGameMode>()->GetSaveManager();
+			const FString Own = URANDSaveGame::GetSlotName();
+			if (!Saves->SaveGame() && Total < 60.0f) return; // not before the game has settled
+			bIn = true;
+			URANDSaveGame* Save = Cast<URANDSaveGame>(UGameplayStatics::LoadGameFromSlot(Own, 0));
+			if (!Save) { Check(false, TEXT("there is a save to start from")); Finish(); return; }
+			Save->ActiveMission = bRank ? URANDCampaignDirector::Mission3ID : URANDCampaignDirector::Mission2ID;
+			Save->bAcceptedBribe = true;
+			FRANDBusiness Deal;
+			Deal.BusinessName = RANDStory::Corridor;
+			if (bRank) Save->OwnedBusinesses.Add(Deal);
+			UGameplayStatics::SaveGameToSlot(Save, Own, 0);
+			Saves->LoadGame(Own);
+			return;
+		}
+		const int32 Lost = URANDMissionSteps::Get(this)->GetLosses();
+		if (Andre->GetCareerComponent()->Knows(bRank ? TEXT("RankOver") : TEXT("NaidooGate")) || Total > 900.0f)
+		{
+			LetGo();
+			Check(Lost < 3 && Total < 900.0f, FString::Printf(TEXT("%s: done after losing it %d times"), bRank ? TEXT("the rank") : TEXT("the tail"), Lost));
+			Finish();
+			return;
+		}
+	}
+
 	FRANDMission Mission;
 	FString Name, Objective;
 	if (Missions->GetActiveMission(Mission))
@@ -310,6 +341,7 @@ void URANDPlaytest::PlayFlow()
 		if (Andre->GetCareerComponent()->Knows(TEXT("Heard"))) Check(bHall, TEXT("he sat in the Commission's hall and was asked"));
 		LetGo();
 		EndFlowStep(FString(), FString());
+		if (!bClean) Check(Andre->GetCareerComponent()->Knows(TEXT("HeldTheRank")), TEXT("he held the rank"));
 		Check(bOver, FString::Printf(TEXT("played to an ending: %s, %s"), *UEnum::GetDisplayValueAsText(Andre->GetCareerComponent()->GetEnding()).ToString(), *ARANDHUD::Rand(Andre->GetEconomyComponent()->GetBalance())));
 		Say(FString::Printf(TEXT("FLOWSUM | %.1f min | walk %.0f | drive %.0f | talk %.0f | phone %.0f | flee %.0f | nothing %.0f | traffic %.0f | down %.0f | arrests %d | offers %d | stuck %d"),
 			FlowSum.Seconds / 60.0f, FlowSum.Walk, FlowSum.Drive, FlowSum.Talk, FlowSum.Phone, FlowSum.Flee, FlowSum.Nothing, FlowSum.Held, FlowSum.Down, FlowSum.Arrests, FlowSum.Offers, FlowSum.Stuck));
@@ -434,6 +466,8 @@ void URANDPlaytest::PlayFlow()
 	if (Foe && !Andre->GetVehicle())
 	{
 		LetGo();
+		static float Patched = 0.0f;
+		if (Andre->Kits > 0 && Andre->GetHealthComponent()->GetHealthPercent() < 0.45f && Total > Patched) { Patched = Total + 2.0f; Tap(EKeys::G); }
 		if (Total > ShootAt)
 		{
 			ShootAt = Total + 1.6f;

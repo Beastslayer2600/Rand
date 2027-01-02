@@ -100,6 +100,7 @@ void URANDPlaytest::ChooseMode()
 	if (IsMode(TEXT("jobs"))) Step = 33;
 	if (IsMode(TEXT("flow")) || IsMode(TEXT("flowfoot")) || IsMode(TEXT("flowclean"))) Step = 37;
 	if (IsMode(TEXT("audit"))) Step = 34;
+	if (IsMode(TEXT("rank")) || IsMode(TEXT("tail"))) Step = 37;
 	if (IsMode(TEXT("caught"))) Step = 38;
 	if (IsMode(TEXT("soak"))) Step = 35;
 	if (IsMode(TEXT("guns"))) Step = 39;

@@ -226,7 +226,7 @@ void URANDCampaignDirector::StartMission3()
 	const ARANDCharacter* Player = ARANDCharacter::Get(this);
 	if (Owns(Player, Corridor)) // paid, then reloaded: they have met
 	{
-		if (!Player->GetCareerComponent()->Knows(TEXT("HeldTheRank")))
+		if (!Player->GetCareerComponent()->Knows(TEXT("HeldTheRank")) && !Player->GetCareerComponent()->Knows(TEXT("RankOver")))
 		{
 			URANDMissionSteps::Get(this)->Begin(Mission3ID, TEXT("Park Station"), RANDSetPieces::HoldTheRank(this, 0));
 			for (const FRANDStep& Next : FirstParcel()) URANDMissionSteps::Get(this)->Append(Next);

@@ -705,7 +705,9 @@ void ARANDTraffic::Tidy()
 	for (int32 i = Drivers.Num() - 1; i >= 0; --i)
 	{
 		AActor* Body = Drivers[i].Body.Get();
-		if (Body && Player && OutOfSight(Body) && (Drivers[i].Stuck > 40.0f || FVector::Dist2D(Body->GetActorLocation(), Player->GetActorLocation()) > Far))
+		// A knot he is looking at comes undone too, only later: otherwise a blocked crossing stays blocked for as long as he sits in it.
+		if (Body && Player && ((OutOfSight(Body) && (Drivers[i].Stuck > 20.0f || FVector::Dist2D(Body->GetActorLocation(), Player->GetActorLocation()) > Far))
+			|| (Drivers[i].Stuck > 45.0f && FVector::Dist2D(Body->GetActorLocation(), Player->GetActorLocation()) > 1500.0)))
 		{
 			Body->Destroy(); // boxed in for good, or left behind, and nobody is looking
 			Body = nullptr;

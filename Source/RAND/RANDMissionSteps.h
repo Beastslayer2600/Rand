@@ -130,6 +130,8 @@ public:
 	void StopClock() { Clock = -1.0f; bClockOut = false; }
 	bool IsClockOut() const { return bClockOut; }
 	/** How long this step has been going. */
+	/** Played parts lost since the game was started. For playtests. */
+	int32 GetLosses() const { return Losses; }
 	float GetStepAge() const { return StepAge; }
 
 protected:
@@ -141,7 +143,7 @@ private:
 	int32 Current = INDEX_NONE;
 	float TimeLeft = -1.0f, Clock = -1.0f;
 	float StepAge = 0.0f;
-	int32 TimesLate = 0, TimesCaught = 0, TimesFailed = 0;
+	int32 TimesLate = 0, TimesCaught = 0, TimesFailed = 0, Losses = 0;
 	bool bCaught = false, bClockOut = false, bRetrying = false, bHelped = false;
 	FString Note;
 

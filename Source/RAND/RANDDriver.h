@@ -25,6 +25,8 @@ public:
 	ARANDVehicle* GetCar() const { return Car; }
 	/** Seconds it has been going nowhere when it meant to. */
 	float GetStuckFor() const { return StuckFor; }
+	/** What it is doing, for the log of a playtest. */
+	FString Tell() const;
 
 protected:
 	UPROPERTY() TObjectPtr<ARANDVehicle> Car;
@@ -35,6 +37,8 @@ protected:
 	TArray<FVector2D> Path;
 
 	/** Looks up the way again when that is due or the goal has moved. True when it did. */
+	/** Moved by hand: the way from here is another one. */
+	void Replan() { PathIn = 0.0f; }
 	bool PlanTo(const FVector2D& Goal, float DeltaTime);
 	/** The point on the way to steer for, and the speed the corners ahead allow. */
 	void FollowPath(FVector2D& OutAt, float& OutSpeed) const;
@@ -79,6 +83,8 @@ public:
 	bool IsThere() const { return Stop >= Stops.Num(); }
 	int32 GetStop() const { return Stop; }
 	bool IsWaiting() const { return WaitFor > 0.0f; }
+	/** Standing in traffic, which is nobody's fault. */
+	bool IsHeld() const { return HeldFor > 1.5f; }
 	/** Metres of street still to go. */
 	float GetLeft() const;
 	/** Not going anywhere again: on its roof, wrecked, or shoved to a standstill for long enough. */
@@ -90,6 +96,9 @@ protected:
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 
 private:
+	/** Past whatever it is stuck behind, a little further on its way. */
+	void GetPast();
+
 	TArray<FStop> Stops;
 	int32 Stop = 0;
 	float Pace = 1200.0f, WaitFor = 0.0f, OverFor = 0.0f, HeldFor = 0.0f;
